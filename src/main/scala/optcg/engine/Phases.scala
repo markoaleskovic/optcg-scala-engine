@@ -1,0 +1,66 @@
+def enterPhase(phase: Phase, state: GameState): GameState = phase match
+  case Phase.Refresh =>
+    val started = state.copy(turnCount = state.turnCount + 1)
+    val refreshed = updateActive(started) { p =>
+      p.copy(
+        board = p.board.map(c => c.copy(rested = false, playedThisTurn = false)),
+        activeDon = p.don
+      )
+    }
+
+    enterPhase(Phase.Draw, refreshed)
+  
+  case Phase.Draw =>
+    if isFirstPlayerFirstTurn(state) then
+      enterPhase(Phase.Don, state)
+    else
+      val active = state.players(state.turn)
+      if active.deck.isEmpty then
+        state.copy(result = Some(GameResult.Winner(opponent(state.turn))))
+      else
+        val drawn = updateActive(state) { p =>
+          val (cards, rest) = draw(p.deck, 1)
+          p.copy(hand = p.hand ++ cards, deck = rest)
+        }
+
+        enterPhase(Phase.Don, drawn)
+    
+  case Phase.Don =>
+    val amount = if isFirstTurn(state) then 1 else 2
+    val withDon = updateActive(state) { p =>
+      val newDon = math.min(p.don + amount, p.leader.maxDon)
+      p.copy(don = newDon, activeDon = newDon)
+    }
+
+    enterPhase(Phase.Main, withDon)
+  
+  case Phase.Main =>
+
+    state.copy(phase = Phase.Main) //wait for player actions
+  
+  case Phase.End =>
+    val nextPlayerState = state.copy(turn = opponent(state.turn))
+    enterPhase(Phase.Refresh, nextPlayerState)
+
+
+
+
+def updatePlayer(state: GameState, id: PlayerId)(f: Player => Player): GameState = 
+  val updated = f(state.players(id))
+  state.copy(players = state.players.updated(id, updated))
+
+def updateActive(state: GameState)(f: Player => Player): GameState = 
+  updatePlayer(state, state.turn)(f)
+
+def updateOpponent(state: GameState)(f: Player => Player): GameState =
+  updatePlayer(state, opponent(state.turn))(f)
+
+def isFirstPlayerFirstTurn(state: GameState): Boolean = state.turnCount == 1
+// both expressions are the same but still for clarity becaues of draw and refresh phase
+def isFirstTurn(state: GameState): Boolean =  state.turnCount == 1
+
+def opponent(id: PlayerId): PlayerId = id match
+  case PlayerId.P1 => PlayerId.P2
+  case PlayerId.P2 => PlayerId.P1
+
+

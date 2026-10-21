@@ -1,0 +1,20 @@
+{
+  "name": "scala-cli",
+  "argv": [
+    "/home/malesko/.local/share/coursier/bin/.scala-cli.aux",
+    "bsp",
+    "--json-options",
+    "/home/malesko/dev/optcg-engine/.scala-build/ide-options-v2.json",
+    "--json-launcher-options",
+    "/home/malesko/dev/optcg-engine/.scala-build/ide-launcher-options.json",
+    "--envs-file",
+    "/home/malesko/dev/optcg-engine/.scala-build/ide-envs.json",
+    "/home/malesko/dev/optcg-engine"
+  ],
+  "version": "1.17.1",
+  "bspVersion": "2.1.1",
+  "languages": [
+    "scala",
+    "java"
+  ]
+}

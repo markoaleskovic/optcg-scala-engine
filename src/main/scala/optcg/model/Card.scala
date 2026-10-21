@@ -1,0 +1,30 @@
+//Card
+
+sealed trait Card:
+  def id: String 
+  def name: String
+  def colors: Set[Color]
+
+case class Leader(id: String, name: String, colors: Set[Color], life: Int, power: Int, maxDon: Int = 10) extends Card
+
+case class Character(id: String, name: String, colors: Set[Color], cost: Int, power: Int) extends Card
+
+case class Event(id: String, name: String, colors: Set[Color], cost: Int) extends Card
+
+case class Stage(id: String, name: String, colors: Set[Color], cost: Int) extends Card
+
+case class Deck(leader: Leader, cards: List[Card])
+
+//Status effects
+enum Status:
+  case CantAttack, CantBlock, CantUnrestNextTurn, CantUseAbility
+
+case class CardInPlay(
+    instanceId: String,
+    card: Character,
+    rested: Boolean,
+    playedThisTurn: Boolean,
+    statuses: Set[Status] = Set.empty
+  )
+
+
