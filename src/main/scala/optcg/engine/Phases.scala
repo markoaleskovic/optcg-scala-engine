@@ -4,7 +4,8 @@ def enterPhase(phase: Phase, state: GameState): GameState = phase match
     val refreshed = updateActive(started) { p =>
       p.copy(
         board = p.board.map(c => c.copy(rested = false, playedThisTurn = false)),
-        activeDon = p.don
+        activeDon = p.don,
+        leaderRested = false
       )
     }
 

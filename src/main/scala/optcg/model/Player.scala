@@ -5,7 +5,9 @@ case class Player(
   life: List[Card],
   board: List[CardInPlay],
   don: Int,
-  activeDon: Int
+  activeDon: Int,
+  leaderRested: Boolean = false,
+  trash: List[Card] = Nil
   )
 
 
