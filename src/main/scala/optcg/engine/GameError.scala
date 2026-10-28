@@ -8,5 +8,8 @@ enum GameError:
   case CantAttackYet
   case BoardFull
   case NotImplemented
+  case NoCounterValue(cardId: String) //card has counter 0
+  case NoBattle   //calling counter with no open battle
+  case BattlePending  // a main phase action while a battle is open
   case GameOver // running out of cards and etc.
 

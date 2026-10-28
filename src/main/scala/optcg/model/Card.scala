@@ -1,5 +1,4 @@
 //Card
-
 sealed trait Card:
   def id: String 
   def name: String
@@ -7,7 +6,7 @@ sealed trait Card:
 
 case class Leader(id: String, name: String, colors: Set[Color], life: Int, power: Int, maxDon: Int = 10) extends Card
 
-case class Character(id: String, name: String, colors: Set[Color], cost: Int, power: Int) extends Card
+case class Character(id: String, name: String, colors: Set[Color], cost: Int, power: Int, counter: Int = 0) extends Card
 
 case class Event(id: String, name: String, colors: Set[Color], cost: Int) extends Card
 
@@ -24,7 +23,10 @@ case class CardInPlay(
     card: Character,
     rested: Boolean,
     playedThisTurn: Boolean,
+    attachedDon: Int = 0,
     statuses: Set[Status] = Set.empty
   )
 
-
+enum CardRef:
+  case Leader
+  case Char(instanceId: String)

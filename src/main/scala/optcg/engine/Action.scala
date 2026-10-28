@@ -1,9 +1,8 @@
-enum CardRef:
-  case Leader
-  case Char(instanceId: String)
-
 enum Action:
   case EndTurn
   case PlayCharacter(cardId: String)
   case Attack(attacker: CardRef, target: CardRef)
-  //PlayEffect, Counter, PlayStage, PlayEvent, LeaderEffect etc..
+  case AttachDon(target: CardRef)
+  case Counter(cardId: String)
+  case NoCounter // defender is done countering
+  //PlayEffect, PlayStage, PlayEvent, LeaderEffect etc..

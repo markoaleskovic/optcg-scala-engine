@@ -3,9 +3,10 @@ def enterPhase(phase: Phase, state: GameState): GameState = phase match
     val started = state.copy(turnCount = state.turnCount + 1)
     val refreshed = updateActive(started) { p =>
       p.copy(
-        board = p.board.map(c => c.copy(rested = false, playedThisTurn = false)),
+        board = p.board.map(c => c.copy(rested = false, playedThisTurn = false, attachedDon = 0)),
         activeDon = p.don,
-        leaderRested = false
+        leaderRested = false,
+        leaderDon = 0
       )
     }
 
@@ -42,9 +43,6 @@ def enterPhase(phase: Phase, state: GameState): GameState = phase match
   case Phase.End =>
     val nextPlayerState = state.copy(turn = opponent(state.turn))
     enterPhase(Phase.Refresh, nextPlayerState)
-
-
-
 
 def updatePlayer(state: GameState, id: PlayerId)(f: Player => Player): GameState = 
   val updated = f(state.players(id))

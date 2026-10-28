@@ -7,6 +7,7 @@ case class Player(
   don: Int,
   activeDon: Int,
   leaderRested: Boolean = false,
+  leaderDon: Int = 0,
   trash: List[Card] = Nil
   )
 
