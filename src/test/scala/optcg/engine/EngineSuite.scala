@@ -1,0 +1,87 @@
+//> using test.dep org.scalameta::munit::1.0.0
+
+import PlayerId.{P1, P2}
+
+// Shared fixtures and helpers for every engine test suite
+abstract class EngineSuite extends munit.FunSuite:
+
+  val leader    = Leader("LDR", "Test Leader", Set(Color.Red), life = 5, power = 5000)
+  val vanilla   = Character("VAN", "Vanilla", Set(Color.Red), cost = 2, power = 3000)
+  val counter1k = Character("K1", "Counter 1000", Set(Color.Red), cost = 1, power = 2000, counter = 1000)
+  val counter2k = Character("K2", "Counter 2000", Set(Color.Red), cost = 3, power = 4000, counter = 2000)
+  val big       = Character("BIG", "Big", Set(Color.Red), cost = 5, power = 7000)
+
+  val mixedDeck: Deck =
+    val pool = List(vanilla, counter1k, counter2k, big)
+    Deck(leader, List.tabulate(50)(i => pool(i % pool.size)))
+
+  // A real game from Setup, which starts in P1's first main phase
+  def newGame(seed: Long = 42L, deck: Deck = mixedDeck): GameState =
+    Setup.newGame(deck, deck, seed)
+
+  // A player built by hand, for setting up exact mid-game situations
+  def player(
+    hand: List[Card] = Nil,
+    board: List[CardInPlay] = Nil,
+    life: Int = 5,
+    deck: Int = 30,
+    don: Int = 10,
+    activeDon: Int = 10,
+    leaderRested: Boolean = false,
+    leaderDon: Int = 0
+  ): Player =
+    Player(
+      leader = leader,
+      hand = hand,
+      deck = List.fill(deck)(vanilla),
+      life = List.fill(life)(vanilla),
+      board = board,
+      don = don,
+      activeDon = activeDon,
+      leaderRested = leaderRested,
+      leaderDon = leaderDon
+    )
+
+  def inPlay(
+    instanceId: String,
+    card: Character = vanilla,
+    rested: Boolean = false,
+    playedThisTurn: Boolean = false,
+    don: Int = 0
+  ): CardInPlay =
+    CardInPlay(instanceId, card, rested, playedThisTurn, attachedDon = don)
+
+  // A state in someone's main phase, past both first turns by default.
+  // nextInstanceId starts high so minted ids never collide with hand-picked ones.
+  def midGame(p1: Player = player(), p2: Player = player(), turn: PlayerId = P1, turnCount: Int = 3): GameState =
+    GameState(
+      players = Map(P1 -> p1, P2 -> p2),
+      turn = turn,
+      phase = Phase.Main,
+      turnCount = turnCount,
+      nextInstanceId = 100,
+      result = None,
+      seed = 0L
+    )
+
+  // Apply actions in order, failing the test on the first rejected one
+  def run(state: GameState, actions: Action*): GameState =
+    actions.foldLeft(state) { (s, a) =>
+      step(s, a) match
+        case Right(next) => next
+        case Left(err)   => fail(s"$a was rejected: $err")
+    }
+
+  // Expect the action to be rejected and return the error
+  def rejected(state: GameState, action: Action): GameError =
+    step(state, action) match
+      case Left(err) => err
+      case Right(_)  => fail(s"$action was accepted but should have been rejected")
+
+  def p1(s: GameState): Player = s.players(P1)
+  def p2(s: GameState): Player = s.players(P2)
+
+  def char(p: Player, instanceId: String): CardInPlay =
+    p.board.find(_.instanceId == instanceId).getOrElse(fail(s"$instanceId is not on the board"))
+
+  def attacks(s: GameState): List[Action.Attack] =legalActions(s).collect { case a: Action.Attack => a }

@@ -1,0 +1,55 @@
+// Whole games played by a random (but seeded) player: checks determinism and
+// invariants that must hold after every single step.
+class DeterminismTest extends EngineSuite:
+
+  case class Playout(states: Vector[GameState], actions: Vector[Action]):
+    def finalState: GameState = states.last
+
+  // Picks uniformly among the legal actions until the game ends. The agent's RNG is
+  // test-side (driver) state, separate from the engine's own seed.
+  def randomPlayout(gameSeed: Long, agentSeed: Long, maxSteps: Int = 5000): Playout =
+    val rng = scala.util.Random(agentSeed)
+
+    @annotation.tailrec
+    def loop(s: GameState, states: Vector[GameState], actions: Vector[Action]): Playout =
+      val legal = legalActions(s)
+      if legal.isEmpty || actions.size >= maxSteps then Playout(states, actions)
+      else
+        val a = legal(rng.nextInt(legal.size))
+        step(s, a) match
+          case Right(next) => loop(next, states :+ next, actions :+ a)
+          case Left(err)   => fail(s"legal action $a was rejected with $err on turn ${s.turnCount}")
+
+    val start = newGame(gameSeed)
+    loop(start, Vector(start), Vector.empty)
+
+  def cardCount(p: Player): Int =
+    p.hand.size + p.deck.size + p.life.size + p.board.size + p.trash.size
+
+  test("same seeds and same choices give the same game"):
+    val a = randomPlayout(gameSeed = 1L, agentSeed = 99L)
+    val b = randomPlayout(gameSeed = 1L, agentSeed = 99L)
+    assertEquals(a.actions, b.actions)
+    assertEquals(a.finalState, b.finalState)
+
+  test("replaying the recorded actions reproduces the final state"):
+    val played = randomPlayout(gameSeed = 3L, agentSeed = 4L)
+    assertEquals(run(newGame(3L), played.actions*), played.finalState)
+
+  test("different seeds lead to different games"):
+    assertNotEquals(
+      randomPlayout(gameSeed = 1L, agentSeed = 1L).finalState,
+      randomPlayout(gameSeed = 2L, agentSeed = 1L).finalState
+    )
+
+  test("random games always finish and never break the invariants"):
+    for seed <- 1L to 20L do
+      val played = randomPlayout(gameSeed = seed, agentSeed = seed * 31)
+      assert(isOver(played.finalState), s"seed $seed did not finish in time")
+      for s <- played.states; id <- PlayerId.values do
+        val p = s.players(id)
+        val where = s"seed $seed, turn ${s.turnCount}, $id"
+        assertEquals(cardCount(p), 50, where)
+        assert(p.board.size <= 5, where)
+        assert(0 <= p.activeDon && p.activeDon <= p.don && p.don <= p.leader.maxDon, where)
+        assertEquals(legalActions(s).isEmpty, isOver(s), where)

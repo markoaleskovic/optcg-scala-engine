@@ -35,14 +35,15 @@ object Setup:
                          don = 0,
                          activeDon = 0)
     
-    GameState(
+    val initial = GameState(
       players = Map(PlayerId.P1 -> player1, PlayerId.P2 -> player2),
       turn = PlayerId.P1,
       phase = Phase.Refresh,
-      turnCount = 0,
+      turnCount = 0,          // no turn has started; Refresh makes this turn 1
       seed = seed3,
       nextInstanceId = 0,
       result = None
     )
+    enterPhase(Phase.Refresh, initial)
 
 

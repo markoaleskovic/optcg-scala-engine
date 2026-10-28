@@ -64,7 +64,7 @@ def playActions(active: Player): List[Action] =
   }
 
 def counterActions(defender: Player): List[Action] = 
-  defender.hand.collect { case c: Character if c.counter > 0 => Action.Counter(c.id) } :+ Action.NoCounter
+  defender.hand.collect { case c: Character if c.counter > 0 => Action.Counter(c.id) }.distinct :+ Action.NoCounter
 
 def actingPlayer(state: GameState): PlayerId = 
   if state.battle.isDefined then opponent(state.turn) else state.turn
