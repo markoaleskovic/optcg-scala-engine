@@ -1,3 +1,5 @@
+package optcg.model
+
 case class Player(
   leader: Leader,
   hand: List[Card],

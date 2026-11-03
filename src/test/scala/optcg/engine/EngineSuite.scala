@@ -1,5 +1,6 @@
-//> using test.dep org.scalameta::munit::1.0.0
+package optcg.engine
 
+import optcg.model.*
 import PlayerId.{P1, P2}
 
 // Shared fixtures and helpers for every engine test suite

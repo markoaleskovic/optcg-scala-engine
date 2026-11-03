@@ -1,3 +1,7 @@
+package optcg.engine
+
+import optcg.model.*
+
 def enterPhase(phase: Phase, state: GameState): GameState = phase match
   case Phase.Refresh =>
     val started = state.copy(turnCount = state.turnCount + 1)

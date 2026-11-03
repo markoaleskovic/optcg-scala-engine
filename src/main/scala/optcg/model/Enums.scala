@@ -1,3 +1,5 @@
+package optcg.model
+
 enum Color:
   case Red, Blue, Green, Purple, Black, Yellow
 

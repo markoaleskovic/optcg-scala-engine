@@ -1,3 +1,7 @@
+package optcg.engine
+
+import optcg.model.*
+
 class PlayCharacterTest extends EngineSuite:
 
   test("playing a character pays its cost and puts it on the board"):

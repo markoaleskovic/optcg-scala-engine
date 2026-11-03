@@ -1,3 +1,5 @@
+package optcg.model
+
 case class GameState (
   players: Map[PlayerId, Player],
   turn: PlayerId,

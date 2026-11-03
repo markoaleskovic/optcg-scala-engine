@@ -1,3 +1,7 @@
+package optcg.engine
+
+import optcg.model.*
+
 def step(state: GameState, action: Action): Either[GameError, GameState] =
   if isOver(state) then Left(GameError.GameOver)
   else if state.phase != Phase.Main then
@@ -61,7 +65,7 @@ def playActions(active: Player): List[Action] =
   if active.board.size >= 5 then Nil
   else active.hand.collect {
     case c: Character if c.cost <= active.activeDon => Action.PlayCharacter(c.id)
-  }
+  }.distinct
 
 def counterActions(defender: Player): List[Action] = 
   defender.hand.collect { case c: Character if c.counter > 0 => Action.Counter(c.id) }.distinct :+ Action.NoCounter

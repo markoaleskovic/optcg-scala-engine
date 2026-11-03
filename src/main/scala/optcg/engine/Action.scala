@@ -1,3 +1,7 @@
+package optcg.engine
+
+import optcg.model.*
+
 enum Action:
   case EndTurn
   case PlayCharacter(cardId: String)

@@ -1,3 +1,5 @@
+package optcg.model
+
 //Card
 sealed trait Card:
   def id: String 

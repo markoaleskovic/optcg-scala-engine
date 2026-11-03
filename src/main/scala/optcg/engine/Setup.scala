@@ -1,3 +1,6 @@
+package optcg.engine
+
+import optcg.model.*
 import scala.util.Random
 
 def shuffle[A](cards: List[A], seed: Long): (List[A], Long) = 

@@ -1,3 +1,7 @@
+package optcg.engine
+
+import optcg.model.*
+
 // Whole games played by a random (but seeded) player: checks determinism and
 // invariants that must hold after every single step.
 class DeterminismTest extends EngineSuite:

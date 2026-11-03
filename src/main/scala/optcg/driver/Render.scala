@@ -1,0 +1,58 @@
+package optcg.driver
+
+import optcg.model.*
+import optcg.engine.*
+
+def showCard(c: Card): String = c match
+  case ch: Character => s"${ch.name} [${ch.id}] cost ${ch.cost}, power ${ch.power}, counter ${ch.counter}"
+  case other => s"${other.name} [${other.id}]"
+
+
+def showRef(p: Player, ref: CardRef): String = ref match
+  case CardRef.Leader => s"Leader ${p.leader.name}"
+  case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => s"${c.card.name} [$id]").getOrElse(id)
+
+
+def describe(state: GameState, action: Action): String =
+  val me = state.players(state.turn)
+  val foe = state.players(opponent(state.turn))
+  def nameIn(hand: List[Card], id: String) = hand.find(_.id == id).map(_.name).getOrElse(id)
+  action match
+    case Action.EndTurn           => "End turn"
+    case Action.PlayCharacter(id) => s"Play ${nameIn(me.hand, id)}"
+    case Action.AttachDon(t)      => s"Attach DON!! to ${showRef(me, t)}"
+    case Action.Attack(a,t)       => s"Attack ${showRef(foe, t)} with ${showRef(me, a)}"
+    case Action.Counter(id)       => s"Counter with ${nameIn(foe.hand, id)}"
+    case Action.NoCounter         => "No (more) counters"
+
+def renderPlayer(state: GameState, id: PlayerId): String =
+  val p = state.players(id)
+  val leaderLine = 
+    s"$id ${showRef(p, CardRef.Leader)} ${powerOf(state, id, CardRef.Leader)}" + 
+      (if p.leaderRested then " (rested)" else "")
+  val stats = s" Life ${p.life.size} Deck ${p.deck.size} Trash ${p.trash.size} DON ${p.activeDon}/${p.don}"
+  val board = p.board.map { c => 
+    val flags = List(
+      Option.when(c.rested)("rested"),
+      Option.when(c.playedThisTurn)("new"),
+      Option.when(c.attachedDon > 0)(s"+${c.attachedDon} DON")
+    ).flatten.mkString(", ")
+    s"  [${c.instanceId}] ${c.card.name} ${powerOf(state,id,CardRef.Char(c.instanceId))} $flags"
+  }
+  (List(leaderLine, stats) ++ board).mkString("\n")
+
+
+def renderBattle(state: GameState, b: Battle): String =
+  val me = state.players(state.turn)
+  val foe = state.players(opponent(state.turn))
+  val atk = powerOf(state, state.turn, b.attacker)
+  val dfn = powerOf(state, opponent(state.turn), b.target) + b.counterPower
+  s"BATTLE: ${showRef(me, b.attacker)} $atk vs ${showRef(foe, b.target)} $dfn"
+
+def render(state: GameState): String =
+  val acting = actingPlayer(state)
+  val header = s"\n=== Turn ${state.turnCount}, ${state.turn}'s turn ==="
+  val battle = state.battle.map(renderBattle(state, _)).toList
+  val hand = s"$acting hand:" :: state.players(acting).hand.map(c => " " + showCard(c))
+  (List(header, renderPlayer(state,opponent(state.turn)), "", renderPlayer(state, state.turn)) ++ battle ++ hand)
+    .mkString("\n")

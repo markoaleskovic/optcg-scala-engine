@@ -1,3 +1,6 @@
+package optcg.engine
+
+import optcg.model.*
 import PlayerId.{P1, P2}
 
 class DonTest extends EngineSuite:
