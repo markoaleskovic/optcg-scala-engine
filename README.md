@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~510 lines of engine/driver code, ~480 lines of tests (48 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). Phase 4 (effects) next. |
+| Size | ~660 lines of engine/driver code, ~660 lines of tests (75 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end), vanilla rule deviations fixed except deck building (R4), which is next. Then Phase 4 (effects). |
 
 ```mermaid
 flowchart LR
@@ -47,7 +47,7 @@ scala-cli run . -- 7      # play a hot-seat game with seed 7 (default seed: 11)
 scala-cli test .          # run the test suite
 ```
 
-The driver prints the board and a numbered list of every legal action. Type a number to choose an action, or `q` (or Ctrl-D) to quit. During a battle, the prompt and the hand shown switch to the defender. At the end, the driver prints the seed and the full action history, which together reproduce the game exactly.
+The driver prints the board and a numbered list of every legal action. Type a number to choose an action, or `q` (or Ctrl-D) to quit. The game opens with setup: the coin-flip winner picks going first or second, then each player keeps or mulligans their hand. During setup the prompt is the deciding player's. During a battle, the prompt and the hand shown switch to the defender. At the end, the driver prints the seed and the full action history, which together reproduce the game exactly.
 
 ---
 
@@ -57,7 +57,7 @@ These are deliberate choices, and the tests are there to lock them in.
 
 1. **Functional core, imperative shell.** All game logic is made of pure functions over immutable `case class`es. Only the driver (`optcg.driver.Main`) does I/O.
 2. **One entry point.** Every change to the game goes through `step(state, action)`. `legalActions(state)` lists exactly the actions `step` will accept.
-3. **Explicit randomness.** The only randomness is the `seed: Long` passed to `Setup.newGame` and stored in `GameState.seed`. Nothing uses an ambient RNG.
+3. **Explicit randomness.** The only randomness is the `seed: Long` passed to `Setup.newGame` and stored in `GameState.seed`. The engine uses its own PRNG (`Rng`: SplitMix64 + Fisher–Yates), never an ambient or library RNG, and mid-game draws go through `withRng`, which writes the advanced seed back.
 4. **Errors are values.** Illegal actions return `Left(GameError.…)`. The engine never throws for bad input.
 5. **No effect libraries** (Cats Effect, ZIO, …) and no sbt. It uses plain Scala 3 with scala-cli.
 
@@ -76,8 +76,8 @@ flowchart TB
   end
 
   subgraph core["Functional core: pure and deterministic"]
-    engine["optcg.engine<br/>step, legalActions, enterPhase,<br/>Setup.newGame, Action, GameError"]
-    model["optcg.model<br/>GameState, Player, Card,<br/>CardInPlay, CardRef, Battle, enums"]
+    engine["optcg.engine<br/>step, legalActions, enterPhase,<br/>Setup.newGame, pregame, Rng,<br/>Action, GameError"]
+    model["optcg.model<br/>GameState, Player, Card,<br/>CardInPlay, CardRef, Battle,<br/>Boost, Pregame, enums"]
   end
 
   tests["src/test: munit suites<br/>(package optcg.engine)"]
@@ -100,12 +100,14 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 |---|---|---|
 | `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`), `Deck`, `Status`, `CardInPlay`, `CardRef` |
 | | `Enums.scala` | `Color`, `Phase`, `PlayerId`, `GameResult` |
-| | `GameState.scala` | `GameState`, `Battle` |
+| | `GameState.scala` | `GameState`, `Battle`, `Boost`, `Pregame` |
 | | `Player.scala` | `Player` |
-| `optcg.engine` | `Engine.scala` | `step`, `mainStep`, `battleStep`, `legalActions`, play/attack/DON/counter/battle logic, `powerOf`, `actingPlayer` |
+| `optcg.engine` | `Engine.scala` | `step`, `applyAction`, `mainStep`, `battleStep`, `checkDefeat`, `legalActions`, play/attack/DON/counter/battle logic, `placeCharacter`, `powerOf`, `actingPlayer` |
 | | `Phases.scala` | `enterPhase` (turn structure), `updatePlayer`/`updateActive`/`updateOpponent`, `opponent` |
-| | `Setup.scala` | `shuffle`, `draw`, `Setup.newGame` |
-| | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter`, `Attack`, `AttachDon`, `Counter`, `NoCounter` |
+| | `Setup.scala` | `shuffle`, `flip`, `draw`, `Setup.newGame` |
+| | `PregameSteps.scala` | `pregameStep`, `pregameActions`, turn-order choice, mulligan, life placement, `startGame` |
+| | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
+| | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `Attack`, `AttachDon`, `Counter(cardId, target)`, `NoCounter`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
 | | `GameError.scala` | `GameError` enum |
 | `optcg.driver` | `Main.scala`, `Render.scala`, `SampleDecks.scala` | text driver |
 
@@ -124,6 +126,7 @@ classDiagram
     result: Option~GameResult~
     seed: Long
     battle: Option~Battle~
+    pregame: Option~Pregame~
   }
   class Player {
     leader: Leader
@@ -140,7 +143,16 @@ classDiagram
   class Battle {
     attacker: CardRef
     target: CardRef
-    counterPower: Int
+    boosts: List~Boost~
+  }
+  class Boost {
+    target: CardRef
+    amount: Int
+  }
+  class Pregame {
+    <<enum>>
+    ChooseOrder(chooser)
+    Mulligan(decider)
   }
   class CardInPlay {
     instanceId: String
@@ -180,6 +192,8 @@ classDiagram
 
   GameState *-- "2" Player
   GameState o-- "0..1" Battle
+  GameState o-- "0..1" Pregame
+  Battle *-- "0..*" Boost
   Player *-- "0..5" CardInPlay
   Player --> Leader
   CardInPlay --> Character
@@ -195,7 +209,9 @@ Notes on the model:
 - **DON!! is stored as counts, not cards.** `don` is how many DON!! the player has in play, and `activeDon` is how many are still unspent this turn. DON!! attached to cards is held in `leaderDon` and `CardInPlay.attachedDon`. The DON!! deck is implicit: `leader.maxDon - don`. Attached DON!! goes back automatically because Refresh sets `activeDon = don` and clears the attachments.
 - **Only cards on the board have identity.** A card played from hand gets a unique `instanceId` (`"c0"`, `"c1"`, …) minted from `nextInstanceId`. Cards in hand, deck, life and trash are plain card definitions, and actions refer to them by card id (`PlayCharacter("SCOUT")`).
 - **`CardRef`** refers to a card in play from a player's point of view: their `Leader`, or a `Char(instanceId)`. Which player is meant comes from context (the turn player or their opponent).
-- **`turnCount`** counts both players' turns. Turn 1 is P1's first turn, turn 2 is P2's first turn, and attacks are allowed from turn 3.
+- **`turnCount`** counts both players' turns. Turn 1 is the first player's first turn, turn 2 is the second player's first turn, and attacks are allowed from turn 3. Either P1 or P2 can be the first player.
+- **Life order:** `life.head` is the top life card, the one damage takes first. Life is dealt so that the top card of the deck ends up at the bottom (5-2-1-7).
+- **`pregame`** is `Some` until both mulligan decisions are made. `turnCount` is 0 and `turn` is a placeholder until the order is chosen.
 
 ---
 
@@ -207,19 +223,22 @@ Notes on the model:
 flowchart TD
   A["step(state, action)"] --> B{"game over?"}
   B -->|yes| E1["Left(GameOver)"]
-  B -->|no| C{"phase == Main?"}
+  B -->|no| PG{"pregame?"}
+  PG -->|"Some(pg)"| PS["pregameStep<br/>GoFirst / GoSecond / KeepHand / Mulligan<br/>anything else: Left(SetupPending)"]
+  PG -->|None| C{"phase == Main?"}
   C -->|no| E2["Left(WrongPhase)"]
   C -->|yes| D{"battle open?"}
 
   D -->|None| MS["mainStep"]
   MS -->|EndTurn| P["enterPhase(End, state)"]
-  MS -->|PlayCharacter| PC["playCharacter<br/>pay cost, mint instanceId, add to board"]
+  MS -->|PlayCharacter| PC["playCharacter<br/>validate, pay cost, then placeCharacter<br/>(trashes the replaced char on a full board)"]
   MS -->|Attack| AW["attackWith<br/>rest attacker, open Battle"]
   MS -->|AttachDon| AD["attachDon<br/>activeDon - 1, attach to Leader or Char"]
   MS -->|"Counter / NoCounter"| E3["Left(NoBattle)"]
+  MS -->|"pregame actions"| E5["Left(NotInSetup)"]
 
   D -->|"Some(battle)"| BS["battleStep"]
-  BS -->|Counter| PCo["playCounter<br/>trash card, counterPower += counter"]
+  BS -->|Counter| PCo["playCounter<br/>trash card, add Boost(target, counter)"]
   BS -->|NoCounter| RB["resolveBattle"]
   BS -->|"anything else"| E4["Left(BattlePending)"]
 
@@ -230,14 +249,17 @@ flowchart TD
 
 Each handler validates with a `for` comprehension over `Either`. The first failing `Either.cond(...)` short-circuits and becomes the returned `GameError`.
 
+Every successful action is followed by **rule processing**: `step` returns `applyAction(state, action).map(checkDefeat)`. `checkDefeat` ends the game as soon as a deck reaches 0 cards (1-2-1-1-2), whoever's turn it is. If both decks are empty at once, the result is `GameResult.Draw`.
+
 ### Turn structure
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Refresh: Setup.newGame (turnCount 0)
+  [*] --> Setup: Setup.newGame (turnCount 0)
+  Setup --> Refresh: order chosen, both mulligan decisions made, life placed
   Refresh --> Draw: turnCount + 1, un-rest everything, return DON
   Draw --> Don: draw 1 card (turn 1 skips the draw)
-  Draw --> GameOver: deck is empty when drawing
+  Draw --> GameOver: deck reaches 0 (checked after every action)
   Don --> Main: add 1 DON on turn 1, 2 after, capped at maxDon
   Main --> Main: PlayCharacter, AttachDon, Attack and battle
   Main --> GameOver: leader hit with no life left
@@ -260,12 +282,12 @@ sequenceDiagram
   E->>E: check turn > 2, attacker active and not new, target is Leader or a rested Char
   E->>E: rest attacker, battle = Some(Battle(attacker, target))
   loop zero or more counters
-    E-->>D: legalActions = Counter(id) for each distinct counter card, plus NoCounter
-    D->>E: Counter(cardId)
-    E->>E: trash the card, counterPower += card.counter
+    E-->>D: legalActions = Counter(id, target) per distinct counter card × own Leader/Char (attacked card first), plus NoCounter
+    D->>E: Counter(cardId, target)
+    E->>E: trash the card, add Boost(target, card.counter) to the battle
   end
   D->>E: NoCounter
-  E->>E: battle = None, compare attacker power with target power + counterPower
+  E->>E: compare powerOf(attacker) with powerOf(target) (boosts included), then battle = None
   alt attacker wins and target is the Leader
     E->>E: top life card to hand (or attacker wins the game if life is empty)
   else attacker wins and target is a Character
@@ -276,26 +298,34 @@ sequenceDiagram
   E-->>A: back in Main, the attacker acts again
 ```
 
-Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the DON!! bonus applying **only during the owner's turn**. Ties go to the attacker. `actingPlayer(state)` is the defender while a battle is open, and the turn player otherwise.
+Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the DON!! bonus applying **only during the owner's turn**, plus any counter `Boost`s on that card while a battle is open (7-1-3-1-1). `resolveBattle` computes power *before* clearing the battle, otherwise the boosts would be lost. Ties go to the attacker. `actingPlayer(state)` is the defender while a battle is open, and the turn player otherwise.
 
 ### Legal actions
 
 `legalActions(state)` builds the full list of actions `step` accepts:
 
-- **No battle open:** `playActions` (affordable characters in hand, deduplicated, board < 5) ++ `donActions` (attach to Leader or any own character, if `activeDon > 0`) ++ `attackActions` (every attacker × target pair, from turn 3) ++ `EndTurn`.
-- **Battle open:** `counterActions`, which is one `Counter(id)` per distinct character in the defender's hand with counter > 0, plus `NoCounter`.
+- **Setup:** `GoFirst`/`GoSecond` for the coin-flip winner, then `KeepHand`/`Mulligan` for each player in turn.
+- **No battle open:** `playActions` (affordable characters in hand, deduplicated; on a full board, one `PlayCharacter(id, Some(instanceId))` per character that could be trashed) ++ `donActions` (attach to Leader or any own character, if `activeDon > 0`) ++ `attackActions` (every attacker × target pair, from turn 3) ++ `EndTurn`.
+- **Battle open:** `counterActions`, which is one `Counter(id, target)` per distinct character in the defender's hand with counter > 0 and per own Leader/Character, with the attacked card first, plus `NoCounter`.
 - **Game over:** `Nil`.
 
 ### Setup and the seed
 
 ```mermaid
 flowchart LR
-  s0["seed (from caller)"] --> sh1["shuffle P1 deck<br/>draw 5 hand, then leader.life life cards"] --> s2["seed2"]
-  s2 --> sh2["shuffle P2 deck<br/>same"] --> s3["seed3"] --> gs["GameState.seed"]
-  gs -.->|"not used yet"| fut["future mid-game randomness"]
+  s0["seed (from caller)"] --> sh["shuffle P1 deck,<br/>then P2 deck"] --> fl["flip: who chooses"] --> gs["GameState.seed<br/>pregame = ChooseOrder"]
+  gs --> ord["GoFirst / GoSecond<br/>both draw 5"] --> mul["first player, then second:<br/>KeepHand or Mulligan<br/>(reshuffle via withRng)"] --> life["place life<br/>top of deck at the bottom"] --> ref["enterPhase(Refresh)<br/>turn 1"]
 ```
 
-`shuffle` builds a `scala.util.Random(seed)`, shuffles, and returns the next seed using `rng.nextLong()`. The RNG object never escapes, so `shuffle` is still a pure function of its inputs. `Setup.newGame` finishes with `enterPhase(Refresh, …)`, so the state it returns is already P1's turn 1 Main phase.
+Setup follows 5-2-1-4 to 5-2-1-7. Hands are drawn only after the turn order is chosen, so the chooser can't look at their hand first. Life is placed only after both mulligan decisions.
+
+All randomness comes from `Rng`, the engine's own SplitMix64 generator. Every function in it is pure: `seed => (value, nextSeed)`. `scala.util.Random` isn't used, because its algorithm isn't guaranteed to stay the same across Scala/JDK versions, and that would break old replays. `RngTest` pins the exact output: the reference SplitMix64 values plus one shuffle.
+
+During a game, randomness must go through `withRng(state)(draw)`. It reads `state.seed`, runs the draw and stores the advanced seed in one call, so no caller can forget the write-back:
+
+```scala
+val (reshuffled, seeded) = withRng(state)(shuffle(p.hand ++ p.deck, _))
+```
 
 ### The driver loop
 
@@ -303,7 +333,7 @@ flowchart LR
 flowchart TD
   start["play(args)<br/>seed = first arg, or 11"] --> ng["Setup.newGame(red, red, seed)"] --> loop
   loop["gameLoop(state, history, seed)"] --> r["println(render(state))"] --> over{"state.result?"}
-  over -->|"Some(Winner)"| fin["print winner, seed and action history"]
+  over -->|"Some(Winner / Draw)"| fin["print result, seed and action history"]
   over -->|None| menu["print numbered legalActions"] --> rc["readChoice"]
   rc -->|"invalid input"| rc
   rc -->|"q or EOF"| quit["Quit."]
@@ -331,7 +361,7 @@ flowchart TD
 
 ### Phase 2: Combat (`6da5451`, `8dbd6f2`)
 **What:** attack declaration, power comparison, life damage, KO, and the counter step.
-**How:** an attack doesn't resolve immediately. It **opens a `Battle`** stored in `GameState.battle` and returns. This was the engine's first *pending decision*: while the battle is open, `step` sends actions to `battleStep`, and `legalActions` offers only the defender's counter choices. `NoCounter` closes the battle and calls `resolveBattle`. Counter cards are trashed, and their value is added to `Battle.counterPower`.
+**How:** an attack doesn't resolve immediately. It **opens a `Battle`** stored in `GameState.battle` and returns. This was the engine's first *pending decision*: while the battle is open, `step` sends actions to `battleStep`, and `legalActions` offers only the defender's counter choices. `NoCounter` closes the battle and calls `resolveBattle`. Counter cards are trashed, and their value was added to the battle (later changed to per-card `Boost`s, see below).
 
 ### Phase 3: Driver and tests (`70efbe7`, `3ea6a3c`)
 **What:** 48 munit tests and the hot-seat text driver.
@@ -341,21 +371,31 @@ flowchart TD
 - The driver separates pure rendering (`Render.scala`) from I/O (`Main.scala`).
 - This phase also moved the code into packages (`optcg.model` / `optcg.engine` / `optcg.driver`), pinned Scala 3.9.0, removed unused errors, and deduplicated `PlayCharacter` in `legalActions`.
 
+### Vanilla rule fixes and own RNG (`7502ea9`)
+**What:** rule deviations R1, R2, R3, R5 and R6 fixed against the official Comprehensive Rules, the life order fixed, and C2/C3 fixed with the engine's own PRNG. 75 tests.
+**How:**
+- **Setup (R1, R5):** a `Pregame` state (`ChooseOrder` → `Mulligan` × 2) is handled by `pregameStep` before turn 1. The coin flip uses the seed, and the mulligan reshuffle goes through `withRng`.
+- **Deck-out (R3):** `checkDefeat` runs after every successful `step`.
+- **Full board (R2):** `PlayCharacter(cardId, replacing)`. The action handler validates the request (`BoardFull`, `BoardNotFull`, `IllegalTarget`) and pays the cost. Then it calls `placeCharacter(state, owner, card, replacing)`, a primitive with no checks that effects can reuse later. The replaced character is trashed, not K.O.'d (3-7-6-1-1).
+- **Counter target (R6):** `Counter(cardId, target)` adds a `Boost` to the `Battle`, and `powerOf` reads it.
+- **RNG (C2, C3):** `Rng` (SplitMix64 + Fisher–Yates) and `withRng`, pinned by golden tests.
+
 ---
 
 ## Testing
 
 | Suite | Tests | Covers |
 |---|---:|---|
-| `SetupTest` | 6 | hand/life dealing, first-turn DON!! and draw, same seed → same deal |
-| `TurnTest` | 5 | turn passing, refresh, DON!! cap, deck-out loss |
-| `PlayCharacterTest` | 5 | cost payment, instance ids, not-in-hand, too expensive, full board |
+| `SetupTest` | 14 | hand/life dealing, first-turn DON!! and draw, same seed → same deal, coin flip and turn-order choice, mulligan order and reshuffle, life order, setup/game action rejection |
+| `TurnTest` | 8 | turn passing, refresh, DON!! cap, deck-out at 0 cards (rule processing), both decks empty = draw |
+| `PlayCharacterTest` | 11 | cost payment, instance ids, not-in-hand, too expensive, full board: trash to replace, DON!! on the trashed card, `BoardNotFull`, `placeCharacter` for either owner |
 | `DonTest` | 6 | attaching, +1000 only on owner's turn, DON!! returning after KO |
 | `CombatTest` | 13 | attack legality, rest, battle opening, damage, ties, KO, winning |
-| `CounterTest` | 9 | counter power, saving the leader, repeated counters, rejection cases |
-| `DeterminismTest` | 4 | same seeds → identical games, replay reproduces state, 20 random games all finish |
+| `CounterTest` | 13 | counter boosts on any own card, saving the leader, repeated counters, boost ends with the battle, rejection cases |
+| `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
+| `DeterminismTest` | 4 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish |
 
-For each of 20 random games, `DeterminismTest` checks the following after **every** step:
+For each of 20 random games, `DeterminismTest` starts before setup (`freshGame`), so the random agents also choose the turn order and mulligan. It checks the following after **every** step:
 - each player has exactly 50 cards across all zones
 - board ≤ 5
 - `0 ≤ activeDon ≤ don ≤ maxDon`
@@ -368,27 +408,33 @@ For each of 20 random games, `DeterminismTest` checks the following after **ever
 
 ### Rule deviations in the vanilla game
 
-Check these against the official *Comprehensive Rules* before fixing them.
+Checked against the official *Comprehensive Rules*.
 
 | # | Rule | Engine today | Official |
 |---|---|---|---|
-| R1 | Mulligan | not implemented | each player may redraw their opening hand once |
-| R2 | Full board | 6th character is rejected (`BoardFull`) | you may trash one of your characters to make room |
-| R3 | Deck-out | lose when trying to draw from an empty deck in the Draw phase | lose as soon as your deck has 0 cards |
-| R4 | Deck building | no validation | exactly 50 cards, max 4 copies per card number, colors must match the leader. `SampleDecks.red` (16 Scouts) and the test deck break the 4-copy rule |
-| R5 | First player | always P1 | decided at random or by choice |
-| R6 | Counter target | counter power is added to the `Battle` | counter gives +power to your Leader or one of your Characters for the battle. Same result in a vanilla game, but `powerOf(target)` doesn't include it (matters in Phase 4) |
+| R4 | Deck building | no validation (**next up**) | exactly 50 cards, max 4 copies per card number, colors must match the leader. `SampleDecks.red` (16 Scouts) and the test deck break the 4-copy rule |
 | R7 | Events and Stages | exist in the model but can't be played. They're dead cards if put in a deck | playable with their effects (Phase 4) |
+
+Fixed in `7502ea9`:
+
+| # | Rule | Fix |
+|---|---|---|
+| R1 | Mulligan (5-2-1-6) | first player, then second, may redraw 5 once. Life is placed afterwards |
+| R2 | Full board (3-7-6-1) | `PlayCharacter(id, Some(instanceId))` trashes one of 5 characters to play a new one |
+| R3 | Deck-out (1-2-1-1-2) | `checkDefeat` after every action: a player loses as soon as their deck has 0 cards |
+| R5 | First player (5-2-1-4) | a seeded coin flip; the winner chooses `GoFirst` or `GoSecond` before hands are drawn |
+| R6 | Counter target (7-1-3-1-1) | `Counter(id, target)` boosts your Leader or any one of your Characters for the battle, and `powerOf` includes it |
+| — | Life order (5-2-1-7) | the top card of the deck goes to the bottom of the life area |
 
 ### Code-level issues
 
 | # | Issue | Why it matters |
 |---|---|---|
 | C1 | **`GameState.phase` is effectively always `Main`.** Only the `Main` case of `enterPhase` writes the field, and Refresh/Draw/Don/End all run inside a single call. `WrongPhase` can't be reached through the public API. | The engine can't **pause** inside a phase. Phase 4 needs that for "[End of Your Turn]" effects that ask a question, or triggers during Refresh. |
-| C2 | **`GameState.seed` is stored but never read after setup.** | Any mid-game randomness (shuffle after a search, random effects) must read *and update* `state.seed`, or determinism breaks silently. |
-| C3 | **Replays depend on `scala.util.Random.shuffle`.** The Scala stdlib doesn't guarantee its algorithm across versions. | Pinning Scala 3.9.0 protects you for now. For replays that last across upgrades, use your own PRNG (e.g. SplitMix64) + Fisher–Yates. |
+| C2 | ~~`GameState.seed` is stored but never read after setup.~~ **Fixed:** the mulligan reads and advances it, and `withRng` is the single way to use it mid-game. | Any new mid-game randomness (shuffle after a search, random effects) must go through `withRng`. |
+| C3 | ~~Replays depend on `scala.util.Random.shuffle`.~~ **Fixed:** the engine's own SplitMix64 + Fisher–Yates (`Rng`), pinned by golden tests. | Replays now survive Scala/JDK upgrades. Changing `Rng` breaks every old replay, and the golden tests in `RngTest` catch that. |
 | C4 | **Only board cards have identity.** Hand/deck/life/trash hold card definitions, and actions use card ids. | That's fine while copies are identical. It breaks when a card needs identity outside the board ("return this card to hand, then play it again", once-per-turn tracking, face-up life cards). |
-| C5 | **Point of view is hard-coded.** `koCharacter`, `damageLeader` and `playCounter` always act on `opponent(state.turn)`. | Effects that KO your *own* characters, or that act during the opponent's turn, need an explicit `owner: PlayerId`. |
+| C5 | **Point of view is hard-coded.** `koCharacter`, `damageLeader` and `playCounter` always act on `opponent(state.turn)`. (`placeCharacter` already takes an explicit `owner`.) | Effects that KO your *own* characters, or that act during the opponent's turn, need an explicit `owner: PlayerId`. |
 | C6 | **Silent fallbacks.** `powerOf` returns 0 for an unknown instance id, and `showRef` prints the raw id. | Hides bugs. Return an `Option`/`Either`, or fail loudly in tests. |
 | C7 | **Statuses never expire.** `Status` has 4 cases, only `CantAttack` is read, and nothing ever removes a status. | Phase 4 needs durations ("until end of turn", "during your opponent's next turn"). |
 | C8 | **`legalActions` and `step` validate separately.** | They can drift apart. The tests check *legal ⇒ accepted* but not *illegal ⇒ rejected*. A property test that fires random malformed actions and expects `Left` would close the gap. |
@@ -438,7 +484,7 @@ enum Pending:
 
 `andThen` stores the rest of the effect as data, so resolution can pause and continue on the next `step`. `legalActions` and `actingPlayer` then just read the pending decision.
 
-**3. Modifiers with durations.** "+2000 power this turn" becomes `Modifier(target, amount, expires)` stored in the state. `powerOf` adds up the active modifiers, and phase transitions remove expired ones. The DON!! bonus and counter power (R6) can both be expressed as modifiers.
+**3. Modifiers with durations.** "+2000 power this turn" becomes `Modifier(target, amount, expires)` stored in the state. `powerOf` adds up the active modifiers, and phase transitions remove expired ones. The DON!! bonus and the counter `Boost`s on `Battle` can both be expressed as modifiers ("until end of battle").
 
 ### Planned effect pipeline
 
@@ -475,8 +521,8 @@ stateDiagram-v2
 |---|---|---|---|---|
 | **4a** | Keywords: **Rush**, **Double Attack**, **Banish** | `enum Keyword` and `keywords: Set[Keyword] = Set.empty` on `Character`. Rush: `attackers` allows `playedThisTurn` when the card has Rush (the turn ≤ 2 rule still applies). Double Attack: deal damage twice. Banish: the life card goes to the trash, not the hand. | none | one suite per keyword. Check the official ruling for Double Attack against 1 remaining life. |
 | **4b** | **Blocker** and battle steps | `Battle` gets a `step` field (Block → Counter). In the Block step the defender may rest an active Blocker to become the new target. New actions are `Block(instanceId)` and `NoBlock`. | `actingPlayer`/`legalActions` switch on the battle step | blocker redirects the attack, rested blockers can't block, `CantBlock` status |
-| **4c** | Triggered abilities with **no choices** ([On Play] draw, [When Attacking] +1000) | `abilities: List[Ability]` on cards, the `Timing`/`Effect` ADTs, `resolve`, and an event → trigger → queue pipeline. | Modifiers with durations (C7, R6). Pausable phases (C1) for end-of-turn triggers. | each effect in isolation, plus each timing firing exactly once |
-| **4d** | **Choices**: "K.O. up to 1 …", "you may …" | the general `Pending`. Pick targets one at a time (`Select(ref)`, then `DoneSelecting`) instead of listing every subset. | `Battle` moves into `Pending`. Owner-aware helpers (C5). | resolution pauses and continues, invalid choices are rejected, determinism with choices |
+| **4c** | Triggered abilities with **no choices** ([On Play] draw, [When Attacking] +1000) | `abilities: List[Ability]` on cards, the `Timing`/`Effect` ADTs, `resolve`, and an event → trigger → queue pipeline. | Modifiers with durations (C7); `Battle.boosts` move into them. Pausable phases (C1) for end-of-turn triggers. | each effect in isolation, plus each timing firing exactly once |
+| **4d** | **Choices**: "K.O. up to 1 …", "you may …" | the general `Pending`. Pick targets one at a time (`Select(ref)`, then `DoneSelecting`) instead of listing every subset. Effects that play a character onto a full board ask "which one to trash" as a `Pending`, then call `placeCharacter`. | `Battle` and `Pregame` move into `Pending`. Owner-aware helpers (C5). | resolution pauses and continues, invalid choices are rejected, determinism with choices |
 | **4e** | **Costs and conditions**: DON!! ×N, DON!! −N, Once Per Turn, [Activate: Main], trash-as-cost | `Cost` and `Condition` ADTs, checked in `legalActions` *and* `step`. Once Per Turn uses a used-abilities set keyed by instance id, cleared each turn. DON!! −N lowers `don` (back to the DON!! deck). | Instance ids in every zone (C4) if a cost refers to a specific card | cost can't be paid → ability not offered. Once-per-turn resets. |
 | **4f** | **Events**, **Stages**, life **[Trigger]** | `PlayEvent` with [Main] in Main and [Counter] in the counter step. A stage slot on `Player`, where a new stage replaces the old one. When a life card is taken, a `YesNo` pending lets the player activate its [Trigger] instead of adding it to hand. | R7 | each card type end to end, Banish skips Trigger |
 | **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values. Add a pure `validateDeck` (R4). | none | each real card's abilities against its text. Deck validation. |
@@ -491,7 +537,7 @@ Do **4a first**. It adds new rules without new machinery. **4d is the hardest st
 
 1. **State stays plain, comparable data.** Don't put functions, mutable collections or `Random` instances in `GameState` or `Card`. `DeterminismTest` relies on `==`.
 2. **Ordering is always explicit.** Don't let `Set`/`Map` iteration order decide anything in the game (which trigger runs first, which card is chosen). Use `List`, or sort explicitly. Today `Set`s are only used for membership checks (`colors`, `statuses`).
-3. **The seed is threaded through every random operation.** Read `state.seed`, use it, and write the new seed back (C2). If one function uses an ambient RNG, replays break.
+3. **The seed is threaded through every random operation.** Use `withRng(state)(…)` with the `Rng` functions. It reads `state.seed` and writes the new seed back. If one function uses an ambient or library RNG, replays break.
 4. **Every question to a player is a `Pending` value.** The engine never "asks" in the middle of a function. It stores the question and the rest of the work, then returns.
 5. **`legalActions` lists exactly what `step` accepts.** It's the contract that drivers, bots and the random-playout tests all depend on.
 
@@ -503,7 +549,7 @@ Do **4a first**. It adds new rules without new machinery. **4d is the hardest st
 | **Simultaneous triggers.** Several abilities fire on the same event. | The turn player's effects resolve first, in an order they choose. Make that order choice a `Pending` too. |
 | **Replacement effects** ("if this would be K.O.'d, … instead") have to act *before* an event happens, not after. | Split actions into "would happen" and "happened" events. Design this in 4c even if it's only implemented later. |
 | **Effect loops.** Two abilities that keep triggering each other. | Keep the `maxSteps` cap in random playouts, and assert the game still finishes. |
-| **Hidden information.** Search effects ("look at the top 5, reveal up to 1") give one player private choices about deck contents. | Hide secret cards in per-player views (C10). Shuffles afterwards use the seed (C2). |
+| **Hidden information.** Search effects ("look at the top 5, reveal up to 1") give one player private choices about deck contents. | Hide secret cards in per-player views (C10). Shuffles afterwards go through `withRng`. |
 | **Rule accuracy.** Card rulings and errata change over time. | Name tests after the rule they check, and keep a version on card data. |
 | **Card data rights.** Real card names and text belong to the game's publisher. | Fine for a personal project. Don't redistribute card text or images if the project is ever published. |
 | **Performance** with `List` (`:+` is O(n)). | Irrelevant for humans and the current tests. Only revisit if a search-based bot needs millions of steps. Measure first. |
@@ -514,7 +560,6 @@ Do **4a first**. It adds new rules without new machinery. **4d is the hardest st
 
 None of this is committed to; it's a list of ideas.
 
-- **Vanilla rule fixes R1–R5.** Mulligan, trash-to-play on a full board, deck-out timing, deck validation, first-player choice. They're small and can be done any time, even before Phase 4.
 - **Replay files:** seed + serialized action list, loaded back by the driver.
 - **A simple bot:** random or greedy over `legalActions`, with its own seeded RNG, like `DeterminismTest` already uses.
 - **Per-player views** (C10), needed for any bot, network play or UI.
