@@ -16,6 +16,9 @@ def gameLoop(state: GameState, history: Vector[Action], seed: Long): Unit =
     case Some(GameResult.Winner(id)) =>
       println(s"\n$id wins on turn ${state.turnCount}!")
       println(s"Replay: seed $seed, actions $history")
+    case Some(GameResult.Draw) =>
+      println(s"\nDraw on turn ${state.turnCount}!")
+      println(s"Replay: seed $seed, actions $history")
     case None => 
       val legal = legalActions(state)
       legal.zipWithIndex.foreach((a, i) => println(s"  ${i+1}) ${describe(state, a)}"))

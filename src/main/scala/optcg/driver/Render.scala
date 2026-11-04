@@ -19,11 +19,16 @@ def describe(state: GameState, action: Action): String =
   def nameIn(hand: List[Card], id: String) = hand.find(_.id == id).map(_.name).getOrElse(id)
   action match
     case Action.EndTurn           => "End turn"
-    case Action.PlayCharacter(id) => s"Play ${nameIn(me.hand, id)}"
+    case Action.PlayCharacter(id, None)      => s"Play ${nameIn(me.hand, id)}"
+    case Action.PlayCharacter(id, Some(old)) => s"Play ${nameIn(me.hand, id)}, trashing ${showRef(me, CardRef.Char(old))}"
     case Action.AttachDon(t)      => s"Attach DON!! to ${showRef(me, t)}"
     case Action.Attack(a,t)       => s"Attack ${showRef(foe, t)} with ${showRef(me, a)}"
-    case Action.Counter(id)       => s"Counter with ${nameIn(foe.hand, id)}"
+    case Action.Counter(id, t)    => s"Counter with ${nameIn(foe.hand, id)} on ${showRef(foe, t)}"
     case Action.NoCounter         => "No (more) counters"
+    case Action.GoFirst           => "Go first"
+    case Action.GoSecond          => "Go second"
+    case Action.KeepHand          => "Keep hand"
+    case Action.Mulligan          => "Mulligan (redraw 5)"
 
 def renderPlayer(state: GameState, id: PlayerId): String =
   val p = state.players(id)
@@ -46,12 +51,15 @@ def renderBattle(state: GameState, b: Battle): String =
   val me = state.players(state.turn)
   val foe = state.players(opponent(state.turn))
   val atk = powerOf(state, state.turn, b.attacker)
-  val dfn = powerOf(state, opponent(state.turn), b.target) + b.counterPower
+  val dfn = powerOf(state, opponent(state.turn), b.target)
   s"BATTLE: ${showRef(me, b.attacker)} $atk vs ${showRef(foe, b.target)} $dfn"
 
 def render(state: GameState): String =
   val acting = actingPlayer(state)
-  val header = s"\n=== Turn ${state.turnCount}, ${state.turn}'s turn ==="
+  val header = state.pregame match
+    case Some(Pregame.ChooseOrder(c)) => s"\n=== Setup: $c won the coin flip and chooses ==="
+    case Some(Pregame.Mulligan(p))    => s"\n=== Setup: $p, keep or mulligan? ==="
+    case None                         => s"\n=== Turn ${state.turnCount}, ${state.turn}'s turn ==="
   val battle = state.battle.map(renderBattle(state, _)).toList
   val hand = s"$acting hand:" :: state.players(acting).hand.map(c => " " + showCard(c))
   (List(header, renderPlayer(state,opponent(state.turn)), "", renderPlayer(state, state.turn)) ++ battle ++ hand)

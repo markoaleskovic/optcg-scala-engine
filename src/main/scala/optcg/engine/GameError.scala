@@ -10,8 +10,11 @@ enum GameError:
   case IllegalTarget(target: CardRef)
   case CantAttackYet
   case BoardFull
+  case BoardNotFull //if for some reason someone tries to replace a card while its not full
   case NoCounterValue(cardId: String) //card has counter 0
   case NoBattle   //calling counter with no open battle
   case BattlePending  // a main phase action while a battle is open
+  case SetupPending   // a game action before the game has started
+  case NotInSetup     // a pregame action after the game has started
   case GameOver // running out of cards and etc.
 

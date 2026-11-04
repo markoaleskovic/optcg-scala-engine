@@ -16,9 +16,16 @@ abstract class EngineSuite extends munit.FunSuite:
     val pool = List(vanilla, counter1k, counter2k, big)
     Deck(leader, List.tabulate(50)(i => pool(i % pool.size)))
 
-  // A real game from Setup, which starts in P1's first main phase
-  def newGame(seed: Long = 42L, deck: Deck = mixedDeck): GameState =
+  // A game straight from Setup, waiting for the flip winner to choose the turn order
+  def freshGame(seed: Long = 42L, deck: Deck = mixedDeck): GameState =
     Setup.newGame(deck, deck, seed)
+
+  // A real game played through setup so that P1 goes first and both keep their hands.
+  // It starts in P1's first main phase.
+  def newGame(seed: Long = 42L, deck: Deck = mixedDeck): GameState =
+    val fresh = freshGame(seed, deck)
+    val order = if actingPlayer(fresh) == P1 then Action.GoFirst else Action.GoSecond
+    run(fresh, order, Action.KeepHand, Action.KeepHand)
 
   // A player built by hand, for setting up exact mid-game situations
   def player(

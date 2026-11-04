@@ -24,7 +24,7 @@ class DeterminismTest extends EngineSuite:
           case Right(next) => loop(next, states :+ next, actions :+ a)
           case Left(err)   => fail(s"legal action $a was rejected with $err on turn ${s.turnCount}")
 
-    val start = newGame(gameSeed)
+    val start = freshGame(gameSeed) // random agents also choose the order and mulligan
     loop(start, Vector(start), Vector.empty)
 
   def cardCount(p: Player): Int =
@@ -38,7 +38,7 @@ class DeterminismTest extends EngineSuite:
 
   test("replaying the recorded actions reproduces the final state"):
     val played = randomPlayout(gameSeed = 3L, agentSeed = 4L)
-    assertEquals(run(newGame(3L), played.actions*), played.finalState)
+    assertEquals(run(freshGame(3L), played.actions*), played.finalState)
 
   test("different seeds lead to different games"):
     assertNotEquals(

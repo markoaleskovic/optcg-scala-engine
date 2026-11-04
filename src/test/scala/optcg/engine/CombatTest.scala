@@ -57,7 +57,7 @@ class CombatTest extends EngineSuite:
 
   test("while a battle is open only the defender's counter choices are legal"):
     val s = run(midGame(p2 = player(hand = List(counter1k, vanilla))), leaderAttack)
-    assertEquals(legalActions(s), List(Action.Counter("K1"), Action.NoCounter))
+    assertEquals(legalActions(s), List(Action.Counter("K1", CardRef.Leader), Action.NoCounter))
     assertEquals(rejected(s, Action.EndTurn), GameError.BattlePending)
 
   // --- Damage step ---

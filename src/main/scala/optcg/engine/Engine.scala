@@ -4,44 +4,68 @@ import optcg.model.*
 
 def step(state: GameState, action: Action): Either[GameError, GameState] =
   if isOver(state) then Left(GameError.GameOver)
-  else if state.phase != Phase.Main then
-    Left(GameError.WrongPhase(Phase.Main, state.phase))
-  else state.battle match
-    case Some(battle) => battleStep(state, battle, action)
-    case None => mainStep(state, action)
+  else applyAction(state, action).map(checkDefeat)
+
+def applyAction(state: GameState, action: Action): Either[GameError, GameState] =
+  state.pregame match
+    case Some(pg) => pregameStep(state, pg, action)
+    case None =>
+      if state.phase != Phase.Main then Left(GameError.WrongPhase(Phase.Main, state.phase))
+      else state.battle match
+        case Some(battle) => battleStep(state, battle, action)
+        case None => mainStep(state, action)
 
 def mainStep(state: GameState, action: Action): Either[GameError, GameState] = action match
-  case Action.EndTurn                     => Right(enterPhase(Phase.End, state))
-  case Action.PlayCharacter(cardId)       => playCharacter(state, cardId)
-  case Action.Attack(a, t)                => attackWith(state, a, t)
-  case Action.AttachDon(target)           => attachDon(state, target)
-  case Action.Counter(_) => Left(GameError.NoBattle)
-  case Action.NoCounter => Left(GameError.NoBattle)
+  case Action.EndTurn                          => Right(enterPhase(Phase.End, state))
+  case Action.PlayCharacter(cardId, replacing) => playCharacter(state, cardId, replacing)
+  case Action.Attack(a, t)                     => attackWith(state, a, t)
+  case Action.AttachDon(target)                => attachDon(state, target)
+  case Action.Counter(_, _) | Action.NoCounter => Left(GameError.NoBattle)
+  case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => Left(GameError.NotInSetup)
 
 def battleStep(state: GameState, battle: Battle, action: Action): Either[GameError, GameState] = action match
-  case Action.Counter(cardId) => playCounter(state, battle, cardId)
-  case Action.NoCounter => Right(resolveBattle(state.copy(battle = None), battle))
+  case Action.Counter(cardId, target) => playCounter(state, battle, cardId, target)
+  case Action.NoCounter => Right(resolveBattle(state, battle))
+  case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => Left(GameError.NotInSetup)
   case _ => Left(GameError.BattlePending)
 
- 
-def playCharacter(state: GameState, cardId: String): Either[GameError, GameState] =
+// Rule processing (9-2-1): every player who meets a defeat condition loses at once
+def checkDefeat(state: GameState): GameState =
+  if isOver(state) then state
+  else PlayerId.values.toList.filter(id => state.players(id).deck.isEmpty) match
+    case Nil      => state
+    case List(id) => state.copy(result = Some(GameResult.Winner(opponent(id))))
+    case _        => state.copy(result = Some(GameResult.Draw))
+
+// Action handler: validates the player's request (hand, DON!!, 3-7-6-1), pays, then delegates
+def playCharacter(state: GameState, cardId: String, replacing: Option[String]): Either[GameError, GameState] =
   val active = state.players(state.turn)
+  val full = active.board.size >= 5
   for
     card <- active.hand.collectFirst { case c: Character if c.id == cardId => c }
               .toRight(GameError.CardNotInHand(cardId))
     _    <- Either.cond(card.cost <= active.activeDon, (),
               GameError.NotEnoughDon(card.cost, active.activeDon))
-    _    <- Either.cond(active.board.size < 5, (), GameError.BoardFull)
+    _    <- replacing match
+              case None     => Either.cond(!full, (), GameError.BoardFull)
+              case Some(id) =>
+                if !full then Left(GameError.BoardNotFull)
+                else Either.cond(active.board.exists(_.instanceId == id), (),
+                       GameError.IllegalTarget(CardRef.Char(id)))
   yield
-    val (instanceId, withId) = mintInstanceId(state)
-    val inPlay = CardInPlay(instanceId, card, rested = false, playedThisTurn = true)
-    updateActive(withId) { p =>
-      p.copy(
-        hand = removeFirst(p.hand, card),
-        board = p.board :+ inPlay,
-        activeDon = p.activeDon - card.cost
-      )
-    }
+    val paid = updateActive(state)(p => p.copy(hand = removeFirst(p.hand, card), activeDon = p.activeDon - card.cost))
+    placeCharacter(paid, state.turn, card, replacing)
+
+// Primitive: puts a character on the owner's board, trashing `replacing` first.
+// No validation and no cost; player actions and (later) effects both use it.
+// The trash is rule processing (3-7-6-1-1), not a K.O.: never route it through koCharacter.
+def placeCharacter(state: GameState, owner: PlayerId, card: Character, replacing: Option[String]): GameState =
+  val (instanceId, withId) = mintInstanceId(state)
+  val inPlay = CardInPlay(instanceId, card, rested = false, playedThisTurn = true)
+  updatePlayer(withId, owner) { p =>
+    val (trashed, kept) = p.board.partition(c => replacing.contains(c.instanceId))
+    p.copy(board = kept :+ inPlay, trash = p.trash ++ trashed.map(_.card))
+  }
 
 //mint a new instance id
 def mintInstanceId(state: GameState): (String, GameState) =
@@ -53,25 +77,35 @@ def removeFirst[A](xs: List[A], x: A): List[A] =
     case -1 => xs
     case i => xs.patch(i,Nil,1)
 
-def legalActions(state: GameState): List[Action] = 
-  if isOver(state) || state.phase != Phase.Main then Nil
-  else state.battle match
-    case Some(_) => counterActions(state.players(opponent(state.turn)))
-    case None =>
-      val active = state.players(state.turn)
-      playActions(active) ++ donActions(active) ++ attackActions(state, active) ++ List(Action.EndTurn)
+def legalActions(state: GameState): List[Action] =
+  if isOver(state) then Nil
+  else state.pregame match
+    case Some(pg)                          => pregameActions(pg)
+    case None if state.phase != Phase.Main => Nil
+    case None => state.battle match
+      case Some(b) => counterActions(state.players(opponent(state.turn)), b)
+      case None =>
+        val active = state.players(state.turn)
+        playActions(active) ++ donActions(active) ++ attackActions(state, active) ++ List(Action.EndTurn)
 
 def playActions(active: Player): List[Action] =
-  if active.board.size >= 5 then Nil
-  else active.hand.collect {
-    case c: Character if c.cost <= active.activeDon => Action.PlayCharacter(c.id)
-  }.distinct
+  val playable = active.hand.collect { case c: Character if c.cost <= active.activeDon => c.id }.distinct
+  if active.board.size < 5 then playable.map(id => Action.PlayCharacter(id))
+  else for
+    id  <- playable
+    old <- active.board
+  yield Action.PlayCharacter(id, Some(old.instanceId))
 
-def counterActions(defender: Player): List[Action] = 
-  defender.hand.collect { case c: Character if c.counter > 0 => Action.Counter(c.id) }.distinct :+ Action.NoCounter
+// The attacked card is listed first, since it's the usual counter target
+def counterActions(defender: Player, battle: Battle): List[Action] =
+  val cards   = defender.hand.collect { case c: Character if c.counter > 0 => c.id }.distinct
+  val targets = battle.target :: ownCards(defender).filterNot(_ == battle.target)
+  (for id <- cards; t <- targets yield Action.Counter(id, t)) :+ Action.NoCounter
 
-def actingPlayer(state: GameState): PlayerId = 
-  if state.battle.isDefined then opponent(state.turn) else state.turn
+def actingPlayer(state: GameState): PlayerId = state.pregame match
+  case Some(Pregame.ChooseOrder(chooser)) => chooser
+  case Some(Pregame.Mulligan(decider))    => decider
+  case None => if state.battle.isDefined then opponent(state.turn) else state.turn
 
 def canAttackThisTurn(state: GameState): Boolean = state.turnCount > 2
 
@@ -82,7 +116,7 @@ def attackers(p: Player): List[CardRef] =
     .map(c => CardRef.Char(c.instanceId))
   leader ++ chars
 
-def targets(foe: Player): List[CardRef] = 
+def targets(foe: Player): List[CardRef] =
   CardRef.Leader :: foe.board.filter(_.rested).map(c => CardRef.Char(c.instanceId))
 
 def attackActions(state: GameState, active: Player): List[Action] =
@@ -94,22 +128,24 @@ def attackActions(state: GameState, active: Player): List[Action] =
       t <- targets(foe)
     yield Action.Attack(a,t)
 
-def playCounter(state: GameState, battle: Battle, cardId: String): Either[GameError, GameState] = 
+def playCounter(state: GameState, battle: Battle, cardId: String, target: CardRef): Either[GameError, GameState] =
   val defender = state.players(opponent(state.turn))
   for
     card <- defender.hand.collectFirst{ case c: Character if c.id == cardId => c }
               .toRight(GameError.CardNotInHand(cardId))
     _ <- Either.cond(card.counter > 0, (), GameError.NoCounterValue(cardId))
+    _ <- Either.cond(ownCards(defender).contains(target), (), GameError.IllegalTarget(target))
   yield
     val paid = updateOpponent(state)(p => p.copy(hand = removeFirst(p.hand, card), trash = p.trash :+ card))
-    paid.copy(battle = Some(battle.copy(counterPower = battle.counterPower + card.counter)))
+    paid.copy(battle = Some(battle.copy(boosts = battle.boosts :+ Boost(target, card.counter))))
 
-
-
-def donTargets(p: Player): List[CardRef] = 
+// A player's leader and characters
+def ownCards(p: Player): List[CardRef] =
   CardRef.Leader :: p.board.map(c => CardRef.Char(c.instanceId))
 
-def donActions(active: Player): List[Action] = 
+def donTargets(p: Player): List[CardRef] = ownCards(p)
+
+def donActions(active: Player): List[Action] =
   if active.activeDon <= 0 then Nil
   else donTargets(active).map(Action.AttachDon(_))
 
@@ -118,7 +154,7 @@ def attachDon(state: GameState, target: CardRef): Either[GameError, GameState] =
   for
     _ <- Either.cond(active.activeDon > 0, (), GameError.NotEnoughDon(1, active.activeDon))
     _ <- Either.cond(donTargets(active).contains(target), (), GameError.IllegalTarget(target))
-  yield updateActive(state) { p => 
+  yield updateActive(state) { p =>
     val attached = target match
       case CardRef.Leader => p.copy(leaderDon = p.leaderDon + 1)
       case CardRef.Char(id) => updateChar(p, id)(c => c.copy(attachedDon = c.attachedDon + 1))
@@ -135,23 +171,31 @@ def powerOf(state: GameState, owner: PlayerId, ref: CardRef): Int =
     case CardRef.Leader => (p.leader.power, p.leaderDon)
     case CardRef.Char(id) =>
       p.board.find(_.instanceId == id).map(c => (c.card.power, c.attachedDon)).getOrElse((0,0))
-  if owner == state.turn then base + don * 1000 else base
+  val donBonus = if owner == state.turn then don * 1000 else 0
+  base + donBonus + battleBoost(state, owner, ref)
 
+// Counter boosts belong to the defender and last only while the battle is open (7-1-3-1-1)
+def battleBoost(state: GameState, owner: PlayerId, ref: CardRef): Int = state.battle match
+  case Some(b) if owner == opponent(state.turn) => b.boosts.collect { case Boost(r, n) if r == ref => n }.sum
+  case _ => 0
+
+// Powers are computed while the battle (and its boosts) is still in the state, then it's cleared
 def resolveBattle(state: GameState, battle: Battle): GameState =
   val atk = powerOf(state, state.turn, battle.attacker)
-  val dfn = powerOf(state, opponent(state.turn), battle.target) + battle.counterPower
-  if atk < dfn then state
+  val dfn = powerOf(state, opponent(state.turn), battle.target)
+  val ended = state.copy(battle = None)
+  if atk < dfn then ended
   else battle.target match
-    case CardRef.Leader => damageLeader(state)
-    case CardRef.Char(id) => koCharacter(state, id)
+    case CardRef.Leader => damageLeader(ended)
+    case CardRef.Char(id) => koCharacter(ended, id)
 
-def damageLeader(state: GameState): GameState = 
+def damageLeader(state: GameState): GameState =
   state.players(opponent(state.turn)).life match
     case Nil => state.copy(result = Some(GameResult.Winner(state.turn)))
     case top :: rest => updateOpponent(state)(p => p.copy(life = rest, hand = p.hand :+ top))
 
-def koCharacter(state: GameState, instanceId: String): GameState = 
-  updateOpponent(state) { p => 
+def koCharacter(state: GameState, instanceId: String): GameState =
+  updateOpponent(state) { p =>
     val (koed, remaining) = p.board.partition(_.instanceId == instanceId)
     p.copy(board = remaining, trash = p.trash ++ koed.map(_.card))
   }
@@ -166,11 +210,8 @@ def attackWith(state: GameState, attacker: CardRef, target: CardRef): Either[Gam
   yield
     updateActive(state)(p => rest(p, attacker))
       .copy(battle = Some(Battle(attacker, target)))
-    
 
 def isOver(state: GameState): Boolean = state.result.isDefined
 
-def updateChar(p: Player, instanceId: String)(f: CardInPlay => CardInPlay): Player = 
+def updateChar(p: Player, instanceId: String)(f: CardInPlay => CardInPlay): Player =
   p.copy(board = p.board.map(c => if c.instanceId == instanceId then f(c) else c))
-
-

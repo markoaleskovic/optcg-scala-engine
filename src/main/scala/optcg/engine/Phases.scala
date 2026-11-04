@@ -20,16 +20,12 @@ def enterPhase(phase: Phase, state: GameState): GameState = phase match
     if isFirstPlayerFirstTurn(state) then
       enterPhase(Phase.Don, state)
     else
-      val active = state.players(state.turn)
-      if active.deck.isEmpty then
-        state.copy(result = Some(GameResult.Winner(opponent(state.turn))))
-      else
-        val drawn = updateActive(state) { p =>
-          val (cards, rest) = draw(p.deck, 1)
-          p.copy(hand = p.hand ++ cards, deck = rest)
-        }
-
-        enterPhase(Phase.Don, drawn)
+      // An empty deck can't get here: checkDefeat ends the game as soon as a deck hits 0
+      val drawn = updateActive(state) { p =>
+        val (cards, rest) = draw(p.deck, 1)
+        p.copy(hand = p.hand ++ cards, deck = rest)
+      }
+      enterPhase(Phase.Don, drawn)
     
   case Phase.Don =>
     val amount = if isFirstTurn(state) then 1 else 2

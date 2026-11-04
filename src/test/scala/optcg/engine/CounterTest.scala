@@ -12,30 +12,30 @@ class CounterTest extends EngineSuite:
       Action.Attack(CardRef.Leader, CardRef.Leader)
     )
 
-  test("a counter trashes the card and adds its value to the battle"):
-    val s = run(underAttack(List(counter2k)), Action.Counter("K2"))
+  test("a counter trashes the card and boosts the target for the battle"):
+    val s = run(underAttack(List(counter2k)), Action.Counter("K2", CardRef.Leader))
     assertEquals(p2(s).hand, Nil)
     assertEquals(p2(s).trash, List(counter2k))
-    assertEquals(s.battle.map(_.counterPower), Some(2000))
+    assertEquals(powerOf(s, P2, CardRef.Leader), 7000)
     assertEquals(actingPlayer(s), P2)
 
   test("a big enough counter stops the hit"):
-    val s = run(underAttack(List(counter2k)), Action.Counter("K2"), Action.NoCounter)
+    val s = run(underAttack(List(counter2k)), Action.Counter("K2", CardRef.Leader), Action.NoCounter)
     assertEquals(p2(s).life.size, 5)
     assertEquals(s.battle, None)
 
   test("a counter that falls short still loses the battle"):
-    val s = run(underAttack(List(counter1k)), Action.Counter("K1"), Action.NoCounter)
+    val s = run(underAttack(List(counter1k)), Action.Counter("K1", CardRef.Leader), Action.NoCounter)
     assertEquals(p2(s).life.size, 4)
 
   test("a counter saves a leader with no life left"):
-    val s = run(underAttack(List(counter2k), life = 0), Action.Counter("K2"), Action.NoCounter)
+    val s = run(underAttack(List(counter2k), life = 0), Action.Counter("K2", CardRef.Leader), Action.NoCounter)
     assertEquals(s.result, None)
 
   test("copies of the same counter can be used one after another"):
-    val once = run(underAttack(List(counter1k, counter1k)), Action.Counter("K1"))
-    assert(legalActions(once).contains(Action.Counter("K1")))
-    val twice = run(once, Action.Counter("K1"), Action.NoCounter)
+    val once = run(underAttack(List(counter1k, counter1k)), Action.Counter("K1", CardRef.Leader))
+    assert(legalActions(once).contains(Action.Counter("K1", CardRef.Leader)))
+    val twice = run(once, Action.Counter("K1", CardRef.Leader), Action.NoCounter)
     assertEquals(p2(twice).trash, List(counter1k, counter1k))
     assertEquals(p2(twice).life.size, 5)
 
@@ -43,18 +43,46 @@ class CounterTest extends EngineSuite:
     val attacker = player(board = List(inPlay("p1a", card = big)))
     val s = run(
       midGame(p1 = attacker, p2 = player(hand = List(counter2k))),
-      Action.Attack(CardRef.Leader, CardRef.Leader), Action.Counter("K2"), Action.NoCounter,
+      Action.Attack(CardRef.Leader, CardRef.Leader), Action.Counter("K2", CardRef.Leader), Action.NoCounter,
       Action.Attack(CardRef.Char("p1a"), CardRef.Leader)
     )
     assertEquals(s.battle, Some(Battle(CardRef.Char("p1a"), CardRef.Leader)))
 
   test("a card with no counter value cannot be used as a counter"):
-    assertEquals(rejected(underAttack(List(vanilla)), Action.Counter("VAN")), GameError.NoCounterValue("VAN"))
+    assertEquals(rejected(underAttack(List(vanilla)), Action.Counter("VAN", CardRef.Leader)), GameError.NoCounterValue("VAN"))
 
   test("a counter must be in the defender's hand"):
-    assertEquals(rejected(underAttack(Nil), Action.Counter("K1")), GameError.CardNotInHand("K1"))
+    assertEquals(rejected(underAttack(Nil), Action.Counter("K1", CardRef.Leader)), GameError.CardNotInHand("K1"))
 
   test("counter actions are rejected when no battle is open"):
     val s = midGame(p2 = player(hand = List(counter1k)))
-    assertEquals(rejected(s, Action.Counter("K1")), GameError.NoBattle)
+    assertEquals(rejected(s, Action.Counter("K1", CardRef.Leader)), GameError.NoBattle)
     assertEquals(rejected(s, Action.NoCounter), GameError.NoBattle)
+
+  test("a counter can boost a character instead of the attacked leader"):
+    val s0 = run(
+      midGame(p1 = player(leaderDon = 1), p2 = player(hand = List(counter2k), board = List(inPlay("p2a")))),
+      Action.Attack(CardRef.Leader, CardRef.Leader), Action.Counter("K2", CardRef.Char("p2a"))
+    )
+    assertEquals(powerOf(s0, P2, CardRef.Char("p2a")), 5000)
+    assertEquals(powerOf(s0, P2, CardRef.Leader), 5000)
+    assertEquals(p2(run(s0, Action.NoCounter)).life.size, 4) // leader still got hit
+
+  test("the boost ends with the battle"):
+    val s = run(underAttack(List(counter2k)), Action.Counter("K2", CardRef.Leader), Action.NoCounter)
+    assertEquals(powerOf(s, P2, CardRef.Leader), 5000)
+
+  test("a counter can only target the defender's own cards"):
+    assertEquals(
+      rejected(underAttack(List(counter1k)), Action.Counter("K1", CardRef.Char("ghost"))),
+      GameError.IllegalTarget(CardRef.Char("ghost"))
+    )
+
+  test("counters are offered on every own card, the attacked one first"):
+    val s = run(
+      midGame(p1 = player(leaderDon = 1), p2 = player(hand = List(counter1k), board = List(inPlay("p2a")))),
+      Action.Attack(CardRef.Leader, CardRef.Leader)
+    )
+    assertEquals(legalActions(s), List(
+      Action.Counter("K1", CardRef.Leader), Action.Counter("K1", CardRef.Char("p2a")), Action.NoCounter
+    ))

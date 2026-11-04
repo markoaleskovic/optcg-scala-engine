@@ -11,3 +11,4 @@ enum PlayerId:
 
 enum GameResult:
   case Winner(id: PlayerId)
+  case Draw

@@ -37,8 +37,20 @@ class TurnTest extends EngineSuite:
     val s = run(midGame(p2 = player(don = 9, activeDon = 0)), Action.EndTurn)
     assertEquals(p2(s).don, 10)
 
-  test("drawing from an empty deck loses the game"):
-    val s = run(midGame(p2 = player(deck = 0)), Action.EndTurn)
+  test("drawing your last card loses the game immediately"):
+    val s = run(midGame(p2 = player(deck = 1)), Action.EndTurn)
+    assertEquals(p2(s).deck, Nil)
     assertEquals(s.result, Some(GameResult.Winner(P1)))
     assertEquals(legalActions(s), Nil)
     assertEquals(rejected(s, Action.EndTurn), GameError.GameOver)
+
+  test("a player with cards left after drawing keeps playing"):
+    assertEquals(run(midGame(p2 = player(deck = 2)), Action.EndTurn).result, None)
+
+  test("a deck at 0 loses at the next rule check, even during its owner's turn"):
+    val s = run(midGame(p1 = player(deck = 0)), Action.AttachDon(CardRef.Leader))
+    assertEquals(s.result, Some(GameResult.Winner(P2)))
+
+  test("both decks empty at once is a draw"):
+    val s = midGame(p1 = player(deck = 0), p2 = player(deck = 0))
+    assertEquals(checkDefeat(s).result, Some(GameResult.Draw))
