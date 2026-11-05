@@ -18,3 +18,7 @@ enum GameEvent:
   case LeaderDamaged(player: PlayerId, lifeCards: Int, banished: Boolean)
   case CardRested(owner: PlayerId, ref: CardRef)                  // rested by an effect (only if it was active)
   case ReturnedToHand(owner: PlayerId, card: CardInPlay)          // the card as it was on the field
+  case LookedAtTop(player: PlayerId, count: Int)                  // only the player sees which (11-3-1)
+  case RevealedToHand(player: PlayerId, cards: List[Card])        // deck to hand is revealed (11-2-1)
+  case TrashedFromDeck(player: PlayerId, cards: List[Card])       // the trash is open (3-1-5)
+  case PlacedOnDeck(player: PlayerId, count: Int, to: Placement)  // the order stays hidden (3-1-8)

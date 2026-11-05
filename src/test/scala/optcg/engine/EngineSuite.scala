@@ -27,12 +27,14 @@ abstract class EngineSuite extends munit.FunSuite:
       1  -> List(Ability(Timing.OnBlock, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle)))),
       3  -> List(Ability(Timing.WhenAttacking, Effect.PowerMod(
               Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = false), 1000, Duration.ThisBattle))),
-      4  -> List(Ability(Timing.OnPlay, Effect.Draw(1)),
+      4  -> List(Ability(Timing.OnPlay, Effect.LookAtTop(5, Take(1, List(Predicate.OfCategory(Category.Character),
+                   Predicate.Not(Predicate.Named("Test 4")))), Placement.Bottom)),
                  Ability(Timing.OnPlay, Effect.KO(Target.Choose(
                    CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(2))), 1, upTo = true)))),
       9  -> List(Ability(Timing.OnPlay, Effect.PowerMod(
               Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3))), 2, upTo = true), -2000, Duration.ThisTurn))),
-      5  -> List(Ability(Timing.OnKO, Effect.May(Effect.Draw(1)))),
+      5  -> List(Ability(Timing.OnKO, Effect.May(Effect.Draw(1))),
+                 Ability(Timing.OnKO, Effect.LookAtTop(3, Take(0), Placement.Top))),
       6  -> List(Ability(Timing.OnPlay, Effect.May(Effect.Draw(1))),
                  Ability(Timing.OnPlay, Effect.All(List(
                    Effect.If(List(Condition.LeaderMatches(List(Predicate.HasType(CardType.Navy)))),
@@ -48,7 +50,9 @@ abstract class EngineSuite extends munit.FunSuite:
                  Ability(Timing.OnOpponentsAttack, Effect.ReturnToHand(Target.Choose(
                    CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true)))),
       11 -> List(Ability(Timing.OnBlock, Effect.PowerMod(Target.This, 2000, Duration.ThisBattle),
-                         List(Condition.DonAtLeast(0))))
+                         List(Condition.DonAtLeast(0))),
+                 Ability(Timing.OnBlock, Effect.All(List(Effect.TrashFromTop(1),
+                   Effect.LookAtTop(2, Take(1, List(Predicate.CostAtMost(2))), Placement.Trash)))))
     )
   val poolPermanents: Map[Int, List[Permanent]] =
     Map(

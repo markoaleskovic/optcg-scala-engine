@@ -28,7 +28,7 @@ def showCondition(c: Condition): String = c match
 
 // "your Leader is [Nami]", "your Leader has the {Navy} type", or both joined with "and"
 def showLeaderCheck(where: List[Predicate]): String =
-  val parts = where.map {
+  def check(p: Predicate): String = p match
     case Predicate.Named(n)        => s"is [$n]"
     case Predicate.HasType(t)      => s"has the {${t.label}} type"
     case Predicate.TypeContains(p) => s"has a type including \"$p\""
@@ -39,8 +39,33 @@ def showLeaderCheck(where: List[Predicate]): String =
     case Predicate.CostAtMost(n)   => s"has a cost of $n or less"
     case Predicate.Rested          => "is rested"
     case Predicate.Active          => "is active"
+    case Predicate.OfCategory(c)   => s"is a ${c.toString} card"
+    case Predicate.Not(inner)      => s"isn't (${check(inner)})"
+  s"your Leader ${where.map(check).mkString(" and ")}"
+
+// What a search takes: "{Navy} type Character card other than [Nami] with a cost of 3 or less"
+def showDeckCards(where: List[Predicate], plural: Boolean): String =
+  val s = if plural then "s" else ""
+  val before = where.collect {
+    case Predicate.HasType(t)      => s"{${t.label}} type"
+    case Predicate.Named(n)        => s"[$n]"
+    case Predicate.HasColor(c)     => c.toString.toLowerCase
+    case Predicate.HasAttribute(a) => s"<${a.label}>"
   }
-  s"your Leader ${parts.mkString(" and ")}"
+  val noun = where.collectFirst { case Predicate.OfCategory(c) => c } match
+    case Some(Category.Character) => s"Character card$s"
+    case Some(Category.Event)     => s"Event$s"
+    case Some(Category.Stage)     => s"Stage$s"
+    case None                     => s"card$s"
+  val after = where.collect {
+    case Predicate.Not(Predicate.Named(n)) => s"other than [$n]"
+    case Predicate.Not(p)                  => s"that isn't ${showDeckCards(List(p), plural = false)}"
+    case Predicate.CostAtMost(n)           => s"with a cost of $n or less"
+    case Predicate.PowerAtMost(n)          => s"with $n power or less"
+    case Predicate.TypeContains(p)         => s"with a type including \"$p\""
+    case Predicate.NameContains(p)         => s"with \"$p\" in its name"
+  }
+  (before ++ List(noun) ++ after).mkString(" ")
 
 // "If <cond> and <cond>, <text>" for non-bracket conditions
 def withIfs(conditions: List[Condition], text: String): String =
@@ -80,6 +105,9 @@ def showFilter(f: CardFilter, plural: Boolean = true): String =
     case Predicate.PowerAtMost(n)  => s"with $n power or less"
     case Predicate.TypeContains(p) => s"with a type including \"$p\""
     case Predicate.NameContains(p) => s"with \"$p\" in their name"
+    case Predicate.Not(Predicate.Named(n)) => s"other than [$n]"
+    case Predicate.Not(p)          => s"that aren't ${showDeckCards(List(p), plural = true)}"
+    case Predicate.OfCategory(c)   => s"(${c.toString} cards)"
   }
   (List(whose.trim).filter(_.nonEmpty) ++ before ++ List(kind) ++ after).mkString(" ")
 
@@ -120,6 +148,17 @@ def showEffect(e: Effect, self: String): String = e match
   case Effect.Rest(target)                    => s"Rest ${lowerFirst(showTarget(target, self))}."
   case Effect.ReturnToHand(target)            => s"Return ${lowerFirst(showTarget(target, self))} to the owner's hand."
   case Effect.If(conditions, inner)           => withIfs(conditions, showEffect(inner, self))
+  case Effect.TrashFromTop(n)                 => s"Trash $n card${if n == 1 then "" else "s"} from the top of your deck."
+  case Effect.LookAtTop(n, take, restTo)      =>
+    val look = s"Look at $n card${if n == 1 then "" else "s"} from the top of your deck"
+    val rest = restTo match
+      case Placement.Bottom => "place the rest at the bottom of your deck in any order."
+      case Placement.Top    => "place the rest at the top of your deck in any order."
+      case Placement.Trash  => "trash the rest."
+    if take.count == 0 then s"$look. Then, $rest"
+    else
+      val what = showDeckCards(take.where, plural = take.count > 1)
+      s"$look; reveal up to ${take.count} $what and add ${if take.count == 1 then "it" else "them"} to your hand. Then, $rest"
 
 // For a target in the middle of a sentence: "K.O. up to 1 of ...", "Rest your Leader."
 def lowerFirst(s: String): String = if s.isEmpty then s else s.head.toLower.toString + s.tail

@@ -26,6 +26,19 @@ enum Effect:
   // "if ..., ..." in the middle of an effect (8-3-3): checked when reached; if it doesn't hold,
   // `effect` doesn't happen (4-10-1), but what comes after it in an All still does (4-10-2)
   case If(conditions: List[Condition], effect: Effect)
+  // "Look at n cards from the top of your deck; reveal up to `take.count` matching cards and add
+  // them to your hand. Then, place the rest at the bottom of your deck in any order."
+  case LookAtTop(n: Int, take: Take, rest: Placement)
+  case TrashFromTop(n: Int)       // "Trash n cards from the top of your deck"
+
+// The "reveal up to N ... and add them to your hand" part of a search. Always "up to": a player
+// may choose nothing from a secret area, even if a card matches (8-4-4-2).
+case class Take(count: Int, where: List[Predicate] = Nil)
+
+// Where the cards that were looked at and not taken go. Bottom and Top: in the order the owner
+// chooses (3-1-7), one card at a time (3-2-3).
+enum Placement:
+  case Bottom, Top, Trash
 
 // Which cards an effect applies to
 enum Target:

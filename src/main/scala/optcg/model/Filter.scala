@@ -11,6 +11,10 @@ enum Side:
 enum Kind:
   case Leader, Character
 
+// Card categories that can be in a deck, hand or trash (2-2, 5-1-2-1)
+enum Category:
+  case Character, Event, Stage
+
 // One requirement; a filter needs all of its predicates to hold
 enum Predicate:
   case CostAtMost(n: Int)       // printed cost; a Leader has no cost, so it never matches
@@ -22,6 +26,8 @@ enum Predicate:
   case NameContains(part: String) // a name including "part" (2-1-2-1)
   case HasColor(c: Color)
   case HasAttribute(a: Attribute) // <Attribute> (2-5-6)
+  case OfCategory(c: Category)    // "a Character card", "an Event"
+  case Not(p: Predicate)          // "other than [X]"
 
 case class CardFilter(side: Side, kinds: Set[Kind] = Set(Kind.Character), where: List[Predicate] = Nil)
 

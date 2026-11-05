@@ -18,15 +18,26 @@ enum Pending:
                      chosen: List[Chosen], effect: Effect, rest: Continuation)
   // which of the chooser's simultaneous triggers resolves next (the front group of the queue)
   case OrderTriggers(chooser: PlayerId, options: List[Trigger])
+  // a search: `looked` are the top cards of the chooser's deck, still in the deck (11-3-2);
+  // pick up to `max` of the `candidates` (indexes into `looked`), then the rest are placed
+  case Search(chooser: PlayerId, looked: List[Card], candidates: List[Int], max: Int,
+              chosen: List[Int], restTo: Placement, rest: Continuation)
+  // the order the remaining cards go to the bottom or top of the deck, one at a time (3-1-7,
+  // 3-2-3). `remaining` are still on top of the deck; `placed` are already in their new spot.
+  case PlaceCards(chooser: PlayerId, remaining: List[Card], placed: List[Card], to: Placement, rest: Continuation)
 
   // The player who must answer (any pending kind)
   def decider: PlayerId = this match
     case YesNo(chooser, _, _)                    => chooser
     case ChooseTargets(chooser, _, _, _, _, _, _) => chooser
     case OrderTriggers(chooser, _)               => chooser
+    case Search(chooser, _, _, _, _, _, _)        => chooser
+    case PlaceCards(chooser, _, _, _, _)          => chooser
 
   // Effects left after the current one finishes (used when an effect inside All pauses)
   def andThen(more: List[Effect]): Pending = this match
     case YesNo(c, e, rest)       => YesNo(c, e, rest.andThen(more))
     case p: ChooseTargets        => p.copy(rest = p.rest.andThen(more))
     case p: OrderTriggers        => p // asked between effects, never inside one
+    case p: Search               => p.copy(rest = p.rest.andThen(more))
+    case p: PlaceCards           => p.copy(rest = p.rest.andThen(more))

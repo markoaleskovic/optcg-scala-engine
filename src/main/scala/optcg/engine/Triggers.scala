@@ -53,7 +53,9 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
         cardsInPlay(state, other).flatMap(triggersOn(state, other, _, Timing.EndOfOpponentsTurn))
     // nothing listens for these yet ("at the start of your turn" (6-2-2) would use TurnStarted)
     case GameEvent.CardsDrawn(_, _) | GameEvent.TurnStarted(_, _) | GameEvent.DonAdded(_, _) |
-         GameEvent.LeaderDamaged(_, _, _) | GameEvent.CardRested(_, _) | GameEvent.ReturnedToHand(_, _) => Nil
+         GameEvent.LeaderDamaged(_, _, _) | GameEvent.CardRested(_, _) | GameEvent.ReturnedToHand(_, _) |
+         GameEvent.LookedAtTop(_, _) | GameEvent.RevealedToHand(_, _) | GameEvent.TrashedFromDeck(_, _) |
+         GameEvent.PlacedOnDeck(_, _, _) => Nil
   }
   // sortBy is stable, so each player's triggers keep the order they were found in
   found.sortBy(t => if t.controller == state.turn then 0 else 1)
@@ -70,7 +72,7 @@ def enqueue(state: GameState, events: List[GameEvent]): GameState =
 
 // The order only needs a decision if the group holds different triggers. Identical copies
 // (same ability from the same source) can't be told apart, so they resolve without asking.
-def orderMatters(triggers: List[Trigger]): Boolean = triggers.distinct.size > 1
+def triggerOrderMatters(triggers: List[Trigger]): Boolean = triggers.distinct.size > 1
 
 // Activate `t`, which was taken out of the front group: the rest of that group stays at the
 // front, so it still comes before triggers caused in the meantime (8-6-1-1)
@@ -90,7 +92,7 @@ def resolveTriggers(o: Outcome): Outcome =
     else if state.pending.isDefined then Outcome(state, events)                   // wait for the decision
     else state.queue match
       case Nil => Outcome(state, events)
-      case group :: rest if orderMatters(group.triggers) =>
+      case group :: rest if triggerOrderMatters(group.triggers) =>
         // the group's controller chooses which resolves next
         Outcome(state.copy(pending = Some(Pending.OrderTriggers(group.controller, group.triggers))), events)
       case group :: rest =>
@@ -156,6 +158,9 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
   case e @ Effect.Rest(target)         => withTargets(state, controller, source, e, target)
   case e @ Effect.ReturnToHand(target) => withTargets(state, controller, source, e, target)
   case Effect.All(effects) => resolveList(state, Continuation(controller, source, effects))
+  case Effect.TrashFromTop(n) => trashFromTop(state, controller, n).map(checkDefeat)
+  case Effect.LookAtTop(n, take, restTo) =>
+    startSearch(state, controller, n, take, restTo, Continuation(controller, source, Nil)).map(checkDefeat)
   case Effect.If(conditions, inner) =>
     // checked now, when the effect reaches it (8-3-3); a source in the trash has no DON!!
     val don = donGivenTo(state, controller, source)
@@ -220,7 +225,8 @@ def applyTo(state: GameState, effect: Effect, targets: List[Chosen]): Outcome =
       each((s, c) => c.ref match
         case CardRef.Char(id) => returnToHand(s, c.owner, id)
         case CardRef.Leader   => Outcome(s)) // a Leader stays in the Leader area
-    case Effect.Draw(_) | Effect.All(_) | Effect.May(_) | Effect.If(_, _) => Outcome(state) // these have no targets
+    case Effect.Draw(_) | Effect.All(_) | Effect.May(_) | Effect.If(_, _) | Effect.LookAtTop(_, _, _) |
+         Effect.TrashFromTop(_) => Outcome(state) // these have no targets
 
 // Move `owner`'s character to their hand (3-1-6: it's a new card from then on). Its DON!! go
 // back to the cost area rested (6-5-5-4): `don` is unchanged and `activeDon` doesn't go up.

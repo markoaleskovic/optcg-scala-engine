@@ -61,6 +61,13 @@ def describe(state: GameState, action: Action): String =
     case Action.No                => "No"
     case Action.Select(owner, ref) => s"Choose ${showRef(state.players(owner), ref)} ($owner)"
     case Action.DoneSelecting      => "Done choosing"
+    case Action.Pick(i)            => state.pending match
+      case Some(p: Pending.Search) => p.looked.lift(i).fold(s"Take card ${i + 1}")(c => s"Take ${c.name} [${c.id}] (card ${i + 1} from the top)")
+      case _                       => s"Take card ${i + 1}"
+    case Action.PlaceNext(i)       => state.pending match
+      case Some(p: Pending.PlaceCards) =>
+        p.remaining.lift(i).fold(s"Place card ${i + 1} next")(c => s"Place ${c.name} [${c.id}] next (${placeWord(p.to)})")
+      case _ => s"Place card ${i + 1} next"
     case Action.ResolveFirst(i)    => state.pending match
       case Some(Pending.OrderTriggers(_, options)) =>
         options.lift(i).fold(s"Resolve option $i first")(t => s"Resolve first: ${showTrigger(state, t)}")
@@ -100,6 +107,10 @@ def describeEvent(after: GameState, e: GameEvent): String =
     case GameEvent.DonAdded(p, n)                 => s"$p adds $n DON!!"
     case GameEvent.CardRested(owner, ref)         => s"$owner's ${name(owner, ref)} is rested"
     case GameEvent.ReturnedToHand(owner, card)    => s"$owner's ${card.card.name} [${card.instanceId}] returns to hand"
+    case GameEvent.LookedAtTop(p, n)              => s"$p looks at the top ${cards(n)} of their deck"
+    case GameEvent.RevealedToHand(p, cs)          => s"$p reveals ${cs.map(_.name).mkString(", ")} and adds ${if cs.size == 1 then "it" else "them"} to hand"
+    case GameEvent.TrashedFromDeck(p, cs)         => s"$p trashes ${cs.map(_.name).mkString(", ")} from the top of their deck"
+    case GameEvent.PlacedOnDeck(p, n, to)         => s"$p places ${cards(n)} ${placeWord(to)}"
     case GameEvent.LeaderDamaged(p, 0, _)         => s"$p's Leader takes damage with no life left"
     case GameEvent.LeaderDamaged(p, n, banished)  =>
       s"$p loses ${cards(n)} of life${if banished then " to the trash (Banish)" else " to hand"}"
@@ -110,6 +121,11 @@ def showTrigger(state: GameState, t: Trigger): String =
     case TriggerSource.InPlay(ref) => (showRef(state.players(t.controller), ref), selfName(ref))
     case TriggerSource.KOd(card)   => (s"${card.card.name} [${card.instanceId}] (K.O.'d)", "This Character")
   s"$where: ${showAbility(t.ability, self)}"
+
+def placeWord(to: Placement): String = to match
+  case Placement.Bottom => "at the bottom of the deck"
+  case Placement.Top    => "on top of the deck"
+  case Placement.Trash  => "in the trash"
 
 // How an effect's text refers to its own card
 def selfName(source: CardRef): String = source match
@@ -123,6 +139,15 @@ def renderPending(state: GameState, p: Pending): String = p match
     val howMany = if min == max then s"$max" else s"$min to $max"
     val picked = if chosen.isEmpty then "none yet" else chosen.map(c => showRef(state.players(c.owner), c.ref)).mkString(", ")
     s"DECISION for $chooser: choose $howMany for \"${showEffect(effect, selfName(rest.source))}\" (chosen: $picked)"
+  case Pending.Search(chooser, looked, candidates, max, chosen, _, _) =>
+    val cards = looked.zipWithIndex.map { (c, i) =>
+      val mark = if chosen.contains(i) then " (taken)" else if candidates.contains(i) then " (can take)" else ""
+      s"${i + 1}. ${c.name}$mark"
+    }.mkString(", ")
+    s"DECISION for $chooser: top of your deck: $cards. Take up to $max, or none"
+  case Pending.PlaceCards(chooser, remaining, placed, to, _) =>
+    val last = if to == Placement.Bottom then "the last one placed ends at the very bottom" else "the last one placed ends on top"
+    s"DECISION for $chooser: choose the order for ${remaining.size} cards going ${placeWord(to)} ($last); placed so far: ${if placed.isEmpty then "none" else placed.map(_.name).mkString(", ")}"
   case Pending.OrderTriggers(chooser, options) =>
     s"DECISION for $chooser: ${options.size} of your effects trigger at the same time; choose which resolves first"
 

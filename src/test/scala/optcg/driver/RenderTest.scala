@@ -50,3 +50,12 @@ class RenderTest extends EngineSuite:
     val s = run(midGame(p1 = player(hand = List(two))), Action.PlayCharacter("TWO"))
     val id = p1(s).board.head.instanceId
     assertEquals(describe(s, Action.ResolveFirst(1)), s"Resolve first: Twin [$id]: [On Play] Draw 2 cards.")
+
+  test("search and trash-from-top card text"):
+    val search = Effect.LookAtTop(5, Take(1, List(Predicate.HasType(CardType.Navy), Predicate.OfCategory(Category.Character),
+      Predicate.Not(Predicate.Named("Nami")))), Placement.Bottom)
+    assertEquals(showEffect(search, "This Character"),
+      "Look at 5 cards from the top of your deck; reveal up to 1 {Navy} type Character card other than [Nami] and add it to your hand. Then, place the rest at the bottom of your deck in any order.")
+    assertEquals(showEffect(Effect.LookAtTop(3, Take(0), Placement.Top), "This Character"),
+      "Look at 3 cards from the top of your deck. Then, place the rest at the top of your deck in any order.")
+    assertEquals(showEffect(Effect.TrashFromTop(2), "This Character"), "Trash 2 cards from the top of your deck.")
