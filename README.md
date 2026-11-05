@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~860 lines of engine/driver code, ~1130 lines of tests (128 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) and 4b (Blocker, Unblockable, battle steps) done, 4c (triggered abilities) in progress: step 1 of 7 (modifiers) done. |
+| Size | ~1000 lines of engine/driver code, ~1270 lines of tests (145 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) and 4b (Blocker, Unblockable, battle steps) done, 4c (triggered abilities) in progress: steps 1–2 of 7 done (modifiers; trigger machinery with [On Play] Draw). |
 
 ```mermaid
 flowchart LR
@@ -58,7 +58,7 @@ The driver prints the board and a numbered list of every legal action. Type a nu
 These are deliberate choices, and the tests are there to lock them in.
 
 1. **Functional core, imperative shell.** All game logic is made of pure functions over immutable `case class`es. Only the driver (`optcg.driver.Main`) does I/O.
-2. **One entry point.** Every change to the game goes through `step(state, action)`. `legalActions(state)` lists exactly the actions `step` will accept.
+2. **One entry point.** Every change to the game goes through `stepWithEvents(state, action)`, which returns the new state and the events that happened. `step` is the same thing without the events. `legalActions(state)` lists exactly the actions `step` will accept.
 3. **Explicit randomness.** The only randomness is the `seed: Long` passed to `Setup.newGame` and stored in `GameState.seed`. The engine uses its own PRNG (`Rng`: SplitMix64 + Fisher–Yates), never an ambient or library RNG, and mid-game draws go through `withRng`, which writes the advanced seed back.
 4. **Errors are values.** Illegal actions return `Left(GameError.…)`. The engine never throws for bad input.
 5. **No effect libraries** (Cats Effect, ZIO, …) and no sbt. It uses plain Scala 3 with scala-cli.
@@ -120,8 +120,8 @@ flowchart TB
   end
 
   subgraph core["Functional core: pure and deterministic"]
-    engine["optcg.engine<br/>step, legalActions, enterPhase,<br/>Setup.newGame, pregame, Rng,<br/>DeckRules, Action, GameError"]
-    model["optcg.model<br/>GameState, Player, Card,<br/>CardInPlay, CardRef, Battle,<br/>Modifier, Pregame, enums"]
+    engine["optcg.engine<br/>stepWithEvents, step, legalActions,<br/>enterPhase, Triggers, Outcome,<br/>Setup.newGame, pregame, Rng,<br/>DeckRules, Action, GameError"]
+    model["optcg.model<br/>GameState, Player, Card,<br/>CardInPlay, CardRef, Battle,<br/>Modifier, Pregame, Ability,<br/>GameEvent, enums"]
   end
 
   tests["src/test: munit suites<br/>(package optcg.engine)"]
@@ -145,10 +145,14 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`), `Keyword`, `DeckCard` (union type), `Deck`, `Status`, `CardInPlay`, `CardRef` |
 | | `Enums.scala` | `Color`, `Phase`, `PlayerId`, `GameResult` |
 | | `GameState.scala` | `GameState`, `Battle`, `BattleStep`, `Modifier`, `Duration`, `Pregame` |
+| | `Ability.scala` | `Timing`, `Effect`, `Condition`, `Ability`, `Trigger` (abilities as data) |
+| | `GameEvent.scala` | `GameEvent`: what happened in a step, returned to the caller, never stored |
 | | `Player.scala` | `Player` |
-| `optcg.engine` | `Engine.scala` | `step`, `applyAction`, `mainStep`, `battleStep`, `checkDefeat`, `legalActions`, play/attack/DON/counter/battle logic, `placeCharacter`, `powerOf`, `actingPlayer` |
+| `optcg.engine` | `Engine.scala` | `stepWithEvents`, `step`, `applyAction`, `mainStep`, `battleStep`, `checkDefeat`, `legalActions`, play/attack/DON/counter/battle logic, `placeCharacter`, `powerOf`, `actingPlayer` |
 | | `Phases.scala` | `enterPhase` (turn structure), `updatePlayer`/`updateActive`/`updateOpponent`, `opponent` |
 | | `Setup.scala` | `shuffle`, `flip`, `draw`, `Setup.newGame` |
+| | `Outcome.scala` | `Outcome(state, events)` (Writer pattern: `map`, `flatMap`, `emit`) and `.noEvents` |
+| | `Triggers.scala` | `collectTriggers`, `enqueue`, `resolveTriggers`, `activate`, `conditionMet`, `resolve`, `drawCards` |
 | | `PregameSteps.scala` | `pregameStep`, `pregameActions`, turn-order choice, mulligan, life placement, `startGame` |
 | | `DeckRules.scala` | `DeckError`, `deckErrors`, `ValidDeck` (deck construction, 5-1-2) |
 | | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
@@ -173,6 +177,7 @@ classDiagram
     battle: Option~Battle~
     pregame: Option~Pregame~
     modifiers: List~Modifier~
+    queue: List~Trigger~
   }
   class Player {
     leader: Leader
@@ -231,12 +236,24 @@ classDiagram
     power: Int
     maxDon: Int
     keywords: Set~Keyword~
+    abilities: List~Ability~
   }
   class Character {
     cost: Int
     power: Int
     counter: Int
     keywords: Set~Keyword~
+    abilities: List~Ability~
+  }
+  class Ability {
+    timing: Timing
+    effect: Effect
+    condition: Condition
+  }
+  class Trigger {
+    controller: PlayerId
+    source: CardRef
+    ability: Ability
   }
   class Keyword {
     <<enum>>
@@ -262,6 +279,9 @@ classDiagram
   GameState o-- "0..1" Battle
   GameState o-- "0..1" Pregame
   GameState *-- "0..*" Modifier
+  GameState *-- "0..*" Trigger
+  Trigger --> Ability
+  Character --> Ability
   Modifier --> Duration
   Battle --> BattleStep
   Player *-- "0..5" CardInPlay
@@ -382,6 +402,27 @@ sequenceDiagram
 ```
 
 Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the DON!! bonus applying **only during the owner's turn**, plus every `Modifier` on that card (`modifierTotal`). Power can go negative (1-3-6-1). A counter is a `ThisBattle` modifier (7-1-3-1-1). `resolveBattle` computes power *before* ending the battle, because ending it removes `ThisBattle` modifiers (7-1-5). The **Block Step** pauses only when the defender has a usable Blocker. The board is public, so skipping it reveals nothing. The **Counter Step** always pauses, because skipping it would tell the attacker the defender holds no counters. Ties go to the attacker. `powerOf` returns `Option[Int]`: `None` means the card isn't in play, never a made-up 0. If the attacker or target has left the field by the time the battle resolves, there is no Damage Step (7-1-3-1-3). Only effects can cause that, so in vanilla play it shows up only in hand-built tests. `actingPlayer(state)` is the defender while a battle is open, and the turn player otherwise.
+
+### Events and triggered abilities
+
+```mermaid
+flowchart LR
+  act["applyAction"] -->|"Outcome(state, events)"| cd["checkDefeat"]
+  cd --> col["collectTriggers<br/>matching abilities,<br/>turn player's first"]
+  col --> q["state.queue<br/>(first in, first out)"]
+  q --> act2["activate next:<br/>source still in play? condition met?"]
+  act2 -->|yes| res["resolve effect<br/>checkDefeat after each part"]
+  act2 -->|no| q
+  res -->|"new events: new triggers<br/>go to the back"| q
+  q -->|"empty, or game over"| out["stepWithEvents returns<br/>Outcome(state, all events)"]
+```
+
+- **Rule functions return an `Outcome(state, events)`** when they emit events. Today only `placeCharacter` does (`CharacterPlayed`). Handlers that emit nothing yet are lifted with `.noEvents`. `Outcome` is the Writer pattern: `map` changes the state and keeps the events, `flatMap` chains a step and joins the event lists in order. That's enough for `for`-comprehensions.
+- **Events are returned, never stored.** `stepWithEvents` gives them to the caller (GUI, network, AI), and `step` drops them. They carry no hidden information: `CardsDrawn` says how many cards, not which.
+- **The trigger queue is part of `GameState`**, so resolution can pause in 4d. Until then it's always empty between steps.
+- **Order (8-6):** each batch of triggers is queued with the turn player's first. The queue is first in, first out, and triggers caused while resolving go to the back. That matches both 8-6-1 and 8-6-1-1.
+- **Activation (8-4-1):** a trigger whose source card has left the field doesn't activate (8-1-3-1-3).
+- **Rule processing is immediate (9-1-2):** defeat is checked after every part of an effect. Once the game is over, nothing else resolves and the queue is cleared.
 
 ### Legal actions
 
@@ -512,6 +553,23 @@ flowchart TD
 - Seven planted bugs (rested or `CantBlock` blockers allowed, Unblockable ignored, target not changed, Blocker not rested, repeated blocks, Block step never skipped) are all caught. Removing `Block` from `candidateActions` is caught by the coverage check.
 - Not done yet: [Rush: Character] (10-1-6-1). Also, the "card left the field" checks at the end of the Attack and Block steps (7-1-1-4, 7-1-2-3) are only handled at the Damage step. That's enough until effects can remove cards.
 
+### Phase 4c step 1: modifiers (`f9ea842`)
+**What:** continuous power changes with a duration. 128 tests.
+**How:**
+- `Modifier(owner, target, amount, until)` in `GameState.modifiers` replaces `Battle.boosts`, and counters are now `ThisBattle` modifiers.
+- `powerOf` adds modifiers up, and power can go negative (1-3-6-1).
+- `endBattle` expires `ThisBattle` modifiers (7-1-5), and the End Phase expires `ThisTurn` ones (6-6-1-3).
+- `dropStaleModifiers` removes modifiers on cards that left the field (3-1-6).
+- All 120 earlier tests passed unchanged. Five planted bugs were caught.
+
+### Phase 4c step 2: trigger machinery and [On Play] Draw (`100a79c`)
+**What:** abilities as data, events, the trigger queue and `stepWithEvents`. 145 tests.
+**How:**
+- `Ability(timing, effect, condition)` lives on `Character` and `Leader`, and `GameEvent` describes what happened.
+- `Outcome(state, events)` is threaded through the action handlers, and `GameState.queue` holds pending triggers. `resolveTriggers` follows 8-6, 8-1-3-1-3 and 9-1-2 (see [Events and triggered abilities](#events-and-triggered-abilities)).
+- The random-playout deck has an [On Play] Draw card, and every state must have an empty queue.
+- Six of seven planted bugs were caught. The seventh (`All` continuing after a deck-out) can't be detected while Draw is the only effect, since drawing from an empty deck does nothing. A Draw-then-PowerMod test in step 3 covers it.
+
 ---
 
 ## Testing
@@ -530,6 +588,8 @@ flowchart TD
 | `CounterTest` | 13 | counter boosts on any own card, saving the leader, repeated counters, boost ends with the battle, rejection cases |
 | `DeckTest` | 11 | legal deck, size, copies by card number (reported once), colors incl. multicolor cards and leaders, all errors in a stable order, Leader-in-deck and hand-made `ValidDeck` don't compile |
 | `ModifierTest` | 8 | counters as battle-length modifiers, expiry at end of battle and end of turn (both players), owner-only, adding up with DON!!, negative power, dropped when the card leaves |
+| `OutcomeTest` | 4 | `map`, `flatMap` (event order), for-comprehension, `emit` |
+| `TriggerTest` | 13 | [On Play] Draw, returned events, full-board play, `All`, deck-out mid-resolution (9-1-2), source left the field (8-1-3-1-3), turn player first (8-6-1), nothing resolves after game over |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
 | `DeterminismTest` | 5 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list |
 
@@ -539,6 +599,7 @@ For each of 20 random games, `DeterminismTest` starts before setup (`freshGame`)
 - `0 ≤ activeDon ≤ don ≤ maxDon`
 - `legalActions` is empty exactly when the game is over
 - no `ThisBattle` modifier outside a battle, and no modifier on a card that has left the field
+- the trigger queue is empty
 - every action `legalActions` offered was accepted by `step`
 
 A second property test checks the opposite direction: **illegal ⇒ rejected**.
@@ -749,7 +810,7 @@ stateDiagram-v2
 **Data:** `Timing` (OnPlay, WhenAttacking, OnOpponentsAttack, OnBlock, OnKO, EndOfYourTurn, EndOfOpponentsTurn), `Target` (This, YourLeader, AllYourCharacters), `Effect` (Draw, PowerMod, All), `Condition` (Always, DonAtLeast, YourTurn, OpponentsTurn). `Ability(timing, effect, condition)` goes on `Character` and `Leader` as `abilities: List[Ability] = Nil`. Effects are data, not functions.
 
 **Decided design:**
-- **Events are returned, not stored.** Functions that emit events return a small Writer-style `Outcome(state, events)`. A public `stepWithEvents(state, action)` returns `(GameState, List[GameEvent])` for a GUI, network server or AI. `step` stays as a wrapper that drops the events. Why:
+- **Events are returned, not stored.** Functions that emit events return a small Writer-style `Outcome(state, events)`. A public `stepWithEvents(state, action)` returns that `Outcome` for a GUI, network server or AI. `step` stays as a wrapper that drops the events. Why:
   - every future consumer needs events *out* of `step` (animations, game log, network updates, AI rewards)
   - the state stays exactly "the position", so equality stays meaningful for AI search and caching
   - functions that emit events are visible in their types
@@ -764,8 +825,8 @@ stateDiagram-v2
 | # | Step | Status |
 |---|---|---|
 | 1 | **Modifiers:** `Modifier`/`Duration`/`GameState.modifiers` replace `Battle.boosts`. Expiry at the End of the Battle and in the End Phase. Stale modifiers dropped (3-1-6). | ✅ `f9ea842` |
-| 2 | **Machinery + [On Play] Draw:** the `Ability`/`Effect`/`Timing`/`Condition` data, `Outcome`, `GameEvent`, `GameState.queue`, `resolveTriggers`, `stepWithEvents` | next |
-| 3 | **Attack timings + PowerMod:** [When Attacking] → [On Your Opponent's Attack] → Block decision, [On Block], PowerMod on This/YourLeader/AllYourCharacters, [DON!! xX]/[Your Turn] conditions | |
+| 2 | **Machinery + [On Play] Draw:** the `Ability`/`Effect`/`Timing`/`Condition` data, `Outcome`, `GameEvent`, `GameState.queue`, `resolveTriggers`, `stepWithEvents` | ✅ `100a79c` |
+| 3 | **Attack timings + PowerMod:** [When Attacking] → [On Your Opponent's Attack] → Block decision, [On Block], PowerMod on This/YourLeader/AllYourCharacters, [DON!! xX]/[Your Turn] conditions | next |
 | 4 | **[On K.O.]:** snapshot at K.O. time, resolved from the trash, not on a rule trash | |
 | 5 | **End of turn:** the End Phase sequence 6-6-1-1 → 6-6-1-3 | |
 | 6 | **Permanent power effects:** "[DON!! x1] [Your Turn] +1000", calculated in `powerOf` | |
