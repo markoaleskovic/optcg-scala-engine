@@ -100,6 +100,15 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
         if chosen.size == p.max then Right(finishSearch(cleared, p, chosen))
         else Right(Outcome(state.copy(pending = Some(p.copy(chosen = chosen)))))
     case (p: Pending.Search, Action.DoneSelecting) => Right(finishSearch(cleared, p, p.chosen)) // choosing none is allowed (8-4-4-2)
+    case (p: Pending.ChooseCards, Action.Pick(i)) =>
+      if !p.candidates.contains(i) || p.chosen.contains(i) then Left(GameError.NoSuchOption(i))
+      else
+        val chosen = p.chosen :+ i
+        if chosen.size == p.max then Right(finishMove(cleared, p.owner, p.from, p.to, p.cards, chosen, p.rest))
+        else Right(Outcome(state.copy(pending = Some(p.copy(chosen = chosen)))))
+    case (p: Pending.ChooseCards, Action.DoneSelecting) =>
+      if p.chosen.size < p.min then Left(GameError.SelectionIncomplete(p.min))
+      else Right(finishMove(cleared, p.owner, p.from, p.to, p.cards, p.chosen, p.rest))
     case (p: Pending.PlaceCards, Action.PlaceNext(i)) =>
       if p.remaining.indices.contains(i) then Right(placeNext(cleared, p, i)) else Left(GameError.NoSuchOption(i))
     case (Pending.OrderTriggers(_, options), Action.ResolveFirst(i)) =>
@@ -122,6 +131,10 @@ def pendingActions(p: Pending): List[Action] = p match
     val more = if p.chosen.size < p.max then p.candidates.filterNot(p.chosen.contains).map(Action.Pick(_)) else Nil
     more :+ Action.DoneSelecting
   case p: Pending.PlaceCards => p.remaining.indices.toList.map(Action.PlaceNext(_))
+  case p: Pending.ChooseCards =>
+    val more = if p.chosen.size < p.max then p.candidates.filterNot(p.chosen.contains).map(Action.Pick(_)) else Nil
+    val done = if p.chosen.size >= p.min then List(Action.DoneSelecting) else Nil
+    more ++ done
 
 // The defender's choices, by battle step (7-1-2 Block, 7-1-3 Counter)
 def battleStep(state: GameState, battle: Battle, action: Action): Either[GameError, Outcome] =

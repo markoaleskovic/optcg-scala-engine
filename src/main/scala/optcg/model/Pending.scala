@@ -25,6 +25,10 @@ enum Pending:
   // the order the remaining cards go to the bottom or top of the deck, one at a time (3-1-7,
   // 3-2-3). `remaining` are still on top of the deck; `placed` are already in their new spot.
   case PlaceCards(chooser: PlayerId, remaining: List[Card], placed: List[Card], to: Placement, rest: Continuation)
+  // choose between `min` and `max` of `candidates` (indexes into `cards`, the `owner`'s zone as it
+  // is now), one at a time; then they move to `to` in the order chosen
+  case ChooseCards(chooser: PlayerId, owner: PlayerId, from: Zone, cards: List[Card], candidates: List[Int],
+                   min: Int, max: Int, chosen: List[Int], to: Destination, rest: Continuation)
 
   // The player who must answer (any pending kind)
   def decider: PlayerId = this match
@@ -33,6 +37,7 @@ enum Pending:
     case OrderTriggers(chooser, _)               => chooser
     case Search(chooser, _, _, _, _, _, _)        => chooser
     case PlaceCards(chooser, _, _, _, _)          => chooser
+    case ChooseCards(chooser, _, _, _, _, _, _, _, _, _) => chooser
 
   // Effects left after the current one finishes (used when an effect inside All pauses)
   def andThen(more: List[Effect]): Pending = this match
@@ -41,3 +46,4 @@ enum Pending:
     case p: OrderTriggers        => p // asked between effects, never inside one
     case p: Search               => p.copy(rest = p.rest.andThen(more))
     case p: PlaceCards           => p.copy(rest = p.rest.andThen(more))
+    case p: ChooseCards          => p.copy(rest = p.rest.andThen(more))

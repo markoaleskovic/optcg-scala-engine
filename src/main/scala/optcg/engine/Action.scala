@@ -16,7 +16,7 @@ enum Action:
   case Select(owner: PlayerId, ref: CardRef) // choose one more target (in the order picked)
   case DoneSelecting                         // stop choosing, once at least the minimum is chosen
   case ResolveFirst(index: Int)              // which simultaneous trigger resolves next (index into the options)
-  case Pick(index: Int)                      // take a looked-at card in a search (index into the looked cards)
+  case Pick(index: Int)                      // choose a card in a search, hand or trash (index into those cards)
   case PlaceNext(index: Int)                 // put this remaining card in its spot next (index into the remaining)
   // Pregame
   case GoFirst, GoSecond // the flip winner's choice

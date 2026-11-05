@@ -59,3 +59,12 @@ class RenderTest extends EngineSuite:
     assertEquals(showEffect(Effect.LookAtTop(3, Take(0), Placement.Top), "This Character"),
       "Look at 3 cards from the top of your deck. Then, place the rest at the top of your deck in any order.")
     assertEquals(showEffect(Effect.TrashFromTop(2), "This Character"), "Trash 2 cards from the top of your deck.")
+
+  test("hand and trash card text"):
+    assertEquals(showEffect(Effect.Move(Zone.Hand, Destination.Trash, 1, upTo = false), "This Character"), "Trash 1 card from your hand.")
+    assertEquals(showEffect(Effect.Move(Zone.Hand, Destination.Trash, 1, upTo = false, whose = Side.Opponents), "This Character"),
+      "Your opponent trashes 1 card from their hand.")
+    assertEquals(showEffect(Effect.Move(Zone.Trash, Destination.Hand, 1, upTo = true, List(Predicate.HasType(CardType.Navy))), "This Character"),
+      "Add up to 1 {Navy} type card from your trash to your hand.")
+    assertEquals(showEffect(Effect.Move(Zone.Hand, Destination.DeckBottom, 2, upTo = false), "This Character"),
+      "Place 2 cards from your hand at the bottom of your deck.")

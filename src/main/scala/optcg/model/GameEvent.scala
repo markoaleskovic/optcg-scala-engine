@@ -22,3 +22,6 @@ enum GameEvent:
   case RevealedToHand(player: PlayerId, cards: List[Card])        // deck to hand is revealed (11-2-1)
   case TrashedFromDeck(player: PlayerId, cards: List[Card])       // the trash is open (3-1-5)
   case PlacedOnDeck(player: PlayerId, count: Int, to: Placement)  // the order stays hidden (3-1-8)
+  // cards chosen from a hand or trash and moved; shown, since they go to or from an open area,
+  // or between two secret areas (11-2-1)
+  case CardsMoved(owner: PlayerId, cards: List[Card], from: Zone, to: Destination)

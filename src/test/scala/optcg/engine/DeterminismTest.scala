@@ -92,7 +92,7 @@ class DeterminismTest extends EngineSuite:
     List(Action.EndTurn, Action.NoBlock, Action.NoCounter, Action.GoFirst, Action.GoSecond, Action.Mulligan, Action.KeepHand,
          Action.Yes, Action.No, Action.DoneSelecting) ++
       (-1 to 6).toList.map(Action.ResolveFirst(_)) ++
-      (-1 to 6).toList.map(Action.Pick(_)) ++ (-1 to 6).toList.map(Action.PlaceNext(_)) ++
+      (-1 to 20).toList.map(Action.Pick(_)) ++ (-1 to 6).toList.map(Action.PlaceNext(_)) ++ // a hand can hold many cards
       (for owner <- PlayerId.values.toList; r <- refs yield Action.Select(owner, r)) ++
       instIds.map(Action.Block(_)) ++
       (for id <- cardIds; r <- None :: instIds.map(Some(_)) yield Action.PlayCharacter(id, r)) ++
@@ -126,11 +126,13 @@ class DeterminismTest extends EngineSuite:
           for id <- PlayerId.values do
             val (b, a) = (before.players(id), o.state.players(id))
             val where = s"seed $seed, turn ${before.turnCount}, $id, $action"
-            // the deck only shrinks by draws, searches (revealed to hand) and trashing from it
+            // the deck only shrinks by draws, searches (revealed to hand) and trashing from it,
+            // and only grows by cards moved to its bottom
             val drawn = o.events.collect {
               case GameEvent.CardsDrawn(`id`, n)       => n
               case GameEvent.RevealedToHand(`id`, cs)  => cs.size
               case GameEvent.TrashedFromDeck(`id`, cs) => cs.size
+              case GameEvent.CardsMoved(`id`, cs, _, Destination.DeckBottom) => -cs.size
             }.sum
             val lifeLost = o.events.collect { case GameEvent.LeaderDamaged(`id`, n, _) => n }.sum
             val donAdded = o.events.collect { case GameEvent.DonAdded(`id`, n) => n }.sum

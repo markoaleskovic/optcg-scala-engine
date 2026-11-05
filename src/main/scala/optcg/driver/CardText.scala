@@ -149,6 +149,18 @@ def showEffect(e: Effect, self: String): String = e match
   case Effect.ReturnToHand(target)            => s"Return ${lowerFirst(showTarget(target, self))} to the owner's hand."
   case Effect.If(conditions, inner)           => withIfs(conditions, showEffect(inner, self))
   case Effect.TrashFromTop(n)                 => s"Trash $n card${if n == 1 then "" else "s"} from the top of your deck."
+  case Effect.Move(from, to, count, upTo, where, whose) =>
+    val upToText = if upTo then "up to " else ""
+    val what = showDeckCards(where, plural = count != 1)
+    val zone = from match
+      case Zone.Hand  => "hand"
+      case Zone.Trash => "trash"
+    val (yours, theirs) = if whose == Side.Opponents then ("their", "Your opponent") else ("your", "")
+    (from, to) match
+      case (Zone.Hand, Destination.Trash) if whose == Side.Opponents => s"$theirs trashes $upToText$count $what from their hand."
+      case (_, Destination.Trash)      => s"Trash $upToText$count $what from $yours $zone."
+      case (_, Destination.Hand)       => s"Add $upToText$count $what from $yours $zone to $yours hand."
+      case (_, Destination.DeckBottom) => s"Place $upToText$count $what from $yours $zone at the bottom of $yours deck."
   case Effect.LookAtTop(n, take, restTo)      =>
     val look = s"Look at $n card${if n == 1 then "" else "s"} from the top of your deck"
     val rest = restTo match

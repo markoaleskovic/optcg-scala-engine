@@ -63,6 +63,7 @@ def describe(state: GameState, action: Action): String =
     case Action.DoneSelecting      => "Done choosing"
     case Action.Pick(i)            => state.pending match
       case Some(p: Pending.Search) => p.looked.lift(i).fold(s"Take card ${i + 1}")(c => s"Take ${c.name} [${c.id}] (card ${i + 1} from the top)")
+      case Some(p: Pending.ChooseCards) => p.cards.lift(i).fold(s"Choose card ${i + 1}")(c => s"Choose ${c.name} [${c.id}] from ${zoneWord(p.from)}")
       case _                       => s"Take card ${i + 1}"
     case Action.PlaceNext(i)       => state.pending match
       case Some(p: Pending.PlaceCards) =>
@@ -111,6 +112,12 @@ def describeEvent(after: GameState, e: GameEvent): String =
     case GameEvent.RevealedToHand(p, cs)          => s"$p reveals ${cs.map(_.name).mkString(", ")} and adds ${if cs.size == 1 then "it" else "them"} to hand"
     case GameEvent.TrashedFromDeck(p, cs)         => s"$p trashes ${cs.map(_.name).mkString(", ")} from the top of their deck"
     case GameEvent.PlacedOnDeck(p, n, to)         => s"$p places ${cards(n)} ${placeWord(to)}"
+    case GameEvent.CardsMoved(p, cs, from, to)    =>
+      val where = to match
+        case Destination.Hand       => "to hand"
+        case Destination.Trash      => "to the trash"
+        case Destination.DeckBottom => "to the bottom of their deck"
+      s"$p moves ${cs.map(_.name).mkString(", ")} from ${zoneWord(from)} $where"
     case GameEvent.LeaderDamaged(p, 0, _)         => s"$p's Leader takes damage with no life left"
     case GameEvent.LeaderDamaged(p, n, banished)  =>
       s"$p loses ${cards(n)} of life${if banished then " to the trash (Banish)" else " to hand"}"
@@ -121,6 +128,10 @@ def showTrigger(state: GameState, t: Trigger): String =
     case TriggerSource.InPlay(ref) => (showRef(state.players(t.controller), ref), selfName(ref))
     case TriggerSource.KOd(card)   => (s"${card.card.name} [${card.instanceId}] (K.O.'d)", "This Character")
   s"$where: ${showAbility(t.ability, self)}"
+
+def zoneWord(z: Zone): String = z match
+  case Zone.Hand  => "hand"
+  case Zone.Trash => "the trash"
 
 def placeWord(to: Placement): String = to match
   case Placement.Bottom => "at the bottom of the deck"
@@ -148,6 +159,14 @@ def renderPending(state: GameState, p: Pending): String = p match
   case Pending.PlaceCards(chooser, remaining, placed, to, _) =>
     val last = if to == Placement.Bottom then "the last one placed ends at the very bottom" else "the last one placed ends on top"
     s"DECISION for $chooser: choose the order for ${remaining.size} cards going ${placeWord(to)} ($last); placed so far: ${if placed.isEmpty then "none" else placed.map(_.name).mkString(", ")}"
+  case p: Pending.ChooseCards =>
+    val howMany = if p.min == p.max then s"${p.max}" else s"${p.min} to ${p.max}"
+    val dest = p.to match
+      case Destination.Hand       => "to add to hand"
+      case Destination.Trash      => "to trash"
+      case Destination.DeckBottom => "to place at the bottom of the deck (in the order chosen)"
+    val picked = if p.chosen.isEmpty then "none yet" else p.chosen.map(p.cards).map(_.name).mkString(", ")
+    s"DECISION for ${p.chooser}: choose $howMany from ${zoneWord(p.from)} $dest (chosen: $picked)"
   case Pending.OrderTriggers(chooser, options) =>
     s"DECISION for $chooser: ${options.size} of your effects trigger at the same time; choose which resolves first"
 

@@ -21,8 +21,12 @@ abstract class EngineSuite extends munit.FunSuite:
                    CardFilter(Side.Opponents, Set(Kind.Leader, Kind.Character)), 1, upTo = true))),
                  Ability(Timing.EndOfYourTurn, Effect.May(Effect.KO(Target.Choose(
                    CardFilter(Side.Yours, Set(Kind.Character)), 1, upTo = false))))),
-      12 -> List(Ability(Timing.EndOfOpponentsTurn, Effect.May(Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn)))),
-      2  -> List(Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(1), Effect.PowerMod(Target.This, 1000, Duration.ThisTurn))),
+      12 -> List(Ability(Timing.EndOfOpponentsTurn, Effect.May(Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn))),
+                 Ability(Timing.EndOfOpponentsTurn, Effect.Move(Zone.Trash, Destination.Hand, 1, upTo = true,
+                   List(Predicate.OfCategory(Category.Character)))),
+                 Ability(Timing.EndOfOpponentsTurn, Effect.Move(Zone.Hand, Destination.DeckBottom, 1, upTo = true))),
+      2  -> List(Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Trash, 1, upTo = false)),
+                 Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(1), Effect.PowerMod(Target.This, 1000, Duration.ThisTurn))),
                          List(Condition.YourTurn))),
       1  -> List(Ability(Timing.OnBlock, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle)))),
       3  -> List(Ability(Timing.WhenAttacking, Effect.PowerMod(
@@ -31,7 +35,8 @@ abstract class EngineSuite extends munit.FunSuite:
                    Predicate.Not(Predicate.Named("Test 4")))), Placement.Bottom)),
                  Ability(Timing.OnPlay, Effect.KO(Target.Choose(
                    CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(2))), 1, upTo = true)))),
-      9  -> List(Ability(Timing.OnPlay, Effect.PowerMod(
+      9  -> List(Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Trash, 1, upTo = false, whose = Side.Opponents)),
+                 Ability(Timing.OnPlay, Effect.PowerMod(
               Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3))), 2, upTo = true), -2000, Duration.ThisTurn))),
       5  -> List(Ability(Timing.OnKO, Effect.May(Effect.Draw(1))),
                  Ability(Timing.OnKO, Effect.LookAtTop(3, Take(0), Placement.Top))),

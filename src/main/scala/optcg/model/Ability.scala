@@ -30,10 +30,23 @@ enum Effect:
   // them to your hand. Then, place the rest at the bottom of your deck in any order."
   case LookAtTop(n: Int, take: Take, rest: Placement)
   case TrashFromTop(n: Int)       // "Trash n cards from the top of your deck"
+  // Choose cards in a hand or trash and move them: "Trash 1 card from your hand", "Add up to 1
+  // {Navy} type card from your trash to your hand", "Place 1 card from your hand at the bottom of
+  // your deck". `whose` hand or trash, seen from the controller.
+  case Move(from: Zone, to: Destination, count: Int, upTo: Boolean, where: List[Predicate] = Nil, whose: Side = Side.Yours)
 
 // The "reveal up to N ... and add them to your hand" part of a search. Always "up to": a player
 // may choose nothing from a secret area, even if a card matches (8-4-4-2).
 case class Take(count: Int, where: List[Predicate] = Nil)
+
+// Zones a Move chooses from. The hand is secret (3-4-2): its owner chooses. The trash is open
+// (3-5): the effect's player chooses.
+enum Zone:
+  case Hand, Trash
+
+// Where a Move puts the chosen cards. DeckBottom: in the order chosen, each under the previous one.
+enum Destination:
+  case Hand, Trash, DeckBottom
 
 // Where the cards that were looked at and not taken go. Bottom and Top: in the order the owner
 // chooses (3-1-7), one card at a time (3-2-3).
