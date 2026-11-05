@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~1810 lines of engine/driver code, ~2630 lines of tests (299 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, once per turn, [Activate: Main], searching the deck and choosing from hand) is next. |
+| Size | ~2040 lines of engine/driver code, ~2780 lines of tests (316 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, once per turn, [Activate: Main], deck and hand effects) in progress: step 1 of 6 done (searching the deck, trashing from the top). |
 
 ```mermaid
 flowchart LR
@@ -146,7 +146,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `Enums.scala` | `Color`, `Phase`, `PlayerId`, `GameResult` |
 | | `GameState.scala` | `GameState`, `Battle`, `BattleStep`, `Modifier`, `Duration`, `Pregame` |
 | | `Filter.scala` | `CardFilter` (side, kinds, predicates), `Side`, `Kind`, `Predicate`, `Chosen` (a card in play with its owner) |
-| | `Pending.scala` | `Pending` (a question waiting for a player: `YesNo`, `ChooseTargets`, `OrderTriggers`), `Continuation` (the rest of an effect as data) |
+| | `Pending.scala` | `Pending` (a question waiting for a player: `YesNo`, `ChooseTargets`, `OrderTriggers`, `Search`, `PlaceCards`), `Continuation` (the rest of an effect as data) |
 | | `CardIdentity.scala` | `CardType` (closed enum with printed labels, `fromLabel`) and `Attribute` (the six of 2-5-2) |
 | | `Ability.scala` | `Timing`, `Effect`, `Target`, `Condition`, `Ability`, `PermanentEffect`, `Permanent`, `TriggerSource`, `Trigger`, `TriggerGroup` (abilities as data) |
 | | `GameEvent.scala` | `GameEvent`: what happened in a step, returned to the caller, never stored |
@@ -158,10 +158,11 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `Triggers.scala` | `collectTriggers`, `triggersOn`, `abilitiesOf`, `targetRefs`, `enqueue`, `resolveTriggers`, `activate`, `conditionMet`, `donGivenTo`, `resolve` (Draw, PowerMod, All), `drawCards` |
 | | `PregameSteps.scala` | `pregameStep`, `pregameActions`, turn-order choice, mulligan, life placement, `startGame` |
 | | `Filters.scala` | `matching` / `matchingWith`: the cards a filter matches, in a fixed order; `predicateHolds`, `cardAt` |
+| | `DeckEffects.scala` | searching the deck and trashing from the top: `startSearch`, `finishSearch`, `placeRemaining`, `placeNext`, `relayout`, `trashFromTop` |
 | | `Identity.scala` | how card text refers to cards: `hasName`, `nameContains`, `hasType`, `typeContains`, `attributesOf`, `hasAttribute`, `matchesAnyType` |
 | | `DeckRules.scala` | `DeckError`, `deckErrors`, `ValidDeck` (deck construction, 5-1-2) |
 | | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
-| | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `Attack`, `AttachDon`, `Counter(cardId, target)`, `Block(instanceId)`, `NoBlock`, `NoCounter`, `Yes`, `No`, `Select(owner, ref)`, `DoneSelecting`, `ResolveFirst(index)`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
+| | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `Attack`, `AttachDon`, `Counter(cardId, target)`, `Block(instanceId)`, `NoBlock`, `NoCounter`, `Yes`, `No`, `Select(owner, ref)`, `DoneSelecting`, `ResolveFirst(index)`, `Pick(index)`, `PlaceNext(index)`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
 | | `GameError.scala` | `GameError` enum |
 | `optcg.driver` | `Main.scala`, `Render.scala`, `CardText.scala`, `SampleDecks.scala` | text driver with an event log, card text built from ability data, and a legal 50-card red sample deck (13 card numbers, a card for every timing, permanent effects) |
 
@@ -272,6 +273,8 @@ classDiagram
     YesNo(chooser, effect, rest)
     ChooseTargets(chooser, candidates, min, max, chosen, effect, rest)
     OrderTriggers(chooser, options)
+    Search(chooser, looked, candidates, max, chosen, restTo, rest)
+    PlaceCards(chooser, remaining, placed, to, rest)
   }
   class Continuation {
     controller: PlayerId
@@ -472,6 +475,7 @@ Inside `resolveTriggers`:
 - **[On K.O.] (10-2-17-1):** `koCharacter(state, owner, id)` emits `CharacterKOd` with a snapshot of the card as it was on the field. Conditions are checked at K.O. time against that snapshot, including its DON!!. The trigger's source is `TriggerSource.KOd(snapshot)`, so it resolves from the trash without the "still in play" check. A rule trash (3-7-6-1-1) doesn't go through `koCharacter`, so it never fires [On K.O.] (10-2-1-3).
 - **Decisions (4d):** an effect that needs a player's answer stores a `Pending` in the state, together with a `Continuation`, which holds the rest of the effect (who controls it, its source, the effects still to run). The queue drain and `runUntilDecision` stop there. So a battle can wait in its Attack step or at its end, and the End Phase can wait (C1). The next step goes to `pendingStep`, which applies the answer, runs the continuation and calls `runUntilDecision` again. The chooser can be the non-turn player. While a decision is pending, only answers are legal.
 - **Chosen targets (8-4-4):** `Target.Choose(filter, count, upTo)` asks the controller to pick, **one card at a time**, with `Select(owner, ref)`, in the order picked. Reaching the maximum applies the effect at once, and `DoneSelecting` finishes early once the minimum is chosen. 8-4-4-1 sets the limits: `max = min(count, candidates)`, and `min` is 0 with "up to", otherwise `max`. A `CardFilter` picks the candidates: a side relative to the controller (`Yours` / `Opponents` / `Either`, so friendly targets work), Leader and/or Character, and predicates for cost, current power, rested/active, type, name, color and attribute. **Forced choices are made automatically** (`canAutoPick`): nothing can react to a card being chosen (8-1-3-1-1), restrictions are already in the candidate list, and reactions to the result still happen. No candidates means no question.
+- **Deck effects (4e):** `LookAtTop(n, take, rest)` looks at the top `n` cards. They **stay in the deck** while the player decides (11-3-2), so every card is always in exactly one zone. The player may take up to `take.count` cards matching `take.where`, or none, even if one matches (8-4-4-2). Taken cards are revealed into the hand (11-2-1, `RevealedToHand`). The rest go to the bottom or top in **the order the owner chooses**, one card at a time with `PlaceNext` (3-1-7, 3-2-3): the last one placed ends at the very bottom (or on top). The other player only learns how many (3-1-8). They can also go to the trash. There's no question when the order can't matter (one card, or identical cards). `TrashFromTop(n)` mills. Filters on cards outside play (`cardHolds`) use printed values, plus `OfCategory` ("a Character card") and `Not` ("other than [X]").
 - **Effects:** `Draw(n)` draws as many as possible. `May(effect)` asks its controller yes or no (8-1-2). `PowerMod(target, amount, until)` adds modifiers to `This`, `YourLeader`, `AllYourCharacters`, `AllMatching(filter)` or `Choose(filter, count, upTo)` targets, each modifier belonging to its target's owner; a `ThisBattle` one outside a battle does nothing, and modifiers are never made for cards that aren't in play. `KO(target)` K.O.s Characters through `koCharacter`, so [On K.O.] fires for each card's owner (10-2-1); Leaders can't be K.O.'d. `Rest(target)` rests Leaders or Characters (4-4). `ReturnToHand(target)` puts Characters into their owner's hand as new cards (3-1-6). Their DON!! go back to the cost area rested (6-5-5-4), and their modifiers are dropped. Several targets are processed in the order chosen, skipping any that have left the field. `If(conditions, effect)` is an "if" clause in the middle of an effect. It's checked when the effect reaches it; a failed "if" skips its clause (4-10-1), but what comes after still happens (4-10-2). `All(effects)` runs them in order.
 - **Rule processing is immediate (9-1-2):** defeat is checked after every part of an effect. Once the game is over, nothing else resolves and the queue is cleared.
 
@@ -479,7 +483,7 @@ Inside `resolveTriggers`:
 
 `legalActions(state)` builds the full list of actions `step` accepts:
 
-- **Decision pending:** only the answers, for the player who must decide: `Yes` / `No` for "you may"; for a target choice, `Select` for each candidate not chosen yet (while below the maximum) and `DoneSelecting` once the minimum is reached; for simultaneous triggers, one `ResolveFirst(index)` per option.
+- **Decision pending:** only the answers, for the player who must decide: `Yes` / `No` for "you may"; for a target choice, `Select` for each candidate not chosen yet (while below the maximum) and `DoneSelecting` once the minimum is reached; for simultaneous triggers, one `ResolveFirst(index)` per option; for a search, `Pick` for each matching card not taken yet, and `DoneSelecting` at any time; for placing cards, one `PlaceNext(index)` per remaining card.
 - **Setup:** `GoFirst`/`GoSecond` for the coin-flip winner, then `KeepHand`/`Mulligan` for each player in turn.
 - **No battle open:** `playActions` (affordable characters in hand, deduplicated; on a full board, one `PlayCharacter(id, Some(instanceId))` per character that could be trashed) ++ `donActions` (attach to Leader or any own character, if `activeDon > 0`) ++ `attackActions` (every attacker × target pair, from turn 3; characters played this turn only with Rush) ++ `EndTurn`.
 - **Battle open, Block step:** `blockActions`, which is one `Block(id)` per usable Blocker (see `blockers`), plus `NoBlock`.
@@ -724,6 +728,15 @@ flowchart TD
 - `SampleDeckTest`: the deck is legal, and 15 random games with it finish, accept every listed action, keep all 50 cards and reach all three kinds of decision.
 - A scripted driver session played a full game, including a player returning their own character.
 
+### Phase 4e step 1: searching the deck and trashing from the top (`f348571`)
+**What:** "look at 5, add 1, put the rest at the bottom in any order", following the deck rules exactly. 316 tests.
+**How:**
+- `LookAtTop` / `TrashFromTop` live in `DeckEffects.scala`, with new questions `Pending.Search` (answered with `Pick` / `DoneSelecting`) and `Pending.PlaceCards` (answered with `PlaceNext`).
+- While placing, the deck is kept in its in-between order (`relayout`): undecided cards on top, placed ones already in their spot.
+- New events `LookedAtTop`, `RevealedToHand`, `TrashedFromDeck` and `PlacedOnDeck`. The completeness property now explains deck shrinkage through searches and trashing too.
+- The random games make 54 search choices and 136 order choices. Nine planted bugs were caught, including the rest going to the top instead of the bottom, the bottom order reversed, the owner never being asked, and looked-at cards leaving the deck.
+- A test-setup bug was fixed along the way: a duplicate key in the random-playout deck's `Map` had silently dropped the new abilities.
+
 ### Phase 4d in summary
 Effects can now ask questions and wait for the answer: "you may …" (8-1-2), chosen targets on either side, one card at a time (8-4-4), and the order of a player's simultaneous triggers (6-6-1-1-3/4, 8-6-1-1). Resolution stops partway with a `Pending` and a `Continuation`, and the End Phase and battle steps wait for it (C1). New effects: K.O., Rest and Return to hand, `If` clauses, and Leader and count conditions. Forced choices are made automatically. The fixed trigger order from 4c is gone. 4d added 76 tests (223 → 299), and every rule was checked by planting a bug, which led to new tests four times.
 
@@ -760,11 +773,12 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `RemovalTest` | 14 | K.O. (opponent's, own, Leader immune, DON!!, chosen order, [On K.O.] chain with the owner deciding), Rest (Leader/character, Blocker can't block, already rested), Return (to hand, modifiers and DON!!, replayed as a new card), removing the attacker in the Attack step (7-1-1-4) |
 | `ConditionTest` | 11 | Leader name/type/partial type, own Leader only, all predicates, abilities with Leader conditions, counts on either side, `If` (4-10-1, 4-10-2, checked when reached), permanent effects with conditions, the no-loop guard |
 | `OrderTest` | 7 | the controller chooses and the order is followed, identical triggers don't ask, the owner orders a double K.O., the End Phase for both players (6-6-1-1-3/4), 8-6-1-1, 8-6-1 against the other player's group, rejections |
+| `DeckEffectTest` | 16 | search: only matching cards, taking none, revealed to hand, the exact bottom order and the next draws, top order, trash, identical cards, short decks, deck-out, card counts while deciding, continuation, deck filters, events; trash from top; rejections |
 | `OnKOTest` | 9 | fires for the owner, event snapshot, resolves from the trash, not on a rule trash, [DON!! xX] and turn conditions at K.O. time, a K.O.'d Blocker, `EndOfBattle` order, `koCharacter` with an owner |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
 | `DeterminismTest` | 6 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change |
 | `EventTest` | 6 | new turn (start, draw, DON!!), DON!! cap, first turn, leader damage with Double Attack, Banish, 1 and 0 life |
-| `RenderTest` (`optcg.driver`) | 6 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options |
+| `RenderTest` (`optcg.driver`) | 8 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text |
 | `SampleDeckTest` (`optcg.driver`) | 2 | the sample deck is legal; random games with it finish cleanly and reach every kind of decision |
 | `CardTextTest` (`optcg.driver`) | 6 | card text for abilities, combined effects, permanent effects, leaders, the type line and attributes |
 | `IdentityTest` | 12 | the six attributes, unique type labels that round-trip, unknown labels rejected, [Name] / partial name / {Type} / partial type / <Attribute> with case-sensitivity, Events and Stages, the typo check |
@@ -961,7 +975,7 @@ stateDiagram-v2
 | **4b** ✅ | **Blocker** and battle steps (`035c6e8`), plus **Unblockable** | `Battle` gets a `step` field (Block → Counter). In the Block step the defender may rest an active Blocker to become the new target. New actions are `Block(instanceId)` and `NoBlock`. | `actingPlayer`/`legalActions` switch on the battle step | blocker redirects the attack, rested blockers can't block, `CantBlock` status |
 | **4c** ✅ | Triggered abilities with **no choices** ([On Play] draw, [When Attacking] +1000), plus permanent power effects | see [4c in detail](#4c-in-detail) | Modifiers with durations (done: step 1). Pausable phases (C1) are **not** needed yet and move to 4d. | see the plan |
 | **4d** ✅ | **Choices**: "you may …", "K.O. up to 1 …", chosen targets on either side, the order of simultaneous triggers | see [4d in detail](#4d-in-detail) | `Pending` with a continuation; pausable phases and battle steps (C1); owner-aware helpers (C5) | see the plan |
-| **4e** | **Costs and conditions**: DON!! ×N, DON!! −N, Once Per Turn, [Activate: Main], trash-as-cost | `Cost` and `Condition` ADTs, checked in `legalActions` *and* `step`. Once Per Turn uses a used-abilities set keyed by instance id, cleared each turn. DON!! −N lowers `don` (back to the DON!! deck). | Instance ids in every zone (C4) if a cost refers to a specific card | cost can't be paid → ability not offered. Once-per-turn resets. |
+| **4e** ⏳ | **Costs, once per turn, [Activate: Main], deck and hand effects** | see [4e in detail](#4e-in-detail) | Instance ids outside the board (C4) only if a cost needs them | see the plan |
 | **4f** | **Events**, **Stages**, life **[Trigger]** | `PlayEvent` with [Main] in Main and [Counter] in the counter step. A stage slot on `Player`, where a new stage replaces the old one. When a life card is taken, a `YesNo` pending lets the player activate its [Trigger] instead of adding it to hand. | R7 | each card type end to end, Banish skips Trigger |
 | **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values, validated into `ValidDeck` (R4). Deck-construction text (5-1-2-4) plugs into `maxCopies`. | none | each real card's abilities against its text. Deck validation. |
 
@@ -1049,6 +1063,32 @@ stateDiagram-v2
 | 6 | **Decks, driver, README** | ✅ `1cf1ed5` |
 
 **Not in 4d:** costs and "you may [cost]:" effects, once per turn, choosing from hand or deck (4e); Events, Stages, [Trigger] (4f); replacement effects (8-1-3-4); an infinite-loop guard (11-1).
+
+### 4e in detail
+
+**Goal:** abilities with costs, [Once Per Turn], [Activate: Main], and effects that work on the deck and hand. Searching the deck ("look at 5, add 1, put the rest at the bottom in any order") goes first, and must follow the deck rules exactly.
+
+**Rules that shape the deck effects** (v1.2.1):
+
+| Rule | Says | Design consequence |
+|---|---|---|
+| 3-2-2 | the deck is secret; nobody checks or changes its order unless told to | only effects look at or reorder it |
+| 11-3-1, 11-3-2 | looking is for the effect's player only, and the cards stay in the deck while looked at | looked-at cards never leave the deck during decisions; the 50-card invariant holds at every step |
+| 11-2-1 | a card moved from the deck to the hand must be revealed | a revealed event; the opponent sees which card |
+| 8-4-4-2 | choosing from a secret area: a player may choose nothing even if a card matches | the "take" part of a search never forces a choice |
+| 3-1-7, 3-2-3 | the owner orders cards placed together; deck cards move one at a time | the rest go to the bottom (or top) one card at a time in the owner's order; the last one placed ends deepest (bottom) or on top (top) |
+| 3-1-8 | the other player can't see that order | noted for per-player views (C10) |
+
+**Sub-steps:**
+
+| # | Step | Status |
+|---|---|---|
+| 1 | **Deck effects:** `LookAtTop(n, take, rest)` (search with a filter on cards outside play; the rest to the bottom, the top or the trash, ordered by the owner), `TrashFromTop(n)`; `Pick` / `PlaceNext` decisions; revealed and deck events; the completeness property covers them | ✅ `f348571` |
+| 2 | **Choosing from hand:** "trash 1 card from your hand", and other hand choices as effects | next |
+| 3 | **Costs:** a `Cost` ADT (rest this card, ① rest DON!!, DON!! −X, trash from hand, …), "you may [cost]: effect", 8-3-1-3 (all of the cost or nothing) | |
+| 4 | **[Once Per Turn]** (10-2-13): per card instance and ability, reset each turn; a card that leaves and returns is new (10-2-13-4) | |
+| 5 | **[Activate: Main]** (6-5-4, 10-2-2): an `Activate` action, listed only when the cost can be paid, the conditions hold and the once-per-turn use is left | |
+| 6 | **Decks, driver, README** | |
 
 ## Critical constraints and risks
 
