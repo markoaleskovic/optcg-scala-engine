@@ -14,12 +14,12 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~1170 lines of engine/driver code, ~1700 lines of tests (198 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) and 4b (Blocker, Unblockable, battle steps) done, 4c (triggered abilities) in progress: steps 1–6 of 7 done (modifiers; trigger machinery with [On Play] Draw; attack timings, PowerMod and conditions; [On K.O.]; End of turn; permanent power effects). |
+| Size | ~1270 lines of engine/driver code, ~1800 lines of tests (209 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish), 4b (Blocker, Unblockable, battle steps) and 4c (triggered abilities without choices, permanent power effects, events) done. 4d (choices: targets, "may", the general `Pending`) is next. |
 
 ```mermaid
 flowchart LR
-  P0["Phase 0<br/>Model + setup ✅"] --> P1["Phase 1<br/>Vanilla skeleton ✅"] --> P2["Phase 2<br/>Combat + counters ✅"] --> P3["Phase 3<br/>Tests + driver ✅"] --> P4["Phase 4<br/>Effects ⏳<br/>4a keywords ✅<br/>4b blocker ✅"]
+  P0["Phase 0<br/>Model + setup ✅"] --> P1["Phase 1<br/>Vanilla skeleton ✅"] --> P2["Phase 2<br/>Combat + counters ✅"] --> P3["Phase 3<br/>Tests + driver ✅"] --> P4["Phase 4<br/>Effects ⏳<br/>4a keywords ✅<br/>4b blocker ✅<br/>4c abilities ✅"]
 ```
 
 ---
@@ -49,7 +49,7 @@ scala-cli run . -- 7      # play a hot-seat game with seed 7 (default seed: 11)
 scala-cli test .          # run the test suite
 ```
 
-The driver prints the board and a numbered list of every legal action. Type a number to choose an action, or `q` (or Ctrl-D) to quit. The game opens with setup: the coin-flip winner picks going first or second, then each player keeps or mulligans their hand. During setup the prompt is the deciding player's. During a battle, the prompt and the hand shown switch to the defender. At the end, the driver prints the seed and the full action history, which together reproduce the game exactly.
+The driver prints the board and a numbered list of every legal action. Type a number to choose an action, or `q` (or Ctrl-D) to quit. The game opens with setup: the coin-flip winner picks going first or second, then each player keeps or mulligans their hand. During setup the prompt is the deciding player's. During a battle, the prompt and the hand shown switch to the defender. Cards show their text under them (e.g. `[On Play] Draw 1 card.`), and after each action the driver prints a short log of what happened, built from the engine's events (`· P1 plays Navigator [c7]`, `· P1 draws 1 card`). At the end, the driver prints the seed and the full action history, which together reproduce the game exactly.
 
 ---
 
@@ -115,8 +115,8 @@ flowchart TB
 
   subgraph shell["optcg.driver: imperative shell"]
     main["Main.scala<br/>@main play, gameLoop, readChoice<br/>(stdin / stdout)"]
-    render["Render.scala<br/>render, describe, showCard<br/>(pure string building)"]
-    decks["SampleDecks.scala<br/>50-card red deck"]
+    render["Render.scala, CardText.scala<br/>render, describe, describeEvent,<br/>card text (pure string building)"]
+    decks["SampleDecks.scala<br/>50-card red deck with abilities"]
   end
 
   subgraph core["Functional core: pure and deterministic"]
@@ -124,12 +124,12 @@ flowchart TB
     model["optcg.model<br/>GameState, Player, Card,<br/>CardInPlay, CardRef, Battle,<br/>Modifier, Pregame, Ability,<br/>GameEvent, enums"]
   end
 
-  tests["src/test: munit suites<br/>(package optcg.engine)"]
+  tests["src/test: munit suites<br/>(optcg.engine, optcg.driver)"]
 
   user <-->|"numbers in, board out"| main
   main --> render
   main --> decks
-  main -->|"step(state, action)"| engine
+  main -->|"stepWithEvents(state, action)"| engine
   render --> engine
   engine --> model
   decks --> model
@@ -158,7 +158,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
 | | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `Attack`, `AttachDon`, `Counter(cardId, target)`, `Block(instanceId)`, `NoBlock`, `NoCounter`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
 | | `GameError.scala` | `GameError` enum |
-| `optcg.driver` | `Main.scala`, `Render.scala`, `SampleDecks.scala` | text driver, and a legal 50-card red sample deck (13 card numbers) |
+| `optcg.driver` | `Main.scala`, `Render.scala`, `CardText.scala`, `SampleDecks.scala` | text driver with an event log, card text built from ability data, and a legal 50-card red sample deck (13 card numbers, a card for every timing, permanent effects) |
 
 ---
 
@@ -434,8 +434,8 @@ Inside `resolveTriggers`:
 2. The queue is taken one trigger at a time, first in, first out. A trigger activates only if its source is still in play and all its conditions hold. It then resolves, with defeat checked after each part.
 3. New events from resolving add new triggers at the back of the queue.
 
-- **Rule functions return an `Outcome(state, events)`** when they emit events: `placeCharacter` (`CharacterPlayed`), `attackWith` (`AttackDeclared`), `block` (`Blocked`) and `drawCards` (`CardsDrawn`). Handlers that emit nothing yet are lifted with `.noEvents`. `Outcome` is the Writer pattern: `map` changes the state and keeps the events, `flatMap` chains a step and joins the event lists in order. That's enough for `for`-comprehensions.
-- **Events are returned, never stored.** `stepWithEvents` gives them to the caller (GUI, network, AI), and `step` drops them. They carry no hidden information: `CardsDrawn` says how many cards, not which.
+- **Rule functions return an `Outcome(state, events)`** when they emit events: `placeCharacter` (`CharacterPlayed`), `attackWith` (`AttackDeclared`), `block` (`Blocked`), `koCharacter` (`CharacterKOd`), `damageLeader` (`LeaderDamaged`), `drawCards` (`CardsDrawn`, also for the Draw phase), and the phases (`TurnStarted`, `DonAdded`, `EndPhase`). Handlers that emit nothing yet are lifted with `.noEvents`. `Outcome` is the Writer pattern: `map` changes the state and keeps the events, `flatMap` chains a step and joins the event lists in order. That's enough for `for`-comprehensions.
+- **Events are returned, never stored.** `stepWithEvents` gives them to the caller (GUI, network, AI), and `step` drops them. They're **complete** for card counts: a property test checks that after setup every change to deck size, life and DON!! matches the events. Setup itself (hands, mulligans, life) isn't reported yet. They carry no hidden information: `CardsDrawn` says how many cards, not which.
 - **Run until a decision.** Some rules must happen *after* auto effects resolve. So the engine has points it moves past by itself, and `proceed` handles them:
   - `BattleStep.Attack`: after [When Attacking] (7-1-1-3), `endAttackStep` picks the Block or Counter step
   - `BattleStep.EndOfBattle`: after the Damage Step's [On K.O.] (7-1-4-1-2), `endBattle`
@@ -490,8 +490,8 @@ flowchart TD
   over -->|None| menu["print numbered legalActions"] --> rc["readChoice"]
   rc -->|"invalid input"| rc
   rc -->|"q or EOF"| quit["Quit."]
-  rc -->|"index i"| st["step(state, legal(i))"]
-  st -->|"Right(next)"| loop
+  rc -->|"index i"| st["stepWithEvents(state, legal(i))"]
+  st -->|"Right(next)"| log["print next.events<br/>(describeEvent)"] --> loop
   st -->|"Left(err): a bug"| loop
 ```
 
@@ -617,7 +617,7 @@ flowchart TD
 - `EndTurn` enters the End phase and emits `EndPhase(player)`. Its triggers resolve with the turn player's first (6-6-1-1-2), and `proceed` then calls `finishTurn`: "this turn" effects end (6-6-1-3), and the turn passes (6-6-1-4).
 - `GameState.phase` is now really `End` during a step. That's the first part of C1, and it's still never seen between steps.
 - Six planted bugs were caught. "This-turn effects end before the End-of-turn triggers" gave the same final state, because no End Phase effect reads power yet, so the order is tested directly on `enterPhase(End)` and `finishTurn`.
-- Gap: the Draw phase's draw and the DON!! phase's DON!! still emit no events. Nothing listens for them yet, but a GUI would want them (step 7).
+- Gap: the Draw phase's draw and the DON!! phase's DON!! still emit no events. Nothing listens for them yet, but a GUI would want them. Closed in step 7.
 
 ### Phase 4c step 6: permanent power effects (`650824f`)
 **What:** permanent effects such as "[DON!! x1] [Your Turn] This Character gains +1000 power" (8-1-3-3). 198 tests.
@@ -626,6 +626,18 @@ flowchart TD
 - `permanentPower` in `powerOf` adds the effects of every card the owner has in play whose conditions hold right now (8-1-3-3-2). Nothing is stored, so effects follow the turn, DON!! and cards entering or leaving the field automatically.
 - `targetRefs` is shared with the triggered `PowerMod`. Permanent effects are read with an explicit `match`, so adding a new kind gives a compiler warning instead of a runtime error.
 - Five planted bugs were caught.
+
+### Phase 4c step 7: turn events, card text and the sample deck (`110ea4e`)
+**What:** events for the whole turn, card text and an event log in the driver, and ability cards in the sample deck. 209 tests. **This completes 4c.**
+**How:**
+- `enterPhase`, `finishTurn`, setup and `damageLeader` return `Outcome`, with new `TurnStarted`, `DonAdded` and `LeaderDamaged` events. The Draw phase uses `drawCards`.
+- A property test over the random games checks that every change to deck, life and DON!! after setup matches the events.
+- `CardText.scala` builds card text from ability data. Every enum is matched in full, so a new timing or effect is flagged by the compiler until it has text. `Main` prints an event log through `describeEvent`.
+- The sample deck has a card for every timing, a Brawler and a leader with permanent effects. Old replays don't reproduce.
+- Four planted bugs in the new events were caught.
+
+### Phase 4c in summary
+Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Opponent's Attack], [On Block], [On K.O.], [End of Your Turn], [End of Your Opponent's Turn]) with Draw and PowerMod effects, [DON!! xX] / [Your Turn] / [Opponent's Turn] conditions, and permanent power effects. They resolve in rule order through the trigger queue and the run-until-a-decision loop. `stepWithEvents` reports everything that happened. 4c added 81 tests (128 → 209), and every rule was checked by planting a bug. Effects that need a decision ("may", "up to", "choose") are next, in 4d.
 
 ---
 
@@ -653,7 +665,9 @@ flowchart TD
 | `PermanentTest` | 12 | [Your Turn], [DON!! x1] with the DON!! bonus, [Opponent's Turn], all conditions, YourLeader, the bonus leaving with its card, AllYourCharacters, Leader permanents, adding up, negative power, hand/trash ignored, deciding a battle |
 | `OnKOTest` | 9 | fires for the owner, event snapshot, resolves from the trash, not on a rule trash, [DON!! xX] and turn conditions at K.O. time, a K.O.'d Blocker, `EndOfBattle` order, `koCharacter` with an owner |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
-| `DeterminismTest` | 5 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list |
+| `DeterminismTest` | 6 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change |
+| `EventTest` | 6 | new turn (start, draw, DON!!), DON!! cap, first turn, leader damage with Double Attack, Banish, 1 and 0 life |
+| `CardTextTest` (`optcg.driver`) | 4 | card text for abilities, combined effects, permanent effects, leaders |
 
 For each of 20 random games, `DeterminismTest` starts before setup (`freshGame`), so the random agents also choose the turn order and mulligan. It checks the following after **every** step:
 - each player has exactly 50 cards across all zones
@@ -775,7 +789,7 @@ The test helper `EngineSuite.valid(deck)` fails the test loudly if a fixture dec
 
 ### The three core ideas
 
-**1. Effects are data, interpreted by the engine.** A card's text becomes values:
+**1. Effects are data, interpreted by the engine.** *(Done in 4c: see `model/Ability.scala` and [Events and triggered abilities](#events-and-triggered-abilities). The sketch below was the original plan. Costs, once-per-turn and `MayDo` are still to come in 4d/4e.)* A card's text becomes values:
 
 ```scala
 enum Timing:
@@ -795,7 +809,7 @@ case class Ability(timing: Timing, effect: Effect,
 
 One `resolve(state, source, effect)` function interprets them. Why data and not lambdas (`GameState => GameState`)? The determinism tests compare whole states with `==`, and for functions `==` only compares references. Data can also be printed, logged, saved in replays, and loaded from files.
 
-**2. One general pending decision.** `Battle` already pauses the game waiting for a player, so generalize it:
+**2. One general pending decision.** *(Next, in 4d. The trigger queue in `GameState` and the `proceed` loop are where resolution will pause.)* `Battle` already pauses the game waiting for a player, so generalize it:
 
 ```scala
 enum Pending:
@@ -808,7 +822,9 @@ enum Pending:
 
 **3. Modifiers with durations.** *(Done in 4c step 1.)* "+2000 power this turn" is a `Modifier(owner, target, amount, until)` in `GameState.modifiers`. `powerOf` adds them up. `ThisBattle` modifiers expire at the End of the Battle (7-1-5), and `ThisTurn` ones in the End Phase (6-6-1-3). Counters are `ThisBattle` modifiers. Modifiers on a card that left the field are dropped (3-1-6). The DON!! bonus stays separate, because it follows the DON!! cards, not an effect.
 
-### Planned effect pipeline
+### Effect pipeline
+
+Implemented in 4c, except the "needs a choice" branch, which is 4d:
 
 ```mermaid
 flowchart TD
@@ -843,13 +859,13 @@ stateDiagram-v2
 |---|---|---|---|---|
 | **4a** ✅ | Keywords: **Rush**, **Double Attack**, **Banish** (`bf12fea`) | `enum Keyword` and `keywords: Set[Keyword] = Set.empty` on `Character` and `Leader`. Rush: `attackers` allows `playedThisTurn` when the card has Rush (the turn ≤ 2 rule still applies). Double Attack: 2 damage, one point at a time. Against 1 life it takes the card but doesn't win. Banish: the life card goes to the trash, not the hand. | none | one suite per keyword, plus keyword cards in the random-playout deck |
 | **4b** ✅ | **Blocker** and battle steps (`035c6e8`), plus **Unblockable** | `Battle` gets a `step` field (Block → Counter). In the Block step the defender may rest an active Blocker to become the new target. New actions are `Block(instanceId)` and `NoBlock`. | `actingPlayer`/`legalActions` switch on the battle step | blocker redirects the attack, rested blockers can't block, `CantBlock` status |
-| **4c** ⏳ | Triggered abilities with **no choices** ([On Play] draw, [When Attacking] +1000), plus permanent power effects | see [4c in detail](#4c-in-detail) | Modifiers with durations (done: step 1). Pausable phases (C1) are **not** needed yet and move to 4d. | see the plan |
+| **4c** ✅ | Triggered abilities with **no choices** ([On Play] draw, [When Attacking] +1000), plus permanent power effects | see [4c in detail](#4c-in-detail) | Modifiers with durations (done: step 1). Pausable phases (C1) are **not** needed yet and move to 4d. | see the plan |
 | **4d** | **Choices**: "K.O. up to 1 …", "you may …" | the general `Pending`. Pick targets one at a time (`Select(ref)`, then `DoneSelecting`) instead of listing every subset. Effects that play a character onto a full board ask "which one to trash" as a `Pending`, then call `placeCharacter`. | `Battle` and `Pregame` move into `Pending`. Owner-aware helpers (C5). | resolution pauses and continues, invalid choices are rejected, determinism with choices |
 | **4e** | **Costs and conditions**: DON!! ×N, DON!! −N, Once Per Turn, [Activate: Main], trash-as-cost | `Cost` and `Condition` ADTs, checked in `legalActions` *and* `step`. Once Per Turn uses a used-abilities set keyed by instance id, cleared each turn. DON!! −N lowers `don` (back to the DON!! deck). | Instance ids in every zone (C4) if a cost refers to a specific card | cost can't be paid → ability not offered. Once-per-turn resets. |
 | **4f** | **Events**, **Stages**, life **[Trigger]** | `PlayEvent` with [Main] in Main and [Counter] in the counter step. A stage slot on `Player`, where a new stage replaces the old one. When a life card is taken, a `YesNo` pending lets the player activate its [Trigger] instead of adding it to hand. | R7 | each card type end to end, Banish skips Trigger |
 | **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values, validated into `ValidDeck` (R4). Deck-construction text (5-1-2-4) plugs into `maxCopies`. | none | each real card's abilities against its text. Deck validation. |
 
-4a and 4b are done. **4c is in progress** (plan below). **4d is the hardest step**, and the design of `Pending` should be settled before writing it.
+4a, 4b and 4c are done. **4d (choices) is next.** **4d is the hardest step**, and the design of `Pending` should be settled before writing it.
 
 ### 4c in detail
 
@@ -893,7 +909,7 @@ stateDiagram-v2
 | 4 | **[On K.O.]:** snapshot at K.O. time, resolved from the trash, not on a rule trash | ✅ `7720a28` |
 | 5 | **End of turn:** the End Phase sequence 6-6-1-1 → 6-6-1-3 | ✅ `a62be7e` |
 | 6 | **Permanent power effects:** "[DON!! x1] [Your Turn] +1000", calculated in `powerOf` | ✅ `650824f` |
-| 7 | **Decks, driver, README:** ability cards in the sample and random-playout decks, `showAbility` text, docs | next |
+| 7 | **Decks, driver, README:** ability cards in the sample and random-playout decks, `showAbility` text, docs | ✅ `110ea4e` |
 
 ---
 
