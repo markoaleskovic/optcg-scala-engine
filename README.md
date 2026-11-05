@@ -14,12 +14,12 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~770 lines of engine/driver code, ~950 lines of tests (106 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) done, 4b (Blocker and battle steps) next. |
+| Size | ~830 lines of engine/driver code, ~1070 lines of tests (120 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) and 4b (Blocker, Unblockable, battle steps) done, 4c (triggered abilities) next. |
 
 ```mermaid
 flowchart LR
-  P0["Phase 0<br/>Model + setup ✅"] --> P1["Phase 1<br/>Vanilla skeleton ✅"] --> P2["Phase 2<br/>Combat + counters ✅"] --> P3["Phase 3<br/>Tests + driver ✅"] --> P4["Phase 4<br/>Effects ⏳<br/>4a keywords ✅"]
+  P0["Phase 0<br/>Model + setup ✅"] --> P1["Phase 1<br/>Vanilla skeleton ✅"] --> P2["Phase 2<br/>Combat + counters ✅"] --> P3["Phase 3<br/>Tests + driver ✅"] --> P4["Phase 4<br/>Effects ⏳<br/>4a keywords ✅<br/>4b blocker ✅"]
 ```
 
 ---
@@ -28,16 +28,17 @@ flowchart LR
 
 1. [Running it](#running-it)
 2. [Design principles](#design-principles)
-3. [Architecture](#architecture)
-4. [Data model](#data-model)
-5. [How the engine works](#how-the-engine-works)
-6. [What has been done, phase by phase](#what-has-been-done-phase-by-phase)
-7. [Testing](#testing)
-8. [Known problems and rule deviations](#known-problems-and-rule-deviations)
-9. [Deck validation](#deck-validation)
-10. [Phase 4 plan: effects](#phase-4-plan-effects)
-11. [Critical constraints and risks](#critical-constraints-and-risks)
-12. [Beyond Phase 4](#beyond-phase-4)
+3. [Rule references](#rule-references)
+4. [Architecture](#architecture)
+5. [Data model](#data-model)
+6. [How the engine works](#how-the-engine-works)
+7. [What has been done, phase by phase](#what-has-been-done-phase-by-phase)
+8. [Testing](#testing)
+9. [Known problems and rule deviations](#known-problems-and-rule-deviations)
+10. [Deck validation](#deck-validation)
+11. [Phase 4 plan: effects](#phase-4-plan-effects)
+12. [Critical constraints and risks](#critical-constraints-and-risks)
+13. [Beyond Phase 4](#beyond-phase-4)
 
 ---
 
@@ -61,6 +62,48 @@ These are deliberate choices, and the tests are there to lock them in.
 3. **Explicit randomness.** The only randomness is the `seed: Long` passed to `Setup.newGame` and stored in `GameState.seed`. The engine uses its own PRNG (`Rng`: SplitMix64 + Fisher–Yates), never an ambient or library RNG, and mid-game draws go through `withRng`, which writes the advanced seed back.
 4. **Errors are values.** Illegal actions return `Left(GameError.…)`. The engine never throws for bad input.
 5. **No effect libraries** (Cats Effect, ZIO, …) and no sbt. It uses plain Scala 3 with scala-cli.
+
+---
+
+## Rule references
+
+Numbers like `7-1-2-1` in code comments, tests and this README are rule numbers from the official **ONE PIECE CARD GAME Comprehensive Rules**, published by Bandai.
+
+| | |
+|---|---|
+| Version | **1.2.1**, last updated 8/28/2026 |
+| Source | [official PDF](https://en.onepiece-cardgame.com/pdf/rule_comprehensive.pdf), also mirrored at [onepiece.gg](https://onepiece.gg/rules/comprehensive-rules/) |
+| Checked | all 29 rule numbers cited in `src/` were checked against v1.2.1 on 2026-11-05: each exists and says what its comment claims |
+
+**Reading a number.** Each dash goes one level deeper, from chapter down to a single rule:
+
+| Part | Meaning |
+|---|---|
+| `7` | chapter 7, Card Attacks and Battles |
+| `7-1` | how a battle works |
+| `7-1-2` | the Block Step |
+| `7-1-2-1` | "[Blocker] … only once during that battle" |
+
+**Chapters the engine cites:**
+
+| # | Chapter | Used for |
+|---|---|---|
+| 2 | Card Information | multicolor cards (`2-3-5`) |
+| 3 | Game Areas | the 5-character board limit (`3-7-6-1`) |
+| 5 | Game Setup | deck construction (`5-1-2-x`), turn order, mulligan, life (`5-2-1-x`) |
+| 6 | Game Progression | no attacks on turns 1–2 (`6-5-6-1`) |
+| 7 | Card Attacks and Battles | battle steps, blocking, counters, damage (`7-1-x`) |
+| 9 | Rule Processing | deck-out defeat (`9-2-1`) |
+| 10 | Keyword Effects | Rush, Double Attack, Banish, Blocker, Unblockable (`10-1-x`) |
+
+**Rulings the text doesn't spell out**, confirmed and locked in by tests:
+- **Double Attack against 1 life** takes the last card but doesn't win. The 0-life check (7-1-4-1-1-1) happens once, and only the card move repeats (7-1-4-1-1-3).
+- **Rush can't attack on the first turn.** 6-5-6-1 still applies.
+
+**When Bandai publishes a new version:**
+1. Update the version above.
+2. List every cited number with `grep -ohE "\b[0-9]{1,2}(-[0-9]+)+\b" -r src | sort -u`.
+3. Check each one against the new PDF. Numbers can shift between versions.
 
 ---
 
@@ -101,7 +144,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 |---|---|---|
 | `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`), `Keyword`, `DeckCard` (union type), `Deck`, `Status`, `CardInPlay`, `CardRef` |
 | | `Enums.scala` | `Color`, `Phase`, `PlayerId`, `GameResult` |
-| | `GameState.scala` | `GameState`, `Battle`, `Boost`, `Pregame` |
+| | `GameState.scala` | `GameState`, `Battle`, `BattleStep`, `Boost`, `Pregame` |
 | | `Player.scala` | `Player` |
 | `optcg.engine` | `Engine.scala` | `step`, `applyAction`, `mainStep`, `battleStep`, `checkDefeat`, `legalActions`, play/attack/DON/counter/battle logic, `placeCharacter`, `powerOf`, `actingPlayer` |
 | | `Phases.scala` | `enterPhase` (turn structure), `updatePlayer`/`updateActive`/`updateOpponent`, `opponent` |
@@ -109,7 +152,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `PregameSteps.scala` | `pregameStep`, `pregameActions`, turn-order choice, mulligan, life placement, `startGame` |
 | | `DeckRules.scala` | `DeckError`, `deckErrors`, `ValidDeck` (deck construction, 5-1-2) |
 | | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
-| | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `Attack`, `AttachDon`, `Counter(cardId, target)`, `NoCounter`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
+| | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `Attack`, `AttachDon`, `Counter(cardId, target)`, `Block(instanceId)`, `NoBlock`, `NoCounter`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
 | | `GameError.scala` | `GameError` enum |
 | `optcg.driver` | `Main.scala`, `Render.scala`, `SampleDecks.scala` | text driver, and a legal 50-card red sample deck (13 card numbers) |
 
@@ -146,6 +189,12 @@ classDiagram
     attacker: CardRef
     target: CardRef
     boosts: List~Boost~
+    step: BattleStep
+  }
+  class BattleStep {
+    <<enum>>
+    Block
+    Counter
   }
   class Boost {
     target: CardRef
@@ -187,6 +236,8 @@ classDiagram
     Rush
     DoubleAttack
     Banish
+    Blocker
+    Unblockable
   }
   class Event {
     cost: Int
@@ -204,6 +255,7 @@ classDiagram
   GameState o-- "0..1" Battle
   GameState o-- "0..1" Pregame
   Battle *-- "0..*" Boost
+  Battle --> BattleStep
   Player *-- "0..5" CardInPlay
   Player --> Leader
   Leader --> Keyword
@@ -244,14 +296,17 @@ flowchart TD
   D -->|None| MS["mainStep"]
   MS -->|EndTurn| P["enterPhase(End, state)"]
   MS -->|PlayCharacter| PC["playCharacter<br/>validate, pay cost, then placeCharacter<br/>(trashes the replaced char on a full board)"]
-  MS -->|Attack| AW["attackWith<br/>rest attacker, open Battle"]
+  MS -->|Attack| AW["attackWith<br/>rest attacker, open Battle<br/>(Block step only if a Blocker can be used)"]
   MS -->|AttachDon| AD["attachDon<br/>activeDon - 1, attach to Leader or Char"]
-  MS -->|"Counter / NoCounter"| E3["Left(NoBattle)"]
+  MS -->|"Block / NoBlock / Counter / NoCounter"| E3["Left(NoBattle)"]
   MS -->|"pregame actions"| E5["Left(NotInSetup)"]
 
-  D -->|"Some(battle)"| BS["battleStep"]
-  BS -->|Counter| PCo["playCounter<br/>trash card, add Boost(target, counter)"]
-  BS -->|NoCounter| RB["resolveBattle"]
+  D -->|"Some(battle)"| BS["battleStep<br/>(by battle.step)"]
+  BS -->|"Block step: Block(id)"| BL["block<br/>rest the Blocker, it becomes the target,<br/>step = Counter"]
+  BS -->|"Block step: NoBlock"| NB["step = Counter"]
+  BS -->|"Counter step: Counter"| PCo["playCounter<br/>trash card, add Boost(target, counter)"]
+  BS -->|"Counter step: NoCounter"| RB["resolveBattle"]
+  BS -->|"battle action in the wrong step"| E6["Left(WrongBattleStep)"]
   BS -->|"anything else"| E4["Left(BattlePending)"]
 
   RB -->|"atk < dfn"| N["no effect"]
@@ -283,7 +338,7 @@ stateDiagram-v2
 
 `enterPhase` is a recursive function. Refresh → Draw → Don → Main runs **in a single call**, and only Main stops and waits for input. `EndTurn` therefore goes straight to the opponent's Main phase in one `step`.
 
-### Battle and the counter step
+### Battle: block and counter steps
 
 ```mermaid
 sequenceDiagram
@@ -293,7 +348,12 @@ sequenceDiagram
 
   A->>E: Attack(attacker, target)
   E->>E: check turn > 2, attacker active and not new, target is Leader or a rested Char
-  E->>E: rest attacker, battle = Some(Battle(attacker, target))
+  E->>E: rest attacker, open the battle
+  opt the defender has an active Blocker (not CantBlock, not the attacked card) and the attacker isn't Unblockable
+    E-->>D: legalActions = Block(id) per usable Blocker, plus NoBlock
+    D->>E: Block(id) or NoBlock
+    E->>E: Block rests the Blocker and makes it the new target (once per battle, 7-1-2-1)
+  end
   loop zero or more counters
     E-->>D: legalActions = Counter(id, target) per distinct counter card × own Leader/Char (attacked card first), plus NoCounter
     D->>E: Counter(cardId, target)
@@ -313,7 +373,7 @@ sequenceDiagram
   E-->>A: back in Main, the attacker acts again
 ```
 
-Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the DON!! bonus applying **only during the owner's turn**, plus any counter `Boost`s on that card while a battle is open (7-1-3-1-1). `resolveBattle` computes power *before* clearing the battle, otherwise the boosts would be lost. Ties go to the attacker. `powerOf` returns `Option[Int]`: `None` means the card isn't in play, never a made-up 0. If the attacker or target has left the field by the time the battle resolves, there is no Damage Step (7-1-3-1-3). Only effects can cause that, so in vanilla play it shows up only in hand-built tests. `actingPlayer(state)` is the defender while a battle is open, and the turn player otherwise.
+Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the DON!! bonus applying **only during the owner's turn**, plus any counter `Boost`s on that card while a battle is open (7-1-3-1-1). `resolveBattle` computes power *before* clearing the battle, otherwise the boosts would be lost. The **Block Step** pauses only when the defender has a usable Blocker. The board is public, so skipping it reveals nothing. The **Counter Step** always pauses, because skipping it would tell the attacker the defender holds no counters. Ties go to the attacker. `powerOf` returns `Option[Int]`: `None` means the card isn't in play, never a made-up 0. If the attacker or target has left the field by the time the battle resolves, there is no Damage Step (7-1-3-1-3). Only effects can cause that, so in vanilla play it shows up only in hand-built tests. `actingPlayer(state)` is the defender while a battle is open, and the turn player otherwise.
 
 ### Legal actions
 
@@ -321,7 +381,8 @@ Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the
 
 - **Setup:** `GoFirst`/`GoSecond` for the coin-flip winner, then `KeepHand`/`Mulligan` for each player in turn.
 - **No battle open:** `playActions` (affordable characters in hand, deduplicated; on a full board, one `PlayCharacter(id, Some(instanceId))` per character that could be trashed) ++ `donActions` (attach to Leader or any own character, if `activeDon > 0`) ++ `attackActions` (every attacker × target pair, from turn 3; characters played this turn only with Rush) ++ `EndTurn`.
-- **Battle open:** `counterActions`, which is one `Counter(id, target)` per distinct character in the defender's hand with counter > 0 and per own Leader/Character, with the attacked card first, plus `NoCounter`.
+- **Battle open, Block step:** `blockActions`, which is one `Block(id)` per usable Blocker (see `blockers`), plus `NoBlock`.
+- **Battle open, Counter step:** `counterActions`, which is one `Counter(id, target)` per distinct character in the defender's hand with counter > 0 and per own Leader/Character, with the attacked card first, plus `NoCounter`.
 - **Game over:** `Nil`.
 
 ### Setup and the seed
@@ -433,6 +494,16 @@ flowchart TD
 - The sample deck has a Rush Scout, a Banish Raider and a Double Attack Captain. The random-playout deck has one card of each keyword, so the property tests cover keywords too.
 - Four planted bugs (Rush ignored, Double Attack dealing 1, the second point winning at 0 life, Banish ignored) are each caught by the new suites.
 
+### Phase 4b: Blocker and battle steps (`035c6e8`)
+**What:** [Blocker] (10-1-4-1), [Unblockable] (10-1-7-1) and a Block Step before the Counter Step (7-1-2). 120 tests.
+**How:**
+- `Battle.step: BattleStep` (`Block` or `Counter`). `battleStep` dispatches on the step, and a battle action in the wrong step is `WrongBattleStep`.
+- `blockers(state, battle)` lists the defender's characters that have [Blocker], are active, aren't `CantBlock` and aren't the attacked card, unless the attacker is [Unblockable]. `Block(id)` rests one and makes it the new target, then moves to the Counter step, so there's only one block per battle (7-1-2-1).
+- The Block step is skipped when `blockers` is empty, so `Battle.step` defaults to `Counter`.
+- The sample deck has two Blockers and an Unblockable card. The random-playout deck has the same, and `candidateActions` generates `Block`/`NoBlock`.
+- Seven planted bugs (rested or `CantBlock` blockers allowed, Unblockable ignored, target not changed, Blocker not rested, repeated blocks, Block step never skipped) are all caught. Removing `Block` from `candidateActions` is caught by the coverage check.
+- Not done yet: [Rush: Character] (10-1-6-1). Also, the "card left the field" checks at the end of the Attack and Block steps (7-1-1-4, 7-1-2-3) are only handled at the Damage step. That's enough until effects can remove cards.
+
 ---
 
 ## Testing
@@ -447,6 +518,7 @@ flowchart TD
 | `RushTest` | 5 | attack the turn it's played, not on turns 1–2, only once, `CantAttack` still applies, no Rush still waits |
 | `DoubleAttackTest` | 6 | 2 life cards to hand in order, 1 life doesn't win, 0 life wins, no extra effect on characters, no damage if the defender wins, Leader with Double Attack |
 | `BanishTest` | 4 | life card to trash, with Double Attack trashes 2, 0 life still wins, no change against characters |
+| `BlockerTest` | 14 | when the Block step happens (rested, `CantBlock`, Unblockable, the attacked card), redirecting the attack, Blocker wins or loses, counters on the Blocker, Double Attack/Banish vs a Blocker, one block per battle, step and blocker rejections |
 | `CounterTest` | 13 | counter boosts on any own card, saving the leader, repeated counters, boost ends with the battle, rejection cases |
 | `DeckTest` | 11 | legal deck, size, copies by card number (reported once), colors incl. multicolor cards and leaders, all errors in a stable order, Leader-in-deck and hand-made `ValidDeck` don't compile |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
@@ -619,7 +691,7 @@ flowchart TD
   q -->|"queue empty"| back["back to Main or the battle step"]
 ```
 
-### Planned battle steps (from 4b)
+### Battle steps (Block and Counter since 4b)
 
 ```mermaid
 stateDiagram-v2
@@ -636,14 +708,14 @@ stateDiagram-v2
 | Step | Scope | How | Refactors it pulls in | Tests |
 |---|---|---|---|---|
 | **4a** ✅ | Keywords: **Rush**, **Double Attack**, **Banish** (`bf12fea`) | `enum Keyword` and `keywords: Set[Keyword] = Set.empty` on `Character` and `Leader`. Rush: `attackers` allows `playedThisTurn` when the card has Rush (the turn ≤ 2 rule still applies). Double Attack: 2 damage, one point at a time. Against 1 life it takes the card but doesn't win. Banish: the life card goes to the trash, not the hand. | none | one suite per keyword, plus keyword cards in the random-playout deck |
-| **4b** | **Blocker** and battle steps | `Battle` gets a `step` field (Block → Counter). In the Block step the defender may rest an active Blocker to become the new target. New actions are `Block(instanceId)` and `NoBlock`. | `actingPlayer`/`legalActions` switch on the battle step | blocker redirects the attack, rested blockers can't block, `CantBlock` status |
+| **4b** ✅ | **Blocker** and battle steps (`035c6e8`), plus **Unblockable** | `Battle` gets a `step` field (Block → Counter). In the Block step the defender may rest an active Blocker to become the new target. New actions are `Block(instanceId)` and `NoBlock`. | `actingPlayer`/`legalActions` switch on the battle step | blocker redirects the attack, rested blockers can't block, `CantBlock` status |
 | **4c** | Triggered abilities with **no choices** ([On Play] draw, [When Attacking] +1000) | `abilities: List[Ability]` on cards, the `Timing`/`Effect` ADTs, `resolve`, and an event → trigger → queue pipeline. | Modifiers with durations (C7); `Battle.boosts` move into them. Pausable phases (C1) for end-of-turn triggers. | each effect in isolation, plus each timing firing exactly once |
 | **4d** | **Choices**: "K.O. up to 1 …", "you may …" | the general `Pending`. Pick targets one at a time (`Select(ref)`, then `DoneSelecting`) instead of listing every subset. Effects that play a character onto a full board ask "which one to trash" as a `Pending`, then call `placeCharacter`. | `Battle` and `Pregame` move into `Pending`. Owner-aware helpers (C5). | resolution pauses and continues, invalid choices are rejected, determinism with choices |
 | **4e** | **Costs and conditions**: DON!! ×N, DON!! −N, Once Per Turn, [Activate: Main], trash-as-cost | `Cost` and `Condition` ADTs, checked in `legalActions` *and* `step`. Once Per Turn uses a used-abilities set keyed by instance id, cleared each turn. DON!! −N lowers `don` (back to the DON!! deck). | Instance ids in every zone (C4) if a cost refers to a specific card | cost can't be paid → ability not offered. Once-per-turn resets. |
 | **4f** | **Events**, **Stages**, life **[Trigger]** | `PlayEvent` with [Main] in Main and [Counter] in the counter step. A stage slot on `Player`, where a new stage replaces the old one. When a life card is taken, a `YesNo` pending lets the player activate its [Trigger] instead of adding it to hand. | R7 | each card type end to end, Banish skips Trigger |
 | **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values, validated into `ValidDeck` (R4). Deck-construction text (5-1-2-4) plugs into `maxCopies`. | none | each real card's abilities against its text. Deck validation. |
 
-4a is done. **4b (Blocker and battle steps) is next.** **4d is the hardest step**, and the design of `Pending` should be settled before writing it.
+4a and 4b are done. **4c (triggered abilities with no choices) is next.** **4d is the hardest step**, and the design of `Pending` should be settled before writing it.
 
 ---
 
