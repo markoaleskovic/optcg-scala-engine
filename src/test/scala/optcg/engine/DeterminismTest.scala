@@ -57,6 +57,13 @@ class DeterminismTest extends EngineSuite:
         assert(p.board.size <= 5, where)
         assert(0 <= p.activeDon && p.activeDon <= p.don && p.don <= p.leader.maxDon, where)
         assertEquals(legalActions(s).isEmpty, isOver(s), where)
+      for s <- played.states do
+        val where = s"seed $seed, turn ${s.turnCount}"
+        // battle-length modifiers only exist during a battle (7-1-5)
+        assert(s.battle.isDefined || !s.modifiers.exists(_.until == Duration.ThisBattle), where)
+        // no modifier points at a card that has left the field (3-1-6)
+        assert(s.modifiers.forall(m => m.target == CardRef.Leader ||
+          s.players(m.owner).board.exists(c => CardRef.Char(c.instanceId) == m.target)), where)
 
   // --- C8: legalActions and step must agree in both directions ---
   // legal ⇒ accepted is checked by randomPlayout. The test below checks illegal ⇒ rejected.

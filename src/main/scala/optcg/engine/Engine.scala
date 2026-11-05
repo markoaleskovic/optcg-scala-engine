@@ -4,7 +4,7 @@ import optcg.model.*
 
 def step(state: GameState, action: Action): Either[GameError, GameState] =
   if isOver(state) then Left(GameError.GameOver)
-  else applyAction(state, action).map(checkDefeat)
+  else applyAction(state, action).map(dropStaleModifiers).map(checkDefeat)
 
 def applyAction(state: GameState, action: Action): Either[GameError, GameState] =
   state.pregame match
@@ -171,7 +171,7 @@ def playCounter(state: GameState, battle: Battle, cardId: String, target: CardRe
     _ <- Either.cond(ownCards(defender).contains(target), (), GameError.IllegalTarget(target))
   yield
     val paid = updateOpponent(state)(p => p.copy(hand = removeFirst(p.hand, card), trash = p.trash :+ card))
-    paid.copy(battle = Some(battle.copy(boosts = battle.boosts :+ Boost(target, card.counter))))
+    addModifier(paid, Modifier(opponent(state.turn), target, card.counter, Duration.ThisBattle))
 
 // A player's leader and characters
 def ownCards(p: Player): List[CardRef] =
@@ -208,7 +208,7 @@ def powerOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
     case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => (c.card.power, c.attachedDon))
   found.map { (base, don) =>
     val donBonus = if owner == state.turn then don * 1000 else 0
-    base + donBonus + battleBoost(state, owner, ref)
+    base + donBonus + modifierTotal(state, owner, ref)
   }
 
 // None if `ref` doesn't point at one of `owner`'s cards in play, like powerOf
@@ -218,19 +218,41 @@ def keywordsOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Set[Keyw
     case CardRef.Leader   => Some(p.leader.keywords)
     case CardRef.Char(id) => p.board.find(_.instanceId == id).map(_.card.keywords)
 
-// Counter boosts belong to the defender and last only while the battle is open (7-1-3-1-1)
-def battleBoost(state: GameState, owner: PlayerId, ref: CardRef): Int = state.battle match
-  case Some(b) if owner == opponent(state.turn) => b.boosts.collect { case Boost(r, n) if r == ref => n }.sum
-  case _ => 0
+// --- Modifiers: continuous power changes with a duration ---
 
-// Powers are computed while the battle (and its boosts) is still in the state, then it's cleared
+def addModifier(state: GameState, m: Modifier): GameState =
+  state.copy(modifiers = state.modifiers :+ m)
+
+// Sum of every modifier on this card. Can be negative (1-3-6-1).
+def modifierTotal(state: GameState, owner: PlayerId, ref: CardRef): Int =
+  state.modifiers.collect { case Modifier(`owner`, `ref`, n, _) => n }.sum
+
+def expire(state: GameState, until: Duration): GameState =
+  state.copy(modifiers = state.modifiers.filterNot(_.until == until))
+
+// End of the Battle (7-1-5): the battle closes and "during this battle" effects end
+def endBattle(state: GameState): GameState =
+  expire(state.copy(battle = None), Duration.ThisBattle)
+
+// A card that leaves the field is a new card if it comes back (3-1-6), so modifiers on a
+// character that's no longer on its owner's board are dropped. Instance ids are never reused,
+// so this is housekeeping that keeps equal positions equal, not a change in power.
+def dropStaleModifiers(state: GameState): GameState =
+  val kept = state.modifiers.filter { m =>
+    m.target match
+      case CardRef.Leader   => true
+      case CardRef.Char(id) => state.players(m.owner).board.exists(_.instanceId == id)
+  }
+  if kept.size == state.modifiers.size then state else state.copy(modifiers = kept)
+
+// Powers are computed while the battle (and its modifiers) is still in the state, then it ends
 def resolveBattle(state: GameState, battle: Battle): GameState =
   val outcome = for
     atk      <- powerOf(state, state.turn, battle.attacker)
     dfn      <- powerOf(state, opponent(state.turn), battle.target)
     keywords <- keywordsOf(state, state.turn, battle.attacker)
   yield (atk >= dfn, keywords)
-  val ended = state.copy(battle = None)
+  val ended = endBattle(state)
   outcome match
     case Some((true, keywords)) => battle.target match
       case CardRef.Leader =>

@@ -41,7 +41,8 @@ def enterPhase(phase: Phase, state: GameState): GameState = phase match
     state.copy(phase = Phase.Main) //wait for player actions
   
   case Phase.End =>
-    val nextPlayerState = state.copy(turn = opponent(state.turn))
+    // 6-6-1-3: effects that last "during this turn" end, then the turn passes (6-6-1-4)
+    val nextPlayerState = expire(state, Duration.ThisTurn).copy(turn = opponent(state.turn))
     enterPhase(Phase.Refresh, nextPlayerState)
 
 def updatePlayer(state: GameState, id: PlayerId)(f: Player => Player): GameState = 

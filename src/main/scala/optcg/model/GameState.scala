@@ -9,11 +9,19 @@ case class GameState (
   result: Option[GameResult], // None = ongoing
   seed: Long,     // current PRNG state; only ever read/advanced through engine.withRng
   battle: Option[Battle] = None, // Some = a battle is waiting on the defender
-  pregame: Option[Pregame] = None // Some = the game hasn't started yet
+  pregame: Option[Pregame] = None, // Some = the game hasn't started yet
+  modifiers: List[Modifier] = Nil  // continuous power changes (8-1-4-2), in the order they were made
   )
 
-// Counter power given to one of the defender's cards for the current battle (7-1-3-1-1)
-case class Boost(target: CardRef, amount: Int)
+// How long a continuous effect lasts
+enum Duration:
+  case ThisBattle // ends at the End of the Battle (7-1-5-3, 7-1-5-4)
+  case ThisTurn   // ends in the End Phase (6-6-1-3)
+
+// A continuous power change on one card in play, e.g. a counter (7-1-3-1-1) or "+1000 during this turn".
+// `owner` is the player whose card it is, which disambiguates CardRef.Leader.
+// Power can go negative (1-3-6-1), so `amount` may be negative and totals aren't floored.
+case class Modifier(owner: PlayerId, target: CardRef, amount: Int, until: Duration)
 
 // Where a battle is waiting for the defender (7-1). Attack and Damage Steps need no input.
 enum BattleStep:
@@ -22,8 +30,7 @@ enum BattleStep:
 
 // `step` defaults to Counter because most attacks skip the Block Step: it only pauses
 // when the defender has a usable [Blocker] (see attackWith).
-case class Battle(attacker: CardRef, target: CardRef, boosts: List[Boost] = Nil,
-                  step: BattleStep = BattleStep.Counter)
+case class Battle(attacker: CardRef, target: CardRef, step: BattleStep = BattleStep.Counter)
 
 // Decisions made before turn 1 (5-2-1-4 to 5-2-1-6)
 enum Pregame:
