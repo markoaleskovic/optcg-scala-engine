@@ -61,6 +61,10 @@ def describe(state: GameState, action: Action): String =
     case Action.No                => "No"
     case Action.Select(owner, ref) => s"Choose ${showRef(state.players(owner), ref)} ($owner)"
     case Action.DoneSelecting      => "Done choosing"
+    case Action.ResolveFirst(i)    => state.pending match
+      case Some(Pending.OrderTriggers(_, options)) =>
+        options.lift(i).fold(s"Resolve option $i first")(t => s"Resolve first: ${showTrigger(state, t)}")
+      case _ => s"Resolve option $i first"
 
 def renderPlayer(state: GameState, id: PlayerId): String =
   val p = state.players(id)
@@ -100,6 +104,13 @@ def describeEvent(after: GameState, e: GameEvent): String =
     case GameEvent.LeaderDamaged(p, n, banished)  =>
       s"$p loses ${cards(n)} of life${if banished then " to the trash (Banish)" else " to hand"}"
 
+// "Guard [c3]: [On Block] This Character gains ..." (a K.O.'d source is shown from its snapshot)
+def showTrigger(state: GameState, t: Trigger): String =
+  val (where, self) = t.source match
+    case TriggerSource.InPlay(ref) => (showRef(state.players(t.controller), ref), selfName(ref))
+    case TriggerSource.KOd(card)   => (s"${card.card.name} [${card.instanceId}] (K.O.'d)", "This Character")
+  s"$where: ${showAbility(t.ability, self)}"
+
 // How an effect's text refers to its own card
 def selfName(source: CardRef): String = source match
   case CardRef.Leader  => "This Leader"
@@ -112,6 +123,8 @@ def renderPending(state: GameState, p: Pending): String = p match
     val howMany = if min == max then s"$max" else s"$min to $max"
     val picked = if chosen.isEmpty then "none yet" else chosen.map(c => showRef(state.players(c.owner), c.ref)).mkString(", ")
     s"DECISION for $chooser: choose $howMany for \"${showEffect(effect, selfName(rest.source))}\" (chosen: $picked)"
+  case Pending.OrderTriggers(chooser, options) =>
+    s"DECISION for $chooser: ${options.size} of your effects trigger at the same time; choose which resolves first"
 
 def renderBattle(state: GameState, b: Battle): String =
   val me = state.players(state.turn)

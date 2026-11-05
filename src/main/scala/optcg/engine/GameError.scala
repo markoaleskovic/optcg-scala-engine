@@ -20,6 +20,7 @@ enum GameError:
   case NoDecision      // an answer (Yes, No, ...) when nothing is pending, or the wrong kind
   case IllegalSelection(owner: PlayerId, ref: CardRef) // not a candidate, or already chosen
   case SelectionIncomplete(min: Int)                   // DoneSelecting before the minimum
+  case NoSuchOption(index: Int)                        // ResolveFirst with an index outside the options
   case SetupPending   // a game action before the game has started
   case NotInSetup     // a pregame action after the game has started
   case GameOver // running out of cards and etc.

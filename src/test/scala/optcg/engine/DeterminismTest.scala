@@ -91,6 +91,7 @@ class DeterminismTest extends EngineSuite:
     val refs     = CardRef.Leader :: instIds.map(CardRef.Char(_))
     List(Action.EndTurn, Action.NoBlock, Action.NoCounter, Action.GoFirst, Action.GoSecond, Action.Mulligan, Action.KeepHand,
          Action.Yes, Action.No, Action.DoneSelecting) ++
+      (-1 to 6).toList.map(Action.ResolveFirst(_)) ++
       (for owner <- PlayerId.values.toList; r <- refs yield Action.Select(owner, r)) ++
       instIds.map(Action.Block(_)) ++
       (for id <- cardIds; r <- None :: instIds.map(Some(_)) yield Action.PlayCharacter(id, r)) ++

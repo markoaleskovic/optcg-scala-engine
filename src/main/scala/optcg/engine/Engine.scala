@@ -72,7 +72,7 @@ def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = act
   case Action.AttachDon(target)                => attachDon(state, target).noEvents
   case Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter => Left(GameError.NoBattle)
   case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => Left(GameError.NotInSetup)
-  case Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting => Left(GameError.NoDecision)
+  case Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_) => Left(GameError.NoDecision)
 
 // An answer to the pending decision (8-4-4). The decision is cleared, then the rest of the
 // effect runs; runUntilDecision then continues with the queue and the turn.
@@ -92,7 +92,12 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
     case (p: Pending.ChooseTargets, Action.DoneSelecting) =>
       if p.chosen.size < p.min then Left(GameError.SelectionIncomplete(p.min))
       else Right(finishChoice(cleared, p, p.chosen))
-    case (_, Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting) => Left(GameError.NoDecision)
+    case (Pending.OrderTriggers(_, options), Action.ResolveFirst(i)) =>
+      (options.lift(i), state.queue) match
+        case (Some(t), group :: rest) => Right(activateFromGroup(cleared, group, t, rest))
+        case _                        => Left(GameError.NoSuchOption(i))
+    case (_, Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_)) =>
+      Left(GameError.NoDecision)
     case _                                            => Left(GameError.DecisionPending)
 
 def pendingActions(p: Pending): List[Action] = p match
@@ -101,6 +106,7 @@ def pendingActions(p: Pending): List[Action] = p match
     val more = if p.chosen.size < p.max then p.candidates.filterNot(p.chosen.contains).map(c => Action.Select(c.owner, c.ref)) else Nil
     val done = if p.chosen.size >= p.min then List(Action.DoneSelecting) else Nil
     more ++ done
+  case Pending.OrderTriggers(_, options) => options.indices.toList.map(Action.ResolveFirst(_))
 
 // The defender's choices, by battle step (7-1-2 Block, 7-1-3 Counter)
 def battleStep(state: GameState, battle: Battle, action: Action): Either[GameError, Outcome] =
@@ -112,7 +118,7 @@ def battleStep(state: GameState, battle: Battle, action: Action): Either[GameErr
     case (step, Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter) =>
       Left(GameError.WrongBattleStep(step))
     case (_, Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand) => Left(GameError.NotInSetup)
-    case (_, Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting) => Left(GameError.NoDecision)
+    case (_, Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_)) => Left(GameError.NoDecision)
     case _ => Left(GameError.BattlePending)
 
 // Rule processing (9-2-1): every player who meets a defeat condition loses at once

@@ -43,3 +43,10 @@ class RenderTest extends EngineSuite:
     assertEquals(showEffect(Effect.All(List(Effect.Draw(1), Effect.If(List(twoNavy), Effect.Draw(1)))), "This Character"),
       "Draw 1 card. Then, if you have 2 or more {Navy} type Characters, draw 1 card.")
     assertEquals(showCondition(Condition.LeaderMatches(List(Predicate.Named("Nami")))), "your Leader is [Nami]")
+
+  test("ordering options name the card and the ability"):
+    val two = Character("TWO", "Twin", Set(Color.Red), cost = 1, power = 1000,
+      abilities = List(Ability(Timing.OnPlay, Effect.Draw(1)), Ability(Timing.OnPlay, Effect.Draw(2))))
+    val s = run(midGame(p1 = player(hand = List(two))), Action.PlayCharacter("TWO"))
+    val id = p1(s).board.head.instanceId
+    assertEquals(describe(s, Action.ResolveFirst(1)), s"Resolve first: Twin [$id]: [On Play] Draw 2 cards.")

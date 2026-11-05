@@ -63,3 +63,7 @@ enum TriggerSource:
 // An auto effect whose timing was met, waiting to be activated and resolved.
 // The source is seen from `controller`'s side.
 case class Trigger(controller: PlayerId, source: TriggerSource, ability: Ability)
+
+// One player's triggers whose timing was met at the same time. That player decides the order
+// they resolve in (6-6-1-1-3, 6-6-1-1-4, 8-6-1-1); triggers caused meanwhile wait behind the group.
+case class TriggerGroup(controller: PlayerId, triggers: List[Trigger])

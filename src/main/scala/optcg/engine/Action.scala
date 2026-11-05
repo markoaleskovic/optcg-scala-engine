@@ -15,6 +15,7 @@ enum Action:
   case Yes, No // for "you may ..."
   case Select(owner: PlayerId, ref: CardRef) // choose one more target (in the order picked)
   case DoneSelecting                         // stop choosing, once at least the minimum is chosen
+  case ResolveFirst(index: Int)              // which simultaneous trigger resolves next (index into the options)
   // Pregame
   case GoFirst, GoSecond // the flip winner's choice
   case Mulligan, KeepHand

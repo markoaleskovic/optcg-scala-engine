@@ -4,12 +4,11 @@ import optcg.model.*
 
 // Auto effects (8-1-3-1): events -> triggers -> queue -> activate and resolve.
 //
-// Order (8-6): triggers found in one batch of events are queued with the turn player's first.
-// The queue is first in, first out, and triggers caused while resolving go to the back. That
-// gives both 8-6-1 (the non-turn player's pending effect resolves before the turn player's
-// newly triggered one) and 8-6-1-1 (A, B pending; A triggers C; C comes after B).
-// Known deviation until 4d: a player's simultaneous triggers come in a fixed order (leader
-// first, then board order) instead of the order that player chooses.
+// Order (8-6): the triggers found in one batch of events become one group per player, the turn
+// player's first. The queue is first in, first out, and triggers caused while resolving go to
+// the back. That gives 8-6-1 (the non-turn player's pending effect resolves before the turn
+// player's newly triggered one) and 8-6-1-1 (A, B pending; A triggers C; C comes after B).
+// Within a group, its controller chooses which trigger resolves next (Pending.OrderTriggers).
 
 // The abilities on a card in play; None if it isn't in play
 def abilitiesOf(state: GameState, owner: PlayerId, ref: CardRef): Option[List[Ability]] =
@@ -59,10 +58,26 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
   // sortBy is stable, so each player's triggers keep the order they were found in
   found.sortBy(t => if t.controller == state.turn then 0 else 1)
 
+// Add a batch's triggers to the back of the queue, as one group per player, turn player's first
 def enqueue(state: GameState, events: List[GameEvent]): GameState =
-  collectTriggers(state, events) match
-    case Nil      => state
-    case triggers => state.copy(queue = state.queue ++ triggers)
+  val triggers = collectTriggers(state, events)
+  val groups = List(state.turn, opponent(state.turn)).flatMap { player =>
+    triggers.filter(_.controller == player) match
+      case Nil  => None
+      case mine => Some(TriggerGroup(player, mine))
+  }
+  if groups.isEmpty then state else state.copy(queue = state.queue ++ groups)
+
+// The order only needs a decision if the group holds different triggers. Identical copies
+// (same ability from the same source) can't be told apart, so they resolve without asking.
+def orderMatters(triggers: List[Trigger]): Boolean = triggers.distinct.size > 1
+
+// Activate `t`, which was taken out of the front group: the rest of that group stays at the
+// front, so it still comes before triggers caused in the meantime (8-6-1-1)
+def activateFromGroup(state: GameState, group: TriggerGroup, t: Trigger, rest: List[TriggerGroup]): Outcome =
+  val remaining = group.triggers.diff(List(t))
+  val queue = if remaining.isEmpty then rest else group.copy(triggers = remaining) :: rest
+  activate(state.copy(queue = queue), t)
 
 // Queue the triggers caused by `o`'s events, then activate and resolve until the queue is
 // empty or an effect waits for a decision (8-4-4). Every event (the original ones and those
@@ -75,8 +90,13 @@ def resolveTriggers(o: Outcome): Outcome =
     else if state.pending.isDefined then Outcome(state, events)                   // wait for the decision
     else state.queue match
       case Nil => Outcome(state, events)
-      case t :: rest =>
-        val resolved = activate(state.copy(queue = rest), t)
+      case group :: rest if orderMatters(group.triggers) =>
+        // the group's controller chooses which resolves next
+        Outcome(state.copy(pending = Some(Pending.OrderTriggers(group.controller, group.triggers))), events)
+      case group :: rest =>
+        val resolved = group.triggers match
+          case t :: _ => activateFromGroup(state, group, t, rest)
+          case Nil    => Outcome(state.copy(queue = rest))
         drain(enqueue(resolved.state, resolved.events), events ++ resolved.events)
   drain(enqueue(o.state, o.events), o.events)
 

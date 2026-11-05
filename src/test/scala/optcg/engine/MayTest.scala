@@ -49,9 +49,10 @@ class MayTest extends EngineSuite:
 
   test("triggers queued behind the question wait for it"):
     val card = withAbilities(Ability(Timing.OnPlay, mayDraw), Ability(Timing.OnPlay, Effect.Draw(2)))
-    val s = run(midGame(p1 = player(hand = List(card))), Action.PlayCharacter("MAY"))
+    // two different triggers at once: the player first picks the order, here the "may" one
+    val s = run(midGame(p1 = player(hand = List(card))), Action.PlayCharacter("MAY"), Action.ResolveFirst(0))
     assertEquals(p1(s).hand, Nil)
-    assertEquals(s.queue.size, 1)
+    assertEquals(s.queue.map(_.triggers.size), List(1)) // the Draw 2 waits behind the question
     val after = run(s, Action.Yes)
     assertEquals(p1(after).hand.size, 3)
     assertEquals(after.queue, Nil)
@@ -111,6 +112,6 @@ class MayTest extends EngineSuite:
   test("a finished game never keeps a pending question or queue"):
     val q = Pending.YesNo(P1, Effect.Draw(1), Continuation(P1, CardRef.Leader, Nil))
     val over = midGame().copy(result = Some(GameResult.Winner(P2)), pending = Some(q),
-      queue = List(Trigger(P1, TriggerSource.InPlay(CardRef.Leader), Ability(Timing.OnPlay, Effect.Draw(1)))))
+      queue = List(TriggerGroup(P1, List(Trigger(P1, TriggerSource.InPlay(CardRef.Leader), Ability(Timing.OnPlay, Effect.Draw(1)))))))
     val o = resolveTriggers(Outcome(over))
     assertEquals((o.state.pending, o.state.queue), (None, Nil))

@@ -70,7 +70,7 @@ class TriggerTest extends EngineSuite:
   // --- Activation rules ---
 
   test("a trigger whose source left the field doesn't activate (8-1-3-1-3)"):
-    val queued = midGame().copy(queue = List(Trigger(P1, TriggerSource.InPlay(CardRef.Char("gone")), Ability(Timing.OnPlay, Effect.Draw(1)))))
+    val queued = midGame().copy(queue = List(TriggerGroup(P1, List(Trigger(P1, TriggerSource.InPlay(CardRef.Char("gone")), Ability(Timing.OnPlay, Effect.Draw(1)))))))
     val o = resolveTriggers(Outcome(queued))
     assertEquals(p1(o.state).hand, Nil)
     assertEquals(o.state.queue, Nil)
