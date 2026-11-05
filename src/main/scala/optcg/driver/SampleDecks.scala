@@ -3,12 +3,26 @@ package optcg.driver
 import optcg.model.*
 
 object SampleDecks:
-  val leader  = Leader("LDR-R", "Red Captain", Set(Color.Red), life = 5, power = 5000)
-  val scout   = Character("SCOUT", "Scout", Set(Color.Red), cost = 1, power = 2000, counter = 1000)
-  val brawler = Character("BRAWL", "Brawler", Set(Color.Red), cost = 2, power = 3000, counter = 1000)
-  val guard   = Character("GUARD", "Guard", Set(Color.Red), cost = 3, power = 4000, counter = 2000)
-  val captain = Character("CAPT", "Captain", Set(Color.Red), cost = 5, power = 7000)
+  val leader = Leader("LDR-R", "Red Captain", Set(Color.Red), life = 5, power = 5000)
 
-  val red: Deck = Deck(leader, List.fill(16)(scout) ++ List.fill(14)(brawler) ++ List.fill(12)(guard) ++ List.fill(8)(captain))
+  private def redChar(id: String, name: String, cost: Int, power: Int, counter: Int = 0): Character =
+    Character(id, name, Set(Color.Red), cost, power, counter)
 
+  val pool: List[Character] = List(
+    redChar("R-01", "Deckhand",   1, 2000, 1000),
+    redChar("R-02", "Lookout",    1, 2000, 1000),
+    redChar("R-03", "Scout",      1, 3000),
+    redChar("R-04", "Brawler",    2, 3000, 1000),
+    redChar("R-05", "Cook",       2, 3000, 2000),
+    redChar("R-06", "Navigator",  2, 4000),
+    redChar("R-07", "Gunner",     3, 4000, 1000),
+    redChar("R-08", "Guard",      3, 4000, 2000),
+    redChar("R-09", "Swordsman",  4, 5000, 1000),
+    redChar("R-10", "Shipwright", 4, 6000),
+    redChar("R-11", "First Mate", 5, 6000, 1000),
+    redChar("R-12", "Captain",    5, 7000),
+    redChar("R-13", "Admiral",    7, 9000)
+  )
 
+  // 12 cards × 4 + Admiral × 2 = 50
+  val red: Deck = Deck(leader, pool.flatMap(c => List.fill(4)(c)).take(50))

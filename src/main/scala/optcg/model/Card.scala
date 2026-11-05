@@ -14,7 +14,10 @@ case class Event(id: String, name: String, colors: Set[Color], cost: Int) extend
 
 case class Stage(id: String, name: String, colors: Set[Color], cost: Int) extends Card
 
-case class Deck(leader: Leader, cards: List[Card])
+// What may go in the 50-card deck (5-1-2-1). Leaders can't: Deck(leader, List(leader)) won't compile.
+type DeckCard = Character | Event | Stage
+
+case class Deck(leader: Leader, cards: List[DeckCard])
 
 //Status effects
 enum Status:

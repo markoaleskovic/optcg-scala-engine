@@ -38,12 +38,12 @@ class SetupTest extends EngineSuite:
     assertEquals(p2(s).activeDon, 2)
 
   test("the same seed always deals the same game"):
-    assertEquals(Setup.newGame(mixedDeck, mixedDeck, 7L), Setup.newGame(mixedDeck, mixedDeck, 7L))
+    assertEquals(freshGame(7L), freshGame(7L))
 
   test("different seeds shuffle differently"):
     assertNotEquals(
-      Setup.newGame(mixedDeck, mixedDeck, 1L).players(P1).deck,
-      Setup.newGame(mixedDeck, mixedDeck, 2L).players(P1).deck
+      freshGame(1L).players(P1).deck,
+      freshGame(2L).players(P1).deck
     )
 
   // --- Pregame: turn order, mulligans, life ---

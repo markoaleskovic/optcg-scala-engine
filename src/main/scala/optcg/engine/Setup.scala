@@ -14,9 +14,10 @@ def draw[A](deck: List[A], n: Int): (List[A], List[A]) =
 object Setup:
   // Shuffles both decks and flips for who chooses the turn order (5-2-1-4).
   // Hands are drawn only after the order is chosen, so the chooser can't see theirs first.
-  def newGame(deck1: Deck, deck2: Deck, seed: Long): GameState =
-    val (cards1, seed2) = shuffle(deck1.cards, seed)
-    val (cards2, seed3) = shuffle(deck2.cards, seed2)
+  // Only validated decks are accepted (5-1-2), so a game can't start with an illegal deck.
+  def newGame(deck1: ValidDeck, deck2: ValidDeck, seed: Long): GameState =
+    val (cards1, seed2) = shuffle(deck1.deck.cards, seed)
+    val (cards2, seed3) = shuffle(deck2.deck.cards, seed2)
     val (p1Wins, seed4) = flip(seed3)
     val chooser = if p1Wins then PlayerId.P1 else PlayerId.P2
 
@@ -24,7 +25,7 @@ object Setup:
       Player(leader = deck.leader, hand = Nil, deck = cards, life = Nil, board = Nil, don = 0, activeDon = 0)
 
     GameState(
-      players = Map(PlayerId.P1 -> fresh(deck1, cards1), PlayerId.P2 -> fresh(deck2, cards2)),
+      players = Map(PlayerId.P1 -> fresh(deck1.deck, cards1), PlayerId.P2 -> fresh(deck2.deck, cards2)),
       turn = chooser,         // placeholder until the order is chosen
       phase = Phase.Refresh,
       turnCount = 0,          // no turn has started; Refresh makes this turn 1

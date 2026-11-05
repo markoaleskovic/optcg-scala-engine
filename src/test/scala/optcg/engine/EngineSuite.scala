@@ -12,13 +12,20 @@ abstract class EngineSuite extends munit.FunSuite:
   val counter2k = Character("K2", "Counter 2000", Set(Color.Red), cost = 3, power = 4000, counter = 2000)
   val big       = Character("BIG", "Big", Set(Color.Red), cost = 5, power = 7000)
 
-  val mixedDeck: Deck =
-    val pool = List(vanilla, counter1k, counter2k, big)
-    Deck(leader, List.tabulate(50)(i => pool(i % pool.size)))
+  // A legal 50-card deck: 13 card numbers, 4 copies each except the last (2 copies)
+  val deckPool: List[Character] = List.tabulate(13) { i =>
+    Character(f"T$i%02d", s"Test $i", Set(Color.Red),
+              cost = i % 5 + 1, power = 2000 + 1000 * (i % 5), counter = if i % 2 == 0 then 1000 else 0)
+  }
+  val mixedDeck: Deck = Deck(leader, deckPool.flatMap(c => List.fill(4)(c)).take(50))
+
+  // Validates a fixture deck, failing the test loudly if it's illegal
+  def valid(deck: Deck): ValidDeck =
+    ValidDeck.from(deck).fold(errors => fail(s"illegal test deck: $errors"), identity)
 
   // A game straight from Setup, waiting for the flip winner to choose the turn order
   def freshGame(seed: Long = 42L, deck: Deck = mixedDeck): GameState =
-    Setup.newGame(deck, deck, seed)
+    Setup.newGame(valid(deck), valid(deck), seed)
 
   // A real game played through setup so that P1 goes first and both keep their hands.
   // It starts in P1's first main phase.

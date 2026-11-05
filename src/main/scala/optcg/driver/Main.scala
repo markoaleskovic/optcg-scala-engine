@@ -6,8 +6,11 @@ import scala.io.StdIn.readLine
 
 @main def play(args: String*): Unit =
   val seed = args.headOption.flatMap(_.toLongOption).getOrElse(11L)
-  println(s"New game, seed $seed")
-  gameLoop(Setup.newGame(SampleDecks.red, SampleDecks.red, seed), Vector.empty, seed)
+  ValidDeck.from(SampleDecks.red) match
+    case Left(errors) => println(s"Illegal deck: ${errors.mkString(", ")}")
+    case Right(deck) =>
+      println(s"New game, seed $seed")
+      gameLoop(Setup.newGame(deck, deck, seed), Vector.empty, seed)
 
 @annotation.tailrec
 def gameLoop(state: GameState, history: Vector[Action], seed: Long): Unit =
