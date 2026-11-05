@@ -57,3 +57,39 @@ class DeterminismTest extends EngineSuite:
         assert(p.board.size <= 5, where)
         assert(0 <= p.activeDon && p.activeDon <= p.don && p.don <= p.leader.maxDon, where)
         assertEquals(legalActions(s).isEmpty, isOver(s), where)
+
+  // --- C8: legalActions and step must agree in both directions ---
+  // legal ⇒ accepted is checked by randomPlayout. The test below checks illegal ⇒ rejected.
+
+  val ghost = "ghost" // an id that never exists
+
+  // Every action shape, built from the ids that exist in this state (both players,
+  // every zone) plus ids that don't. Much wider than what's legal, on purpose.
+  // When a new Action case is added, add it here too: the coverage check below
+  // fails as soon as random games produce a legal action this list doesn't contain.
+  def candidateActions(s: GameState): List[Action] =
+    val players  = PlayerId.values.toList.map(s.players)
+    val cardIds  = players.flatMap(p => p.hand ++ p.deck ++ p.life ++ p.trash).map(_.id).distinct :+ ghost
+    val handIds  = players.flatMap(_.hand).map(_.id).distinct :+ ghost
+    val instIds  = players.flatMap(_.board).map(_.instanceId) :+ ghost
+    val refs     = CardRef.Leader :: instIds.map(CardRef.Char(_))
+    List(Action.EndTurn, Action.NoCounter, Action.GoFirst, Action.GoSecond, Action.Mulligan, Action.KeepHand) ++
+      (for id <- cardIds; r <- None :: instIds.map(Some(_)) yield Action.PlayCharacter(id, r)) ++
+      (for a <- refs; t <- refs yield Action.Attack(a, t)) ++
+      refs.map(Action.AttachDon(_)) ++
+      (for id <- handIds; t <- refs yield Action.Counter(id, t))
+
+  test("step rejects every action legalActions doesn't list"):
+    for seed <- 1L to 10L do
+      val played = randomPlayout(gameSeed = seed, agentSeed = seed * 17)
+      for s <- played.states do
+        val legal = legalActions(s).toSet
+        val candidates = candidateActions(s)
+        val where = s"seed $seed, turn ${s.turnCount}, pregame ${s.pregame}, battle ${s.battle}"
+        // coverage: the generator must reach at least everything that's legal
+        val missed = legal -- candidates.toSet
+        assert(missed.isEmpty, s"candidateActions misses legal actions $missed at $where")
+        for a <- candidates if !legal.contains(a) do
+          step(s, a) match
+            case Left(_)  => ()
+            case Right(_) => fail(s"$a is not in legalActions but step accepted it at $where")
