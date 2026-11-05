@@ -15,7 +15,8 @@ abstract class EngineSuite extends munit.FunSuite:
   // A legal 50-card deck: 13 card numbers, 4 copies each except the last (2 copies).
   // A few carry keywords, so the random playouts exercise them too.
   val poolKeywords: Map[Int, Set[Keyword]] =
-    Map(3 -> Set(Keyword.Rush), 6 -> Set(Keyword.DoubleAttack), 9 -> Set(Keyword.Banish))
+    Map(1 -> Set(Keyword.Blocker), 3 -> Set(Keyword.Rush), 6 -> Set(Keyword.DoubleAttack),
+        9 -> Set(Keyword.Banish), 11 -> Set(Keyword.Blocker), 12 -> Set(Keyword.Unblockable))
   val deckPool: List[Character] = List.tabulate(13) { i =>
     Character(f"T$i%02d", s"Test $i", Set(Color.Red),
               cost = i % 5 + 1, power = 2000 + 1000 * (i % 5), counter = if i % 2 == 0 then 1000 else 0,

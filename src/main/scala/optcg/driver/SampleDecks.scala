@@ -11,18 +11,18 @@ object SampleDecks:
 
   val pool: List[Character] = List(
     redChar("R-01", "Deckhand",   1, 2000, 1000),
-    redChar("R-02", "Lookout",    1, 2000, 1000),
+    redChar("R-02", "Lookout",    1, 1000, keywords = Set(Keyword.Blocker)),
     redChar("R-03", "Scout",      1, 2000, keywords = Set(Keyword.Rush)),
     redChar("R-04", "Brawler",    2, 3000, 1000),
     redChar("R-05", "Cook",       2, 3000, 2000),
     redChar("R-06", "Navigator",  2, 4000),
     redChar("R-07", "Gunner",     3, 4000, 1000),
-    redChar("R-08", "Guard",      3, 4000, 2000),
+    redChar("R-08", "Guard",      3, 4000, keywords = Set(Keyword.Blocker)),
     redChar("R-09", "Swordsman",  4, 5000, 1000),
     redChar("R-10", "Raider",     4, 5000, keywords = Set(Keyword.Banish)),
     redChar("R-11", "First Mate", 5, 6000, 1000),
     redChar("R-12", "Captain",    5, 6000, keywords = Set(Keyword.DoubleAttack)),
-    redChar("R-13", "Admiral",    7, 9000)
+    redChar("R-13", "Admiral",    7, 9000, keywords = Set(Keyword.Unblockable))
   )
 
   // 12 cards × 4 + Admiral × 2 = 50

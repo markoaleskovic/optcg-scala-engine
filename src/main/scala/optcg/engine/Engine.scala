@@ -20,14 +20,20 @@ def mainStep(state: GameState, action: Action): Either[GameError, GameState] = a
   case Action.PlayCharacter(cardId, replacing) => playCharacter(state, cardId, replacing)
   case Action.Attack(a, t)                     => attackWith(state, a, t)
   case Action.AttachDon(target)                => attachDon(state, target)
-  case Action.Counter(_, _) | Action.NoCounter => Left(GameError.NoBattle)
+  case Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter => Left(GameError.NoBattle)
   case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => Left(GameError.NotInSetup)
 
-def battleStep(state: GameState, battle: Battle, action: Action): Either[GameError, GameState] = action match
-  case Action.Counter(cardId, target) => playCounter(state, battle, cardId, target)
-  case Action.NoCounter => Right(resolveBattle(state, battle))
-  case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => Left(GameError.NotInSetup)
-  case _ => Left(GameError.BattlePending)
+// The defender's choices, by battle step (7-1-2 Block, 7-1-3 Counter)
+def battleStep(state: GameState, battle: Battle, action: Action): Either[GameError, GameState] =
+  (battle.step, action) match
+    case (BattleStep.Block, Action.Block(id))             => block(state, battle, id)
+    case (BattleStep.Block, Action.NoBlock)               => Right(state.copy(battle = Some(battle.copy(step = BattleStep.Counter))))
+    case (BattleStep.Counter, Action.Counter(id, target)) => playCounter(state, battle, id, target)
+    case (BattleStep.Counter, Action.NoCounter)           => Right(resolveBattle(state, battle))
+    case (step, Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter) =>
+      Left(GameError.WrongBattleStep(step))
+    case (_, Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand) => Left(GameError.NotInSetup)
+    case _ => Left(GameError.BattlePending)
 
 // Rule processing (9-2-1): every player who meets a defeat condition loses at once
 def checkDefeat(state: GameState): GameState =
@@ -83,7 +89,9 @@ def legalActions(state: GameState): List[Action] =
     case Some(pg)                          => pregameActions(pg)
     case None if state.phase != Phase.Main => Nil
     case None => state.battle match
-      case Some(b) => counterActions(state.players(opponent(state.turn)), b)
+      case Some(b) => b.step match
+        case BattleStep.Block   => blockActions(state, b)
+        case BattleStep.Counter => counterActions(state.players(opponent(state.turn)), b)
       case None =>
         val active = state.players(state.turn)
         playActions(active) ++ donActions(active) ++ attackActions(state, active) ++ List(Action.EndTurn)
@@ -95,6 +103,29 @@ def playActions(active: Player): List[Action] =
     id  <- playable
     old <- active.board
   yield Action.PlayCharacter(id, Some(old.instanceId))
+
+// The defender's [Blocker]s that can block this battle (10-1-4-1, 10-1-7-1): active, with
+// [Blocker], not CantBlock, not the attacked card itself, and the attacker isn't [Unblockable].
+// A missing attacker isn't treated as Unblockable; the battle then ends without damage anyway.
+def blockers(state: GameState, battle: Battle): List[String] =
+  val unblockable = keywordsOf(state, state.turn, battle.attacker).exists(_.contains(Keyword.Unblockable))
+  if unblockable then Nil
+  else state.players(opponent(state.turn)).board.collect {
+    case c if c.card.keywords.contains(Keyword.Blocker) && !c.rested
+           && !c.statuses.contains(Status.CantBlock) && CardRef.Char(c.instanceId) != battle.target =>
+      c.instanceId
+  }
+
+def blockActions(state: GameState, battle: Battle): List[Action] =
+  blockers(state, battle).map(Action.Block(_)) :+ Action.NoBlock
+
+// Rest the blocker; it takes the place of the attacked card. Only once per battle (7-1-2-1):
+// the battle moves on to the Counter Step, where Block is no longer accepted.
+def block(state: GameState, battle: Battle, instanceId: String): Either[GameError, GameState] =
+  val ref = CardRef.Char(instanceId)
+  for _ <- Either.cond(blockers(state, battle).contains(instanceId), (), GameError.IllegalBlocker(ref))
+  yield updateOpponent(state)(p => rest(p, ref))
+    .copy(battle = Some(battle.copy(target = ref, step = BattleStep.Counter)))
 
 // The attacked card is listed first, since it's the usual counter target
 def counterActions(defender: Player, battle: Battle): List[Action] =
@@ -239,8 +270,13 @@ def attackWith(state: GameState, attacker: CardRef, target: CardRef): Either[Gam
     _ <- Either.cond(attackers(active).contains(attacker), (), GameError.IllegalAttacker(attacker))
     _ <- Either.cond(targets(foe).contains(target), (), GameError.IllegalTarget(target))
   yield
-    updateActive(state)(p => rest(p, attacker))
-      .copy(battle = Some(Battle(attacker, target)))
+    // Attack Step, then the Block Step. Block only pauses for a usable [Blocker]: the board is
+    // public, so skipping it reveals nothing. (The Counter Step always pauses, because skipping
+    // it would reveal that the defender has no counters in hand.)
+    val attacked = updateActive(state)(p => rest(p, attacker))
+    val battle = Battle(attacker, target, step = BattleStep.Block)
+    val first = if blockers(attacked, battle).isEmpty then BattleStep.Counter else BattleStep.Block
+    attacked.copy(battle = Some(battle.copy(step = first)))
 
 def isOver(state: GameState): Boolean = state.result.isDefined
 

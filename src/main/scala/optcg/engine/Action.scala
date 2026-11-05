@@ -8,6 +8,8 @@ enum Action:
   case Attack(attacker: CardRef, target: CardRef)
   case AttachDon(target: CardRef)
   case Counter(cardId: String, target: CardRef)
+  case Block(instanceId: String) // defender rests a [Blocker] to make it the new target
+  case NoBlock                    // defender doesn't block
   case NoCounter // defender is done countering
   // Pregame
   case GoFirst, GoSecond // the flip winner's choice

@@ -73,7 +73,8 @@ class DeterminismTest extends EngineSuite:
     val handIds  = players.flatMap(_.hand).map(_.id).distinct :+ ghost
     val instIds  = players.flatMap(_.board).map(_.instanceId) :+ ghost
     val refs     = CardRef.Leader :: instIds.map(CardRef.Char(_))
-    List(Action.EndTurn, Action.NoCounter, Action.GoFirst, Action.GoSecond, Action.Mulligan, Action.KeepHand) ++
+    List(Action.EndTurn, Action.NoBlock, Action.NoCounter, Action.GoFirst, Action.GoSecond, Action.Mulligan, Action.KeepHand) ++
+      instIds.map(Action.Block(_)) ++
       (for id <- cardIds; r <- None :: instIds.map(Some(_)) yield Action.PlayCharacter(id, r)) ++
       (for a <- refs; t <- refs yield Action.Attack(a, t)) ++
       refs.map(Action.AttachDon(_)) ++

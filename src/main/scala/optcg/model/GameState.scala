@@ -15,7 +15,15 @@ case class GameState (
 // Counter power given to one of the defender's cards for the current battle (7-1-3-1-1)
 case class Boost(target: CardRef, amount: Int)
 
-case class Battle(attacker: CardRef, target: CardRef, boosts: List[Boost] = Nil)
+// Where a battle is waiting for the defender (7-1). Attack and Damage Steps need no input.
+enum BattleStep:
+  case Block   // 7-1-2: may activate one [Blocker]
+  case Counter // 7-1-3: may play counters
+
+// `step` defaults to Counter because most attacks skip the Block Step: it only pauses
+// when the defender has a usable [Blocker] (see attackWith).
+case class Battle(attacker: CardRef, target: CardRef, boosts: List[Boost] = Nil,
+                  step: BattleStep = BattleStep.Counter)
 
 // Decisions made before turn 1 (5-2-1-4 to 5-2-1-6)
 enum Pregame:

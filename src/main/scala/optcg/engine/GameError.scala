@@ -14,6 +14,8 @@ enum GameError:
   case NoCounterValue(cardId: String) //card has counter 0
   case NoBattle   //calling counter with no open battle
   case BattlePending  // a main phase action while a battle is open
+  case WrongBattleStep(current: BattleStep) // e.g. a counter during the Block Step, or a second block
+  case IllegalBlocker(blocker: CardRef)     // not an active, usable [Blocker] of the defender
   case SetupPending   // a game action before the game has started
   case NotInSetup     // a pregame action after the game has started
   case GameOver // running out of cards and etc.

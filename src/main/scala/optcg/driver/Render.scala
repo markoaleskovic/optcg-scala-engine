@@ -9,6 +9,8 @@ def showKeywords(ks: Set[Keyword]): String =
     case Keyword.Rush         => " [Rush]"
     case Keyword.DoubleAttack => " [Double Attack]"
     case Keyword.Banish       => " [Banish]"
+    case Keyword.Blocker      => " [Blocker]"
+    case Keyword.Unblockable  => " [Unblockable]"
   }.mkString
 
 def showCard(c: Card): String = c match
@@ -39,6 +41,8 @@ def describe(state: GameState, action: Action): String =
     case Action.AttachDon(t)      => s"Attach DON!! to ${showRef(me, t)}"
     case Action.Attack(a,t)       => s"Attack ${showRef(foe, t)} with ${showRef(me, a)}"
     case Action.Counter(id, t)    => s"Counter with ${nameIn(foe.hand, id)} on ${showRef(foe, t)}"
+    case Action.Block(id)         => s"Block with ${showRef(foe, CardRef.Char(id))}"
+    case Action.NoBlock           => "Don't block"
     case Action.NoCounter         => "No (more) counters"
     case Action.GoFirst           => "Go first"
     case Action.GoSecond          => "Go second"
@@ -67,7 +71,7 @@ def renderBattle(state: GameState, b: Battle): String =
   val foe = state.players(opponent(state.turn))
   val atk = showPower(state, state.turn, b.attacker)
   val dfn = showPower(state, opponent(state.turn), b.target)
-  s"BATTLE: ${showRef(me, b.attacker)} $atk vs ${showRef(foe, b.target)} $dfn"
+  s"BATTLE (${b.step} step): ${showRef(me, b.attacker)} $atk vs ${showRef(foe, b.target)} $dfn"
 
 def render(state: GameState): String =
   val acting = actingPlayer(state)
