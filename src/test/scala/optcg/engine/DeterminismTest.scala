@@ -59,9 +59,9 @@ class DeterminismTest extends EngineSuite:
         assertEquals(legalActions(s).isEmpty, isOver(s), where)
       for s <- played.states do
         val where = s"seed $seed, turn ${s.turnCount}"
-        // every triggered ability resolved within its step, and the Attack Step never waits
+        // every triggered ability resolved within its step, and the internal battle steps never wait
         assertEquals(s.queue, Nil, where)
-        assert(!s.battle.exists(_.step == BattleStep.Attack), where)
+        assert(!s.battle.exists(b => b.step == BattleStep.Attack || b.step == BattleStep.EndOfBattle), where)
         // battle-length modifiers only exist during a battle (7-1-5)
         assert(s.battle.isDefined || !s.modifiers.exists(_.until == Duration.ThisBattle), where)
         // no modifier points at a card that has left the field (3-1-6)

@@ -134,3 +134,12 @@ class CombatTest extends EngineSuite:
                            p2 = player(board = List(inPlay("p2a", card = zero, rested = true)))), Action.NoCounter)
     assertEquals(p2(s).board.map(_.instanceId), List("p2a"))
     assertEquals(p2(s).trash, Nil)
+
+  test("winning the game in a battle closes the battle"):
+    // 7000 (leader + 2 DON!!) vs 5000 + a 1000 counter, against 0 life: the hit wins the game,
+    // and the counter's battle-length modifier goes with the battle
+    val won = run(midGame(p1 = player(leaderDon = 2), p2 = player(life = 0, hand = List(counter1k))),
+                  leaderAttack, Action.Counter("K1", CardRef.Leader), Action.NoCounter)
+    assertEquals(won.result, Some(GameResult.Winner(P1)))
+    assertEquals(won.battle, None)
+    assertEquals(won.modifiers, Nil)

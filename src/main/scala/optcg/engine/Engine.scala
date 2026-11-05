@@ -21,7 +21,8 @@ def runUntilDecision(fresh: Outcome): Outcome =
   def loop(fresh: Outcome, earlier: List[GameEvent]): Outcome =
     val resolved = resolveTriggers(fresh)
     val events = earlier ++ resolved.events
-    if isOver(resolved.state) then Outcome(resolved.state, events)
+    // the game ends at once (9-1-2): nothing proceeds, and an open battle just closes
+    if isOver(resolved.state) then Outcome(endBattle(resolved.state), events)
     else proceed(resolved.state) match
       case Some(next) => loop(next, events)
       case None       => Outcome(resolved.state, events)
@@ -29,8 +30,9 @@ def runUntilDecision(fresh: Outcome): Outcome =
 
 // The next rules step when no player input is needed, or None when a player must act
 def proceed(state: GameState): Option[Outcome] = state.battle match
-  case Some(b) if b.step == BattleStep.Attack => Some(Outcome(endAttackStep(state, b)))
-  case _                                      => None
+  case Some(b) if b.step == BattleStep.Attack      => Some(Outcome(endAttackStep(state, b)))
+  case Some(b) if b.step == BattleStep.EndOfBattle => Some(Outcome(endBattle(state)))
+  case _                                           => None
 
 // End of the Attack Step, after its auto effects resolved (7-1-1-3):
 // - if the attacker or target moved areas, go to the End of the Battle (7-1-1-4)
@@ -72,7 +74,7 @@ def battleStep(state: GameState, battle: Battle, action: Action): Either[GameErr
     case (BattleStep.Block, Action.Block(id))             => block(state, battle, id)
     case (BattleStep.Block, Action.NoBlock)               => Right(Outcome(state.copy(battle = Some(battle.copy(step = BattleStep.Counter)))))
     case (BattleStep.Counter, Action.Counter(id, target)) => playCounter(state, battle, id, target).noEvents
-    case (BattleStep.Counter, Action.NoCounter)           => Right(Outcome(resolveBattle(state, battle)))
+    case (BattleStep.Counter, Action.NoCounter)           => Right(resolveBattle(state, battle))
     case (step, Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter) =>
       Left(GameError.WrongBattleStep(step))
     case (_, Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand) => Left(GameError.NotInSetup)
@@ -135,7 +137,7 @@ def legalActions(state: GameState): List[Action] =
     case None if state.phase != Phase.Main => Nil
     case None => state.battle match
       case Some(b) => b.step match
-        case BattleStep.Attack  => Nil // never seen between steps: the engine moves on by itself
+        case BattleStep.Attack | BattleStep.EndOfBattle => Nil // never seen between steps: the engine moves on by itself
         case BattleStep.Block   => blockActions(state, b)
         case BattleStep.Counter => counterActions(state.players(opponent(state.turn)), b)
       case None =>
@@ -294,22 +296,23 @@ def dropStaleModifiers(state: GameState): GameState =
   }
   if kept.size == state.modifiers.size then state else state.copy(modifiers = kept)
 
-// Powers are computed while the battle (and its modifiers) is still in the state, then it ends
-def resolveBattle(state: GameState, battle: Battle): GameState =
-  val outcome = for
+// The Damage Step (7-1-4). The battle then moves to EndOfBattle: its auto effects (e.g. [On K.O.])
+// resolve while "this battle" effects still apply, then proceed ends the battle (7-1-5).
+def resolveBattle(state: GameState, battle: Battle): Outcome =
+  val result = for
     atk      <- powerOf(state, state.turn, battle.attacker)
     dfn      <- powerOf(state, opponent(state.turn), battle.target)
     keywords <- keywordsOf(state, state.turn, battle.attacker)
   yield (atk >= dfn, keywords)
-  val ended = endBattle(state)
-  outcome match
+  val damageDone = state.copy(battle = Some(battle.copy(step = BattleStep.EndOfBattle)))
+  result match
     case Some((true, keywords)) => battle.target match
       case CardRef.Leader =>
         val damage = if keywords.contains(Keyword.DoubleAttack) then 2 else 1
-        damageLeader(ended, damage, banish = keywords.contains(Keyword.Banish))
-      case CardRef.Char(id) => koCharacter(ended, id)
-    case Some((false, _)) => ended // the defender wins: nothing happens
-    case None             => ended // 7-1-3-1-3: the attacker or target left the field, so no Damage Step
+        Outcome(damageLeader(damageDone, damage, banish = keywords.contains(Keyword.Banish)))
+      case CardRef.Char(id) => koCharacter(damageDone, opponent(state.turn), id)
+    case Some((false, _)) => Outcome(damageDone) // the defender wins: nothing happens
+    case None             => Outcome(damageDone) // 7-1-3-1-3: the attacker or target left the field, so no Damage Step
 
 // Damage Step against a Leader (7-1-4-1-1):
 // - the win check happens once, when damage is determined: 0 Life then means the attacker wins (7-1-4-1-1-1)
@@ -327,11 +330,16 @@ def damageLeader(state: GameState, damage: Int = 1, banish: Boolean = false): Ga
       else p.copy(life = rest, hand = p.hand ++ taken)
     }
 
-def koCharacter(state: GameState, instanceId: String): GameState =
-  updateOpponent(state) { p =>
-    val (koed, remaining) = p.board.partition(_.instanceId == instanceId)
-    p.copy(board = remaining, trash = p.trash ++ koed.map(_.card))
-  }
+// K.O. (10-2-1-2): move `owner`'s character to their trash. Emits CharacterKOd with the card as
+// it was on the field, which [On K.O.] needs (10-2-17-1). Only for battles and effects: a rule
+// trash (3-7-6-1-1) isn't a K.O. (10-2-1-3) and must not come through here.
+def koCharacter(state: GameState, owner: PlayerId, instanceId: String): Outcome =
+  state.players(owner).board.find(_.instanceId == instanceId) match
+    case None => Outcome(state)
+    case Some(card) =>
+      val koed = updatePlayer(state, owner)(p =>
+        p.copy(board = p.board.filterNot(_.instanceId == instanceId), trash = p.trash :+ card.card))
+      Outcome(koed).emit(GameEvent.CharacterKOd(owner, card))
 
 def attackWith(state: GameState, attacker: CardRef, target: CardRef): Either[GameError, Outcome] =
   val active = state.players(state.turn)

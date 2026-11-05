@@ -25,12 +25,13 @@ enum Duration:
 // Power can go negative (1-3-6-1), so `amount` may be negative and totals aren't floored.
 case class Modifier(owner: PlayerId, target: CardRef, amount: Int, until: Duration)
 
-// Where a battle is (7-1). Block and Counter wait for the defender. Attack only exists while
-// the engine resolves [When Attacking] effects within a step: it's never seen between steps.
+// Where a battle is (7-1). Block and Counter wait for the defender. Attack and EndOfBattle only
+// exist while the engine resolves auto effects within a step: they're never seen between steps.
 enum BattleStep:
-  case Attack  // 7-1-1: auto effects of the attack resolve, then Block or Counter
-  case Block   // 7-1-2: may activate one [Blocker]
-  case Counter // 7-1-3: may play counters
+  case Attack      // 7-1-1: auto effects of the attack resolve, then Block or Counter
+  case Block       // 7-1-2: may activate one [Blocker]
+  case Counter     // 7-1-3: may play counters
+  case EndOfBattle // after the Damage Step (7-1-4) and its auto effects (e.g. [On K.O.]), the battle ends (7-1-5)
 
 // `step` defaults to Counter because most attacks skip the Block Step: it only pauses
 // when the defender has a usable [Blocker] (see attackWith).

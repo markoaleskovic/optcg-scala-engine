@@ -21,9 +21,10 @@ def abilitiesOf(state: GameState, owner: PlayerId, ref: CardRef): Option[List[Ab
 // Every card a player has in play: leader first, then characters in board order
 def cardsInPlay(state: GameState, owner: PlayerId): List[CardRef] = ownCards(state.players(owner))
 
-// Triggers for `timing` on one card
+// Triggers for `timing` on one card in play
 def triggersOn(state: GameState, owner: PlayerId, ref: CardRef, timing: Timing): List[Trigger] =
-  abilitiesOf(state, owner, ref).getOrElse(Nil).filter(_.timing == timing).map(Trigger(owner, ref, _))
+  abilitiesOf(state, owner, ref).getOrElse(Nil).filter(_.timing == timing)
+    .map(Trigger(owner, TriggerSource.InPlay(ref), _))
 
 // The abilities that a batch of events triggers, turn player's first (8-6-1)
 def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
@@ -38,6 +39,13 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
         cardsInPlay(state, defender).flatMap(triggersOn(state, defender, _, Timing.OnOpponentsAttack))
     case GameEvent.Blocked(player, id) =>
       triggersOn(state, player, CardRef.Char(id), Timing.OnBlock)
+    case GameEvent.CharacterKOd(owner, card) =>
+      // 10-2-17-1: conditions are checked now, against the card as it was on the field;
+      // only abilities that pass are activated, and they resolve from the trash
+      card.card.abilities
+        .filter(a => a.timing == Timing.OnKO &&
+                     a.conditions.forall(conditionMet(state, owner, Some(card.attachedDon), _)))
+        .map(Trigger(owner, TriggerSource.KOd(card), _))
     case GameEvent.CardsDrawn(_, _) => Nil
   }
   // sortBy is stable, so each player's triggers keep the order they were found in
@@ -63,15 +71,21 @@ def resolveTriggers(o: Outcome): Outcome =
 
 // 8-4-1: an auto effect activates only if its source is still in play (8-1-3-1-3)
 // and all its conditions are met (8-3-2-1, 8-4-1-1); then it resolves.
-def activate(state: GameState, t: Trigger): Outcome =
-  val sourceInPlay = abilitiesOf(state, t.controller, t.source).isDefined
-  if sourceInPlay && t.ability.conditions.forall(conditionMet(state, t.controller, t.source, _))
-  then resolve(state, t.controller, t.source, t.ability.effect)
-  else Outcome(state)
+// [On K.O.] was already activated on the field (10-2-17-1), so it just resolves.
+def activate(state: GameState, t: Trigger): Outcome = t.source match
+  case TriggerSource.InPlay(ref) =>
+    val inPlay = abilitiesOf(state, t.controller, ref).isDefined
+    val don = donGivenTo(state, t.controller, ref)
+    if inPlay && t.ability.conditions.forall(conditionMet(state, t.controller, don, _))
+    then resolve(state, t.controller, ref, t.ability.effect)
+    else Outcome(state)
+  case TriggerSource.KOd(card) =>
+    resolve(state, t.controller, CardRef.Char(card.instanceId), t.ability.effect)
 
-def conditionMet(state: GameState, controller: PlayerId, source: CardRef, condition: Condition): Boolean =
+// `givenDon` is the DON!! given to the source card, None if it can't be found
+def conditionMet(state: GameState, controller: PlayerId, givenDon: Option[Int], condition: Condition): Boolean =
   condition match
-    case Condition.DonAtLeast(x) => donGivenTo(state, controller, source).exists(_ >= x)
+    case Condition.DonAtLeast(x) => givenDon.exists(_ >= x)
     case Condition.YourTurn      => state.turn == controller
     case Condition.OpponentsTurn => state.turn != controller
 
@@ -94,7 +108,9 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
         case Target.This              => List(source)
         case Target.YourLeader        => List(CardRef.Leader)
         case Target.AllYourCharacters => state.players(controller).board.map(c => CardRef.Char(c.instanceId))
-      Outcome(refs.foldLeft(state)((s, ref) => addModifier(s, Modifier(controller, ref, amount, until))))
+      // power only exists on cards in play: "This" on a card in the trash ([On K.O.]) does nothing
+      val inPlay = refs.filter(ref => abilitiesOf(state, controller, ref).isDefined)
+      Outcome(inPlay.foldLeft(state)((s, ref) => addModifier(s, Modifier(controller, ref, amount, until))))
   case Effect.All(effects) =>
     effects.foldLeft(Outcome(state)) { (o, e) =>
       if isOver(o.state) then o else o.flatMap(resolve(_, controller, source, e))

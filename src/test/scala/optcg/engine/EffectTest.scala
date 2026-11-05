@@ -71,3 +71,9 @@ class EffectTest extends EngineSuite:
     val s = played(Effect.All(List(Effect.Draw(1), Effect.PowerMod(Target.YourLeader, 1000, ThisTurn))), p1 = player(deck = 1))
     assertEquals(s.result, Some(GameResult.Winner(P2)))
     assertEquals(s.modifiers, Nil)
+
+  // Through step this can't be seen (dropStaleModifiers would clean it up at the end), so check
+  // resolve directly: a modifier must never be made for a card that isn't in play.
+  test("PowerMod skips cards that aren't in play, e.g. This on a card in the trash"):
+    val o = resolve(midGame(), P2, CardRef.Char("gone"), Effect.PowerMod(Target.This, 1000, ThisTurn))
+    assertEquals(o.state.modifiers, Nil)

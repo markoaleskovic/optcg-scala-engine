@@ -10,6 +10,7 @@ enum Timing:
   case WhenAttacking     // 10-2-5-1: when this card attacks, in the Attack Step
   case OnOpponentsAttack // 10-2-16-1: when the opponent attacks, after their [When Attacking] effects
   case OnBlock           // 10-2-15-1: when this card's [Blocker] is activated
+  case OnKO              // 10-2-17-1: when this card is K.O.'d; checked on the field, resolved from the trash
 
 // What an effect does. Only effects that need no player decision (no "may", "up to", "choose").
 enum Effect:
@@ -32,6 +33,11 @@ enum Condition:
 // `conditions` must all hold (8-3-2-1); none means it always activates
 case class Ability(timing: Timing, effect: Effect, conditions: List[Condition] = Nil)
 
+// Where a triggered ability comes from
+enum TriggerSource:
+  case InPlay(ref: CardRef) // must still be in play when it activates (8-1-3-1-3)
+  case KOd(card: CardInPlay) // [On K.O.]: activated on the field with this snapshot, resolves from the trash (10-2-17-1)
+
 // An auto effect whose timing was met, waiting to be activated and resolved.
-// `source` is the card the ability is on, seen from `controller`'s side.
-case class Trigger(controller: PlayerId, source: CardRef, ability: Ability)
+// The source is seen from `controller`'s side.
+case class Trigger(controller: PlayerId, source: TriggerSource, ability: Ability)
