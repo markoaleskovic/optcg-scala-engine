@@ -65,11 +65,14 @@ def enqueue(state: GameState, events: List[GameEvent]): GameState =
     case triggers => state.copy(queue = state.queue ++ triggers)
 
 // Queue the triggers caused by `o`'s events, then activate and resolve until the queue is
-// empty. Every event (the original ones and those from resolving) is returned in order.
+// empty or an effect waits for a decision (8-4-4). Every event (the original ones and those
+// from resolving) is returned in order. A pending decision leaves the rest of the queue in the
+// state; the next step continues it.
 def resolveTriggers(o: Outcome): Outcome =
   @annotation.tailrec
   def drain(state: GameState, events: List[GameEvent]): Outcome =
-    if isOver(state) then Outcome(state.copy(queue = Nil), events) // nothing resolves after the game ends
+    if isOver(state) then Outcome(state.copy(queue = Nil, pending = None), events) // nothing resolves after the game ends
+    else if state.pending.isDefined then Outcome(state, events)                   // wait for the decision
     else state.queue match
       case Nil => Outcome(state, events)
       case t :: rest =>
@@ -104,8 +107,19 @@ def donGivenTo(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
     case CardRef.Leader   => Some(p.leaderDon)
     case CardRef.Char(id) => p.board.find(_.instanceId == id).map(_.attachedDon)
 
-// Carry out an effect for `controller`, from the card `source`. Rule processing is immediate
-// (9-1-2): defeat is checked after every part, and the rest doesn't happen once the game is over.
+// Run effects in order (8-3-1-1). Rule processing is immediate (9-1-2): once the game is over
+// the rest doesn't happen. If an effect waits for a decision, the effects after it are added to
+// that decision's continuation, so they run once it's answered.
+def resolveList(state: GameState, c: Continuation): Outcome = c.remaining match
+  case Nil => Outcome(state)
+  case e :: rest =>
+    val o = resolve(state, c.controller, c.source, e)
+    if isOver(o.state) then o
+    else o.state.pending match
+      case Some(p) => o.map(_.copy(pending = Some(p.andThen(rest))))
+      case None    => o.flatMap(resolveList(_, c.copy(remaining = rest)))
+
+// Carry out one effect for `controller`, from the card `source`
 def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Effect): Outcome = effect match
   case Effect.Draw(n) => drawCards(state, controller, n).map(checkDefeat)
   case Effect.PowerMod(target, amount, until) =>
@@ -114,10 +128,10 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
     else
       val refs = targetRefs(state, controller, source, target)
       Outcome(refs.foldLeft(state)((s, ref) => addModifier(s, Modifier(controller, ref, amount, until))))
-  case Effect.All(effects) =>
-    effects.foldLeft(Outcome(state)) { (o, e) =>
-      if isOver(o.state) then o else o.flatMap(resolve(_, controller, source, e))
-    }
+  case Effect.All(effects) => resolveList(state, Continuation(controller, source, effects))
+  case Effect.May(inner) =>
+    // 8-1-2: the controller decides; nothing else resolves until they answer
+    Outcome(state.copy(pending = Some(Pending.YesNo(controller, inner, Continuation(controller, source, Nil)))))
 
 // The controller's cards in play that a Target means, seen from `source`. Power only exists on
 // cards in play, so "This" on a card in the trash ([On K.O.]) means nothing.

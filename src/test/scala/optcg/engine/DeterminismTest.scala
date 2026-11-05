@@ -59,11 +59,15 @@ class DeterminismTest extends EngineSuite:
         assertEquals(legalActions(s).isEmpty, isOver(s), where)
       for s <- played.states do
         val where = s"seed $seed, turn ${s.turnCount}"
-        // a running game always waits in the Main Phase: the End Phase moves on by itself
-        assert(isOver(s) || s.pregame.isDefined || s.phase == Phase.Main, where)
-        // every triggered ability resolved within its step, and the internal battle steps never wait
-        assertEquals(s.queue, Nil, where)
-        assert(!s.battle.exists(b => b.step == BattleStep.Attack || b.step == BattleStep.EndOfBattle), where)
+        if s.pending.isEmpty then
+          // with no decision pending: a running game waits in the Main Phase, every triggered
+          // ability has resolved, and no battle sits in an internal step
+          assert(isOver(s) || s.pregame.isDefined || s.phase == Phase.Main, where)
+          assertEquals(s.queue, Nil, where)
+          assert(!s.battle.exists(b => b.step == BattleStep.Attack || b.step == BattleStep.EndOfBattle), where)
+        else
+          // a pending decision belongs to the player who must act, and only answers are legal
+          assertEquals(s.pending.map(_.decider), Some(actingPlayer(s)), where)
         // battle-length modifiers only exist during a battle (7-1-5)
         assert(s.battle.isDefined || !s.modifiers.exists(_.until == Duration.ThisBattle), where)
         // no modifier points at a card that has left the field (3-1-6)
@@ -85,7 +89,8 @@ class DeterminismTest extends EngineSuite:
     val handIds  = players.flatMap(_.hand).map(_.id).distinct :+ ghost
     val instIds  = players.flatMap(_.board).map(_.instanceId) :+ ghost
     val refs     = CardRef.Leader :: instIds.map(CardRef.Char(_))
-    List(Action.EndTurn, Action.NoBlock, Action.NoCounter, Action.GoFirst, Action.GoSecond, Action.Mulligan, Action.KeepHand) ++
+    List(Action.EndTurn, Action.NoBlock, Action.NoCounter, Action.GoFirst, Action.GoSecond, Action.Mulligan, Action.KeepHand,
+         Action.Yes, Action.No) ++
       instIds.map(Action.Block(_)) ++
       (for id <- cardIds; r <- None :: instIds.map(Some(_)) yield Action.PlayCharacter(id, r)) ++
       (for a <- refs; t <- refs yield Action.Attack(a, t)) ++

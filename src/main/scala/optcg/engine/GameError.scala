@@ -16,6 +16,8 @@ enum GameError:
   case BattlePending  // a main phase action while a battle is open
   case WrongBattleStep(current: BattleStep) // e.g. a counter during the Block Step, or a second block
   case IllegalBlocker(blocker: CardRef)     // not an active, usable [Blocker] of the defender
+  case DecisionPending // another action while an effect is waiting for a decision
+  case NoDecision      // an answer (Yes, No, ...) when nothing is pending, or the wrong kind
   case SetupPending   // a game action before the game has started
   case NotInSetup     // a pregame action after the game has started
   case GameOver // running out of cards and etc.

@@ -55,6 +55,10 @@ def describe(state: GameState, action: Action): String =
     case Action.GoSecond          => "Go second"
     case Action.KeepHand          => "Keep hand"
     case Action.Mulligan          => "Mulligan (redraw 5)"
+    case Action.Yes               => state.pending match
+      case Some(Pending.YesNo(_, effect, rest)) => s"Yes: ${showEffect(effect, selfName(rest.source))}"
+      case _                                    => "Yes"
+    case Action.No                => "No"
 
 def renderPlayer(state: GameState, id: PlayerId): String =
   val p = state.players(id)
@@ -92,6 +96,15 @@ def describeEvent(after: GameState, e: GameEvent): String =
     case GameEvent.LeaderDamaged(p, n, banished)  =>
       s"$p loses ${cards(n)} of life${if banished then " to the trash (Banish)" else " to hand"}"
 
+// How an effect's text refers to its own card
+def selfName(source: CardRef): String = source match
+  case CardRef.Leader  => "This Leader"
+  case CardRef.Char(_) => "This Character"
+
+def renderPending(state: GameState, p: Pending): String = p match
+  case Pending.YesNo(chooser, _, rest) =>
+    s"DECISION for $chooser: an effect of ${showRef(state.players(rest.controller), rest.source)} asks \"you may\""
+
 def renderBattle(state: GameState, b: Battle): String =
   val me = state.players(state.turn)
   val foe = state.players(opponent(state.turn))
@@ -105,7 +118,7 @@ def render(state: GameState): String =
     case Some(Pregame.ChooseOrder(c)) => s"\n=== Setup: $c won the coin flip and chooses ==="
     case Some(Pregame.Mulligan(p))    => s"\n=== Setup: $p, keep or mulligan? ==="
     case None                         => s"\n=== Turn ${state.turnCount}, ${state.turn}'s turn ==="
-  val battle = state.battle.map(renderBattle(state, _)).toList
+  val battle = state.battle.map(renderBattle(state, _)).toList ++ state.pending.map(renderPending(state, _)).toList
   val hand = s"$acting hand:" :: state.players(acting).hand.flatMap(c => (" " + showCard(c)) :: textLines(c, " "))
   (List(header, renderPlayer(state,opponent(state.turn)), "", renderPlayer(state, state.turn)) ++ battle ++ hand)
     .mkString("\n")

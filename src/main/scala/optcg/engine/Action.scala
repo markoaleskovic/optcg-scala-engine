@@ -11,6 +11,8 @@ enum Action:
   case Block(instanceId: String) // defender rests a [Blocker] to make it the new target
   case NoBlock                    // defender doesn't block
   case NoCounter // defender is done countering
+  // Answers to a pending decision (8-4-4)
+  case Yes, No // for "you may ..."
   // Pregame
   case GoFirst, GoSecond // the flip winner's choice
   case Mulligan, KeepHand

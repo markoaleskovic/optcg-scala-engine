@@ -23,6 +23,8 @@ def runUntilDecision(fresh: Outcome): Outcome =
     val events = earlier ++ resolved.events
     // the game ends at once (9-1-2): nothing proceeds, and an open battle just closes
     if isOver(resolved.state) then Outcome(endBattle(resolved.state), events)
+    // a decision is pending: stop here; the Attack step, End of the Battle or End Phase waits (C1)
+    else if resolved.state.pending.isDefined then Outcome(resolved.state, events)
     else proceed(resolved.state) match
       case Some(next) => loop(next, events)
       case None       => Outcome(resolved.state, events)
@@ -55,11 +57,13 @@ def step(state: GameState, action: Action): Either[GameError, GameState] =
 def applyAction(state: GameState, action: Action): Either[GameError, Outcome] =
   state.pregame match
     case Some(pg) => pregameStep(state, pg, action)
-    case None =>
-      if state.phase != Phase.Main then Left(GameError.WrongPhase(Phase.Main, state.phase))
-      else state.battle match
-        case Some(battle) => battleStep(state, battle, action)
-        case None => mainStep(state, action)
+    case None => state.pending match
+      case Some(p) => pendingStep(state, p, action) // answers come first, in any phase or battle step
+      case None =>
+        if state.phase != Phase.Main then Left(GameError.WrongPhase(Phase.Main, state.phase))
+        else state.battle match
+          case Some(battle) => battleStep(state, battle, action)
+          case None => mainStep(state, action)
 
 def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = action match
   case Action.EndTurn                          => Right(enterPhase(Phase.End, state))
@@ -68,6 +72,19 @@ def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = act
   case Action.AttachDon(target)                => attachDon(state, target).noEvents
   case Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter => Left(GameError.NoBattle)
   case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => Left(GameError.NotInSetup)
+  case Action.Yes | Action.No => Left(GameError.NoDecision)
+
+// An answer to the pending decision (8-4-4). The decision is cleared, then the rest of the
+// effect runs; runUntilDecision then continues with the queue and the turn.
+def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError, Outcome] =
+  val cleared = state.copy(pending = None)
+  (p, action) match
+    case (Pending.YesNo(_, effect, rest), Action.Yes) => Right(resolveList(cleared, rest.copy(remaining = effect :: rest.remaining)))
+    case (Pending.YesNo(_, _, rest), Action.No)       => Right(resolveList(cleared, rest))
+    case _                                            => Left(GameError.DecisionPending)
+
+def pendingActions(p: Pending): List[Action] = p match
+  case Pending.YesNo(_, _, _) => List(Action.Yes, Action.No)
 
 // The defender's choices, by battle step (7-1-2 Block, 7-1-3 Counter)
 def battleStep(state: GameState, battle: Battle, action: Action): Either[GameError, Outcome] =
@@ -79,6 +96,7 @@ def battleStep(state: GameState, battle: Battle, action: Action): Either[GameErr
     case (step, Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter) =>
       Left(GameError.WrongBattleStep(step))
     case (_, Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand) => Left(GameError.NotInSetup)
+    case (_, Action.Yes | Action.No) => Left(GameError.NoDecision)
     case _ => Left(GameError.BattlePending)
 
 // Rule processing (9-2-1): every player who meets a defeat condition loses at once
@@ -133,10 +151,11 @@ def removeFirst[A](xs: List[A], x: A): List[A] =
 
 def legalActions(state: GameState): List[Action] =
   if isOver(state) then Nil
-  else state.pregame match
-    case Some(pg)                          => pregameActions(pg)
-    case None if state.phase != Phase.Main => Nil
-    case None => state.battle match
+  else (state.pregame, state.pending) match
+    case (Some(pg), _)                          => pregameActions(pg)
+    case (None, Some(p))                        => pendingActions(p)
+    case (None, None) if state.phase != Phase.Main => Nil
+    case (None, None) => state.battle match
       case Some(b) => b.step match
         case BattleStep.Attack | BattleStep.EndOfBattle => Nil // never seen between steps: the engine moves on by itself
         case BattleStep.Block   => blockActions(state, b)
@@ -188,7 +207,9 @@ def counterActions(defender: Player, battle: Battle): List[Action] =
 def actingPlayer(state: GameState): PlayerId = state.pregame match
   case Some(Pregame.ChooseOrder(chooser)) => chooser
   case Some(Pregame.Mulligan(decider))    => decider
-  case None => if state.battle.isDefined then opponent(state.turn) else state.turn
+  case None => state.pending match
+    case Some(p) => p.decider // may be the non-turn player, e.g. their [On K.O.]
+    case None    => if state.battle.isDefined then opponent(state.turn) else state.turn
 
 def canAttackThisTurn(state: GameState): Boolean = state.turnCount > 2
 

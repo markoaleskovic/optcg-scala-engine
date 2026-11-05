@@ -17,14 +17,17 @@ abstract class EngineSuite extends munit.FunSuite:
   val poolAbilities: Map[Int, List[Ability]] =
     Map(
       0  -> List(Ability(Timing.EndOfYourTurn, Effect.Draw(1), List(Condition.DonAtLeast(1)))),
-      12 -> List(Ability(Timing.EndOfOpponentsTurn, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn))),
+      12 -> List(Ability(Timing.EndOfOpponentsTurn, Effect.May(Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn)))),
       2  -> List(Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(1), Effect.PowerMod(Target.This, 1000, Duration.ThisTurn))),
                          List(Condition.YourTurn))),
+      1  -> List(Ability(Timing.OnBlock, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle)))),
       4  -> List(Ability(Timing.OnPlay, Effect.Draw(1))),
-      5  -> List(Ability(Timing.OnKO, Effect.Draw(1))),
+      5  -> List(Ability(Timing.OnKO, Effect.May(Effect.Draw(1)))),
+      6  -> List(Ability(Timing.OnPlay, Effect.May(Effect.Draw(1)))),
       8  -> List(Ability(Timing.OnKO, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn),
                          List(Condition.OpponentsTurn))),
-      7  -> List(Ability(Timing.WhenAttacking, Effect.PowerMod(Target.This, 1000, Duration.ThisBattle))),
+      7  -> List(Ability(Timing.WhenAttacking, Effect.All(List(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle),
+                                                                  Effect.May(Effect.Draw(1)))))),
       10 -> List(Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle))),
       11 -> List(Ability(Timing.OnBlock, Effect.PowerMod(Target.This, 2000, Duration.ThisBattle),
                          List(Condition.DonAtLeast(0))))

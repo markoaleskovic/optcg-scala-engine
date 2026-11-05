@@ -41,6 +41,7 @@ def showEffect(e: Effect, self: String): String = e match
   case Effect.Draw(n)                         => s"Draw $n card${if n == 1 then "" else "s"}."
   case Effect.PowerMod(target, amount, until) => s"${showPowerChange(target, amount, self)} ${showDuration(until)}."
   case Effect.All(effects)                    => effects.map(showEffect(_, self)).mkString(" Then, ")
+  case Effect.May(inner)                      => s"You may: ${showEffect(inner, self)}"
 
 def showAbility(a: Ability, self: String): String =
   (a.conditions.map(showCondition) :+ showTiming(a.timing)).mkString(" ") + " " + showEffect(a.effect, self)

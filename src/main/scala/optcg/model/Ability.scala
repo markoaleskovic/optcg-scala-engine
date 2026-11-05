@@ -19,6 +19,7 @@ enum Effect:
   case Draw(n: Int)               // draw n cards, as many as possible (8-1-2)
   case PowerMod(target: Target, amount: Int, until: Duration) // +/- power for a while (8-1-4-2)
   case All(effects: List[Effect]) // several effects in order, top to bottom
+  case May(effect: Effect)        // "you may ..." (8-1-2): the controller decides, yes or no
 
 // Which of the controller's cards an effect applies to. No choosing yet (that's 4d).
 enum Target:
