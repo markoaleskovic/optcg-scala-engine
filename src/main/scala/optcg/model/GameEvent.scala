@@ -1,0 +1,9 @@
+package optcg.model
+
+// Things that happened during a step. The engine uses them to find triggered abilities,
+// and returns them to the caller (GUI animations, game log, network updates, AI rewards).
+// They are never stored in GameState. They carry no hidden information: a draw says how
+// many cards, not which ones.
+enum GameEvent:
+  case CharacterPlayed(owner: PlayerId, instanceId: String)
+  case CardsDrawn(player: PlayerId, count: Int)

@@ -66,6 +66,6 @@ class PlayCharacterTest extends EngineSuite:
     assert(plays.forall(_.replacing.isDefined))
 
   test("placeCharacter can put a character on either player's board"):
-    val s = placeCharacter(midGame(), PlayerId.P2, big, None)
+    val s = placeCharacter(midGame(), PlayerId.P2, big, None).state
     assertEquals(p2(s).board.map(_.card), List(big))
     assertEquals(p1(s).board, Nil)

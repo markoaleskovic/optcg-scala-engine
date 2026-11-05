@@ -10,7 +10,9 @@ case class GameState (
   seed: Long,     // current PRNG state; only ever read/advanced through engine.withRng
   battle: Option[Battle] = None, // Some = a battle is waiting on the defender
   pregame: Option[Pregame] = None, // Some = the game hasn't started yet
-  modifiers: List[Modifier] = Nil  // continuous power changes (8-1-4-2), in the order they were made
+  modifiers: List[Modifier] = Nil, // continuous power changes (8-1-4-2), in the order they were made
+  queue: List[Trigger] = Nil       // triggered abilities waiting to resolve, first in first out (8-6).
+                                   // Empty between steps until 4d, where resolution can pause.
   )
 
 // How long a continuous effect lasts

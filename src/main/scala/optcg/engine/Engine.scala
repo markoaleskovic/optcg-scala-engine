@@ -1,25 +1,38 @@
 package optcg.engine
 
 import optcg.model.*
+import Outcome.noEvents
 
-def step(state: GameState, action: Action): Either[GameError, GameState] =
+// The engine's entry point: the new state plus everything that happened, in order.
+// For a GUI, network server or AI. Events are never kept in the state.
+def stepWithEvents(state: GameState, action: Action): Either[GameError, Outcome] =
   if isOver(state) then Left(GameError.GameOver)
-  else applyAction(state, action).map(dropStaleModifiers).map(checkDefeat)
+  else applyAction(state, action).map { o =>
+    // rule processing first, so a player who has already lost triggers nothing (9-1-2),
+    // then the auto effects the action caused (8-1-3-1)
+    resolveTriggers(o.map(checkDefeat))
+      .map(dropStaleModifiers)
+      .map(checkDefeat)
+  }
 
-def applyAction(state: GameState, action: Action): Either[GameError, GameState] =
+// The same, for callers that only need the state (tests, the text driver)
+def step(state: GameState, action: Action): Either[GameError, GameState] =
+  stepWithEvents(state, action).map(_.state)
+
+def applyAction(state: GameState, action: Action): Either[GameError, Outcome] =
   state.pregame match
-    case Some(pg) => pregameStep(state, pg, action)
+    case Some(pg) => pregameStep(state, pg, action).noEvents
     case None =>
       if state.phase != Phase.Main then Left(GameError.WrongPhase(Phase.Main, state.phase))
       else state.battle match
-        case Some(battle) => battleStep(state, battle, action)
+        case Some(battle) => battleStep(state, battle, action).noEvents
         case None => mainStep(state, action)
 
-def mainStep(state: GameState, action: Action): Either[GameError, GameState] = action match
-  case Action.EndTurn                          => Right(enterPhase(Phase.End, state))
+def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = action match
+  case Action.EndTurn                          => Right(Outcome(enterPhase(Phase.End, state)))
   case Action.PlayCharacter(cardId, replacing) => playCharacter(state, cardId, replacing)
-  case Action.Attack(a, t)                     => attackWith(state, a, t)
-  case Action.AttachDon(target)                => attachDon(state, target)
+  case Action.Attack(a, t)                     => attackWith(state, a, t).noEvents
+  case Action.AttachDon(target)                => attachDon(state, target).noEvents
   case Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter => Left(GameError.NoBattle)
   case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => Left(GameError.NotInSetup)
 
@@ -44,7 +57,7 @@ def checkDefeat(state: GameState): GameState =
     case _        => state.copy(result = Some(GameResult.Draw))
 
 // Action handler: validates the player's request (hand, DON!!, 3-7-6-1), pays, then delegates
-def playCharacter(state: GameState, cardId: String, replacing: Option[String]): Either[GameError, GameState] =
+def playCharacter(state: GameState, cardId: String, replacing: Option[String]): Either[GameError, Outcome] =
   val active = state.players(state.turn)
   val full = active.board.size >= 5
   for
@@ -65,13 +78,15 @@ def playCharacter(state: GameState, cardId: String, replacing: Option[String]): 
 // Primitive: puts a character on the owner's board, trashing `replacing` first.
 // No validation and no cost; player actions and (later) effects both use it.
 // The trash is rule processing (3-7-6-1-1), not a K.O.: never route it through koCharacter.
-def placeCharacter(state: GameState, owner: PlayerId, card: Character, replacing: Option[String]): GameState =
+// Emits CharacterPlayed, which is what [On Play] (10-2-6-1) listens for.
+def placeCharacter(state: GameState, owner: PlayerId, card: Character, replacing: Option[String]): Outcome =
   val (instanceId, withId) = mintInstanceId(state)
   val inPlay = CardInPlay(instanceId, card, rested = false, playedThisTurn = true)
-  updatePlayer(withId, owner) { p =>
+  val placed = updatePlayer(withId, owner) { p =>
     val (trashed, kept) = p.board.partition(c => replacing.contains(c.instanceId))
     p.copy(board = kept :+ inPlay, trash = p.trash ++ trashed.map(_.card))
   }
+  Outcome(placed).emit(GameEvent.CharacterPlayed(owner, instanceId))
 
 //mint a new instance id
 def mintInstanceId(state: GameState): (String, GameState) =
