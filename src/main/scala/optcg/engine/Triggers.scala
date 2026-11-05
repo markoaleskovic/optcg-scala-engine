@@ -110,17 +110,21 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
     // "during this battle" means nothing outside a battle, so it doesn't apply then
     if until == Duration.ThisBattle && state.battle.isEmpty then Outcome(state)
     else
-      val refs = target match
-        case Target.This              => List(source)
-        case Target.YourLeader        => List(CardRef.Leader)
-        case Target.AllYourCharacters => state.players(controller).board.map(c => CardRef.Char(c.instanceId))
-      // power only exists on cards in play: "This" on a card in the trash ([On K.O.]) does nothing
-      val inPlay = refs.filter(ref => abilitiesOf(state, controller, ref).isDefined)
-      Outcome(inPlay.foldLeft(state)((s, ref) => addModifier(s, Modifier(controller, ref, amount, until))))
+      val refs = targetRefs(state, controller, source, target)
+      Outcome(refs.foldLeft(state)((s, ref) => addModifier(s, Modifier(controller, ref, amount, until))))
   case Effect.All(effects) =>
     effects.foldLeft(Outcome(state)) { (o, e) =>
       if isOver(o.state) then o else o.flatMap(resolve(_, controller, source, e))
     }
+
+// The controller's cards in play that a Target means, seen from `source`. Power only exists on
+// cards in play, so "This" on a card in the trash ([On K.O.]) means nothing.
+def targetRefs(state: GameState, controller: PlayerId, source: CardRef, target: Target): List[CardRef] =
+  val refs = target match
+    case Target.This              => List(source)
+    case Target.YourLeader        => List(CardRef.Leader)
+    case Target.AllYourCharacters => state.players(controller).board.map(c => CardRef.Char(c.instanceId))
+  refs.filter(ref => abilitiesOf(state, controller, ref).isDefined)
 
 // Draw up to n cards: as many as the deck has (8-1-2, "to the extent possible")
 def drawCards(state: GameState, player: PlayerId, n: Int): Outcome =

@@ -15,10 +15,12 @@ enum Keyword:
   case Unblockable  // 10-1-7-1: the opponent can't activate [Blocker] against this card's attacks
 
 case class Leader(id: String, name: String, colors: Set[Color], life: Int, power: Int, maxDon: Int = 10,
-                  keywords: Set[Keyword] = Set.empty, abilities: List[Ability] = Nil) extends Card
+                  keywords: Set[Keyword] = Set.empty, abilities: List[Ability] = Nil,
+                  permanents: List[Permanent] = Nil) extends Card
 
 case class Character(id: String, name: String, colors: Set[Color], cost: Int, power: Int, counter: Int = 0,
-                     keywords: Set[Keyword] = Set.empty, abilities: List[Ability] = Nil) extends Card
+                     keywords: Set[Keyword] = Set.empty, abilities: List[Ability] = Nil,
+                     permanents: List[Permanent] = Nil) extends Card
 
 case class Event(id: String, name: String, colors: Set[Color], cost: Int) extends Card
 

@@ -260,8 +260,28 @@ def powerOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
     case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => (c.card.power, c.attachedDon))
   found.map { (base, don) =>
     val donBonus = if owner == state.turn then don * 1000 else 0
-    base + donBonus + modifierTotal(state, owner, ref)
+    base + donBonus + modifierTotal(state, owner, ref) + permanentPower(state, owner, ref)
   }
+
+// Power from permanent effects (8-1-3-3) on `ref`: every card `owner` has in play adds its
+// permanent Power effects whose conditions hold right now (8-1-3-3-2) and that target `ref`.
+// Calculated, never stored, so it follows the turn, DON!! and cards entering or leaving play.
+// Adding is order-independent, so 8-1-3-3-5's processing order doesn't matter for power.
+def permanentPower(state: GameState, owner: PlayerId, ref: CardRef): Int =
+  def permanentsOf(source: CardRef): List[Permanent] =
+    val p = state.players(owner)
+    source match
+      case CardRef.Leader   => p.leader.permanents
+      case CardRef.Char(id) => p.board.find(_.instanceId == id).toList.flatMap(_.card.permanents)
+  val bonuses = for
+    source <- cardsInPlay(state, owner)
+    perm   <- permanentsOf(source)
+    if perm.conditions.forall(conditionMet(state, owner, donGivenTo(state, owner, source), _))
+    amount <- perm.effect match // a match, so a new kind of permanent effect is flagged here
+      case PermanentEffect.Power(target, amount) =>
+        if targetRefs(state, owner, source, target).contains(ref) then List(amount) else Nil
+  yield amount
+  bonuses.sum
 
 // None if `ref` doesn't point at one of `owner`'s cards in play, like powerOf
 def keywordsOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Set[Keyword]] =

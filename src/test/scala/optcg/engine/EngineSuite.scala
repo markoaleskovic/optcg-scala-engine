@@ -29,13 +29,19 @@ abstract class EngineSuite extends munit.FunSuite:
       11 -> List(Ability(Timing.OnBlock, Effect.PowerMod(Target.This, 2000, Duration.ThisBattle),
                          List(Condition.DonAtLeast(0))))
     )
+  val poolPermanents: Map[Int, List[Permanent]] =
+    Map(
+      3 -> List(Permanent(PermanentEffect.Power(Target.This, 1000), List(Condition.DonAtLeast(1)))),
+      9 -> List(Permanent(PermanentEffect.Power(Target.YourLeader, 1000), List(Condition.OpponentsTurn)))
+    )
   val poolKeywords: Map[Int, Set[Keyword]] =
     Map(1 -> Set(Keyword.Blocker), 3 -> Set(Keyword.Rush), 6 -> Set(Keyword.DoubleAttack),
         9 -> Set(Keyword.Banish), 11 -> Set(Keyword.Blocker), 12 -> Set(Keyword.Unblockable))
   val deckPool: List[Character] = List.tabulate(13) { i =>
     Character(f"T$i%02d", s"Test $i", Set(Color.Red),
               cost = i % 5 + 1, power = 2000 + 1000 * (i % 5), counter = if i % 2 == 0 then 1000 else 0,
-              keywords = poolKeywords.getOrElse(i, Set.empty), abilities = poolAbilities.getOrElse(i, Nil))
+              keywords = poolKeywords.getOrElse(i, Set.empty), abilities = poolAbilities.getOrElse(i, Nil),
+              permanents = poolPermanents.getOrElse(i, Nil))
   }
   val mixedDeck: Deck = Deck(leader, deckPool.flatMap(c => List.fill(4)(c)).take(50))
 

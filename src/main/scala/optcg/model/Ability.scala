@@ -35,6 +35,13 @@ enum Condition:
 // `conditions` must all hold (8-3-2-1); none means it always activates
 case class Ability(timing: Timing, effect: Effect, conditions: List[Condition] = Nil)
 
+// Permanent effects (8-1-3-3): no timing, they apply all the time while their conditions hold
+// (8-1-3-3-2) and their card is in play. The engine calculates them when needed; nothing is stored.
+enum PermanentEffect:
+  case Power(target: Target, amount: Int) // e.g. "[DON!! x1] [Your Turn] This Character gains +1000 power"
+
+case class Permanent(effect: PermanentEffect, conditions: List[Condition] = Nil)
+
 // Where a triggered ability comes from
 enum TriggerSource:
   case InPlay(ref: CardRef) // must still be in play when it activates (8-1-3-1-3)
