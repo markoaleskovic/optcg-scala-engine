@@ -14,7 +14,7 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~720 lines of engine/driver code, ~780 lines of tests (87 tests) |
+| Size | ~730 lines of engine/driver code, ~810 lines of tests (91 tests) |
 | Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Only Events/Stages (R7) remain, and they need effects. Phase 4 (effects) next. |
 
 ```mermaid
@@ -245,6 +245,7 @@ flowchart TD
   BS -->|"anything else"| E4["Left(BattlePending)"]
 
   RB -->|"atk < dfn"| N["no effect"]
+  RB -->|"attacker or target left the field"| N2["no damage (7-1-3-1-3)"]
   RB -->|"atk >= dfn, target Leader"| DL["damageLeader<br/>top life card to hand,<br/>or attacker wins if life is empty"]
   RB -->|"atk >= dfn, target Char"| KO["koCharacter<br/>character to trash"]
 ```
@@ -296,11 +297,13 @@ sequenceDiagram
     E->>E: KO the character into the trash
   else defender wins
     E->>E: nothing happens
+  else attacker or target left the field (7-1-3-1-3)
+    E->>E: no Damage Step, the battle just ends
   end
   E-->>A: back in Main, the attacker acts again
 ```
 
-Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the DON!! bonus applying **only during the owner's turn**, plus any counter `Boost`s on that card while a battle is open (7-1-3-1-1). `resolveBattle` computes power *before* clearing the battle, otherwise the boosts would be lost. Ties go to the attacker. `actingPlayer(state)` is the defender while a battle is open, and the turn player otherwise.
+Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the DON!! bonus applying **only during the owner's turn**, plus any counter `Boost`s on that card while a battle is open (7-1-3-1-1). `resolveBattle` computes power *before* clearing the battle, otherwise the boosts would be lost. Ties go to the attacker. `powerOf` returns `Option[Int]`: `None` means the card isn't in play, never a made-up 0. If the attacker or target has left the field by the time the battle resolves, there is no Damage Step (7-1-3-1-3). Only effects can cause that, so in vanilla play it shows up only in hand-built tests. `actingPlayer(state)` is the defender while a battle is open, and the turn player otherwise.
 
 ### Legal actions
 
@@ -400,6 +403,14 @@ flowchart TD
 - At every state of 10 random games, every candidate that `legalActions` doesn't list must be rejected by `step`. That's about 291,000 actions in about 0.2 s, and they hit every reachable `GameError`.
 - Planting a bug (removing the `BoardNotFull` check) makes the test fail on the first game, naming the exact action, seed and turn.
 
+### No silent fallbacks (`64f9c84`)
+**What:** C6 closed. 91 tests.
+**How:**
+- `powerOf` returns `Option[Int]`, which is `None` for a card that isn't in play.
+- `resolveBattle` handles three outcomes: attacker wins, defender wins, or a card is missing. A missing card ends the battle with no damage (7-1-3-1-3).
+- The driver shows `<missing …>` instead of a raw id or a plausible-looking power.
+- One test covers a missing attacker against a 0-power target. Under the old "missing = 0" fallback the attacker would win the tie and K.O. the target. Planting that fallback back in makes the test fail.
+
 ---
 
 ## Testing
@@ -410,7 +421,7 @@ flowchart TD
 | `TurnTest` | 8 | turn passing, refresh, DON!! cap, deck-out at 0 cards (rule processing), both decks empty = draw |
 | `PlayCharacterTest` | 11 | cost payment, instance ids, not-in-hand, too expensive, full board: trash to replace, DON!! on the trashed card, `BoardNotFull`, `placeCharacter` for either owner |
 | `DonTest` | 6 | attaching, +1000 only on owner's turn, DON!! returning after KO |
-| `CombatTest` | 13 | attack legality, rest, battle opening, damage, ties, KO, winning |
+| `CombatTest` | 17 | attack legality, rest, battle opening, damage, ties, KO, winning, `powerOf` for missing cards, attacker or target gone mid-battle (7-1-3-1-3) |
 | `CounterTest` | 13 | counter boosts on any own card, saving the leader, repeated counters, boost ends with the battle, rejection cases |
 | `DeckTest` | 11 | legal deck, size, copies by card number (reported once), colors incl. multicolor cards and leaders, all errors in a stable order, Leader-in-deck and hand-made `ValidDeck` don't compile |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
@@ -466,7 +477,7 @@ Fixed in `d816d83`:
 | C3 | ~~Replays depend on `scala.util.Random.shuffle`.~~ **Fixed:** the engine's own SplitMix64 + Fisher–Yates (`Rng`), pinned by golden tests. | Replays now survive Scala/JDK upgrades. Changing `Rng` breaks every old replay, and the golden tests in `RngTest` catch that. |
 | C4 | **Only board cards have identity.** Hand/deck/life/trash hold card definitions, and actions use card ids. | That's fine while copies are identical. It breaks when a card needs identity outside the board ("return this card to hand, then play it again", once-per-turn tracking, face-up life cards). |
 | C5 | **Point of view is hard-coded.** `koCharacter`, `damageLeader` and `playCounter` always act on `opponent(state.turn)`. (`placeCharacter` already takes an explicit `owner`.) | Effects that KO your *own* characters, or that act during the opponent's turn, need an explicit `owner: PlayerId`. |
-| C6 | **Silent fallbacks.** `powerOf` returns 0 for an unknown instance id, and `showRef` prints the raw id. | Hides bugs. Return an `Option`/`Either`, or fail loudly in tests. |
+| C6 | ~~Silent fallbacks: `powerOf` returns 0 for an unknown instance id, and `showRef` prints the raw id.~~ **Fixed:** `powerOf` returns `Option[Int]`, `resolveBattle` follows 7-1-3-1-3, and the driver shows `<missing …>`. | Internal helpers like `removeFirst` and `koCharacter` still do nothing for an unknown card. That's safe today because every caller checks the card first. Effects in Phase 4 must check their targets the same way. |
 | C7 | **Statuses never expire.** `Status` has 4 cases, only `CantAttack` is read, and nothing ever removes a status. | Phase 4 needs durations ("until end of turn", "during your opponent's next turn"). |
 | C8 | ~~`legalActions` and `step` validate separately, and only *legal ⇒ accepted* is tested.~~ **Fixed:** `DeterminismTest` also checks *illegal ⇒ rejected* over about 291,000 generated actions. | They still validate separately, but any drift now fails a test. New `Action` cases must be added to `candidateActions`. |
 | C9 | **No public API boundary.** Every helper is a public top-level `def` in `optcg.engine`. | The driver could start depending on internals. Consider `private[engine]` for helpers. |
