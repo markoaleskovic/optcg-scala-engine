@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~1140 lines of engine/driver code, ~1610 lines of tests (186 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) and 4b (Blocker, Unblockable, battle steps) done, 4c (triggered abilities) in progress: steps 1–5 of 7 done (modifiers; trigger machinery with [On Play] Draw; attack timings, PowerMod and conditions; [On K.O.]; End of turn). |
+| Size | ~1170 lines of engine/driver code, ~1700 lines of tests (198 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) and 4b (Blocker, Unblockable, battle steps) done, 4c (triggered abilities) in progress: steps 1–6 of 7 done (modifiers; trigger machinery with [On Play] Draw; attack timings, PowerMod and conditions; [On K.O.]; End of turn; permanent power effects). |
 
 ```mermaid
 flowchart LR
@@ -145,14 +145,14 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`), `Keyword`, `DeckCard` (union type), `Deck`, `Status`, `CardInPlay`, `CardRef` |
 | | `Enums.scala` | `Color`, `Phase`, `PlayerId`, `GameResult` |
 | | `GameState.scala` | `GameState`, `Battle`, `BattleStep`, `Modifier`, `Duration`, `Pregame` |
-| | `Ability.scala` | `Timing`, `Effect`, `Condition`, `Ability`, `Trigger` (abilities as data) |
+| | `Ability.scala` | `Timing`, `Effect`, `Target`, `Condition`, `Ability`, `PermanentEffect`, `Permanent`, `TriggerSource`, `Trigger` (abilities as data) |
 | | `GameEvent.scala` | `GameEvent`: what happened in a step, returned to the caller, never stored |
 | | `Player.scala` | `Player` |
-| `optcg.engine` | `Engine.scala` | `stepWithEvents`, `step`, `runUntilDecision`, `proceed`, `endAttackStep`, `applyAction`, `mainStep`, `battleStep`, `checkDefeat`, `legalActions`, play/attack/DON/counter/battle logic, `placeCharacter`, `powerOf`, `actingPlayer` |
+| `optcg.engine` | `Engine.scala` | `stepWithEvents`, `step`, `runUntilDecision`, `proceed`, `endAttackStep`, `applyAction`, `mainStep`, `battleStep`, `checkDefeat`, `legalActions`, play/attack/DON/counter/battle logic, `placeCharacter`, `powerOf`, `permanentPower`, `actingPlayer` |
 | | `Phases.scala` | `enterPhase` (turn structure), `finishTurn` (rest of the End Phase), `updatePlayer`/`updateActive`/`updateOpponent`, `opponent` |
 | | `Setup.scala` | `shuffle`, `flip`, `draw`, `Setup.newGame` |
 | | `Outcome.scala` | `Outcome(state, events)` (Writer pattern: `map`, `flatMap`, `emit`) and `.noEvents` |
-| | `Triggers.scala` | `collectTriggers`, `triggersOn`, `abilitiesOf`, `enqueue`, `resolveTriggers`, `activate`, `conditionMet`, `donGivenTo`, `resolve` (Draw, PowerMod, All), `drawCards` |
+| | `Triggers.scala` | `collectTriggers`, `triggersOn`, `abilitiesOf`, `targetRefs`, `enqueue`, `resolveTriggers`, `activate`, `conditionMet`, `donGivenTo`, `resolve` (Draw, PowerMod, All), `drawCards` |
 | | `PregameSteps.scala` | `pregameStep`, `pregameActions`, turn-order choice, mulligan, life placement, `startGame` |
 | | `DeckRules.scala` | `DeckError`, `deckErrors`, `ValidDeck` (deck construction, 5-1-2) |
 | | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
@@ -239,6 +239,7 @@ classDiagram
     maxDon: Int
     keywords: Set~Keyword~
     abilities: List~Ability~
+    permanents: List~Permanent~
   }
   class Character {
     cost: Int
@@ -246,10 +247,15 @@ classDiagram
     counter: Int
     keywords: Set~Keyword~
     abilities: List~Ability~
+    permanents: List~Permanent~
   }
   class Ability {
     timing: Timing
     effect: Effect
+    conditions: List~Condition~
+  }
+  class Permanent {
+    effect: PermanentEffect
     conditions: List~Condition~
   }
   class Trigger {
@@ -284,6 +290,7 @@ classDiagram
   GameState *-- "0..*" Trigger
   Trigger --> Ability
   Character --> Ability
+  Character --> Permanent
   Modifier --> Duration
   Battle --> BattleStep
   Player *-- "0..5" CardInPlay
@@ -407,7 +414,7 @@ sequenceDiagram
   E-->>A: back in Main, the attacker acts again
 ```
 
-Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the DON!! bonus applying **only during the owner's turn**, plus every `Modifier` on that card (`modifierTotal`). Power can go negative (1-3-6-1). A counter is a `ThisBattle` modifier (7-1-3-1-1). `resolveBattle` computes power *before* ending the battle, because ending it removes `ThisBattle` modifiers (7-1-5). The **Block Step** pauses only when the defender has a usable Blocker. The board is public, so skipping it reveals nothing. The **Counter Step** always pauses, because skipping it would tell the attacker the defender holds no counters. Ties go to the attacker. `powerOf` returns `Option[Int]`: `None` means the card isn't in play, never a made-up 0. If the attacker or target has left the field by the time the battle resolves, there is no Damage Step (7-1-3-1-3). Only effects can cause that, so in vanilla play it shows up only in hand-built tests. `actingPlayer(state)` is the defender while a battle is open, and the turn player otherwise.
+Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the DON!! bonus applying **only during the owner's turn**, plus every `Modifier` on that card (`modifierTotal`), plus permanent effects (`permanentPower`, 8-1-3-3). Those are calculated each time from the cards the owner has in play whose conditions hold right now, and never stored. Power can go negative (1-3-6-1). A counter is a `ThisBattle` modifier (7-1-3-1-1). `resolveBattle` computes power *before* ending the battle, because ending it removes `ThisBattle` modifiers (7-1-5). The **Block Step** pauses only when the defender has a usable Blocker. The board is public, so skipping it reveals nothing. The **Counter Step** always pauses, because skipping it would tell the attacker the defender holds no counters. Ties go to the attacker. `powerOf` returns `Option[Int]`: `None` means the card isn't in play, never a made-up 0. If the attacker or target has left the field by the time the battle resolves, there is no Damage Step (7-1-3-1-3). Only effects can cause that, so in vanilla play it shows up only in hand-built tests. `actingPlayer(state)` is the defender while a battle is open, and the turn player otherwise.
 
 ### Events and triggered abilities
 
@@ -612,6 +619,14 @@ flowchart TD
 - Six planted bugs were caught. "This-turn effects end before the End-of-turn triggers" gave the same final state, because no End Phase effect reads power yet, so the order is tested directly on `enterPhase(End)` and `finishTurn`.
 - Gap: the Draw phase's draw and the DON!! phase's DON!! still emit no events. Nothing listens for them yet, but a GUI would want them (step 7).
 
+### Phase 4c step 6: permanent power effects (`650824f`)
+**What:** permanent effects such as "[DON!! x1] [Your Turn] This Character gains +1000 power" (8-1-3-3). 198 tests.
+**How:**
+- `permanents: List[Permanent]` on cards, kept apart from triggered `abilities` because a permanent effect has no timing. For now there's one kind, `PermanentEffect.Power(target, amount)`.
+- `permanentPower` in `powerOf` adds the effects of every card the owner has in play whose conditions hold right now (8-1-3-3-2). Nothing is stored, so effects follow the turn, DON!! and cards entering or leaving the field automatically.
+- `targetRefs` is shared with the triggered `PowerMod`. Permanent effects are read with an explicit `match`, so adding a new kind gives a compiler warning instead of a runtime error.
+- Five planted bugs were caught.
+
 ---
 
 ## Testing
@@ -635,6 +650,7 @@ flowchart TD
 | `TriggerTest` | 13 | [On Play] Draw, returned events, full-board play, `All`, deck-out mid-resolution (9-1-2), source left the field (8-1-3-1-3), turn player first (8-6-1), nothing resolves after game over |
 | `AttackTriggerTest` | 11 | [When Attacking] (wins a battle, resolves before the Block step, Leader version, only the attacker), `AttackDeclared`, [On Your Opponent's Attack] after [When Attacking], [On Block], 7-1-1-4 |
 | `EffectTest` | 11 | PowerMod on This / YourLeader / AllYourCharacters, negative power, this-turn and this-battle durations, conditions, all conditions must hold, Draw-then-PowerMod after a deck-out, no modifiers for cards not in play |
+| `PermanentTest` | 12 | [Your Turn], [DON!! x1] with the DON!! bonus, [Opponent's Turn], all conditions, YourLeader, the bonus leaving with its card, AllYourCharacters, Leader permanents, adding up, negative power, hand/trash ignored, deciding a battle |
 | `OnKOTest` | 9 | fires for the owner, event snapshot, resolves from the trash, not on a rule trash, [DON!! xX] and turn conditions at K.O. time, a K.O.'d Blocker, `EndOfBattle` order, `koCharacter` with an owner |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
 | `DeterminismTest` | 5 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list |
@@ -876,8 +892,8 @@ stateDiagram-v2
 | 3 | **Attack timings + PowerMod:** [When Attacking] → [On Your Opponent's Attack] → Block decision, [On Block], PowerMod on This/YourLeader/AllYourCharacters, [DON!! xX]/[Your Turn] conditions | ✅ `a1c8e73` |
 | 4 | **[On K.O.]:** snapshot at K.O. time, resolved from the trash, not on a rule trash | ✅ `7720a28` |
 | 5 | **End of turn:** the End Phase sequence 6-6-1-1 → 6-6-1-3 | ✅ `a62be7e` |
-| 6 | **Permanent power effects:** "[DON!! x1] [Your Turn] +1000", calculated in `powerOf` | next |
-| 7 | **Decks, driver, README:** ability cards in the sample and random-playout decks, `showAbility` text, docs | |
+| 6 | **Permanent power effects:** "[DON!! x1] [Your Turn] +1000", calculated in `powerOf` | ✅ `650824f` |
+| 7 | **Decks, driver, README:** ability cards in the sample and random-playout decks, `showAbility` text, docs | next |
 
 ---
 
