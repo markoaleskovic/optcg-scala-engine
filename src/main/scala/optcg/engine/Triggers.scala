@@ -44,7 +44,7 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
       // only abilities that pass are activated, and they resolve from the trash
       card.card.abilities
         .filter(a => a.timing == Timing.OnKO &&
-                     a.conditions.forall(conditionMet(state, owner, Some(card.attachedDon), _)))
+                     a.conditions.forall(conditionMet(state, owner, Some(card.attachedDon), _, powerOf(state, _, _))))
         .map(Trigger(owner, TriggerSource.KOd(card), _))
     case GameEvent.EndPhase(player) =>
       // 6-6-1-1-2: all of the turn player's [End of Your Turn], then the other player's
@@ -87,18 +87,24 @@ def activate(state: GameState, t: Trigger): Outcome = t.source match
   case TriggerSource.InPlay(ref) =>
     val inPlay = abilitiesOf(state, t.controller, ref).isDefined
     val don = donGivenTo(state, t.controller, ref)
-    if inPlay && t.ability.conditions.forall(conditionMet(state, t.controller, don, _))
+    if inPlay && t.ability.conditions.forall(conditionMet(state, t.controller, don, _, powerOf(state, _, _)))
     then resolve(state, t.controller, ref, t.ability.effect)
     else Outcome(state)
   case TriggerSource.KOd(card) =>
     resolve(state, t.controller, CardRef.Char(card.instanceId), t.ability.effect)
 
-// `givenDon` is the DON!! given to the source card, None if it can't be found
-def conditionMet(state: GameState, controller: PlayerId, givenDon: Option[Int], condition: Condition): Boolean =
+// `givenDon` is the DON!! given to the source card, None if it can't be found. `power` is how
+// filters read power: powerOf, or (inside permanent effects) power before permanent effects.
+def conditionMet(state: GameState, controller: PlayerId, givenDon: Option[Int], condition: Condition,
+                 power: PowerLookup): Boolean =
   condition match
     case Condition.DonAtLeast(x) => givenDon.exists(_ >= x)
     case Condition.YourTurn      => state.turn == controller
     case Condition.OpponentsTurn => state.turn != controller
+    case Condition.LeaderMatches(where) =>
+      matchingWith(state, controller, CardFilter(Side.Yours, Set(Kind.Leader), where), power).nonEmpty
+    case Condition.CountAtLeast(filter, n) =>
+      matchingWith(state, controller, filter, power).size >= n
 
 // DON!! given to a card in play (6-5-5); None if it isn't in play
 def donGivenTo(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
@@ -130,6 +136,11 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
   case e @ Effect.Rest(target)         => withTargets(state, controller, source, e, target)
   case e @ Effect.ReturnToHand(target) => withTargets(state, controller, source, e, target)
   case Effect.All(effects) => resolveList(state, Continuation(controller, source, effects))
+  case Effect.If(conditions, inner) =>
+    // checked now, when the effect reaches it (8-3-3); a source in the trash has no DON!!
+    val don = donGivenTo(state, controller, source)
+    if conditions.forall(conditionMet(state, controller, don, _, powerOf(state, _, _))) then resolve(state, controller, source, inner)
+    else Outcome(state) // 4-10-1: the clause after a failed "if" doesn't happen
   case Effect.May(inner) =>
     // 8-1-2: the controller decides; nothing else resolves until they answer
     Outcome(state.copy(pending = Some(Pending.YesNo(controller, inner, Continuation(controller, source, Nil)))))
@@ -189,7 +200,7 @@ def applyTo(state: GameState, effect: Effect, targets: List[Chosen]): Outcome =
       each((s, c) => c.ref match
         case CardRef.Char(id) => returnToHand(s, c.owner, id)
         case CardRef.Leader   => Outcome(s)) // a Leader stays in the Leader area
-    case Effect.Draw(_) | Effect.All(_) | Effect.May(_) => Outcome(state) // these have no targets
+    case Effect.Draw(_) | Effect.All(_) | Effect.May(_) | Effect.If(_, _) => Outcome(state) // these have no targets
 
 // Move `owner`'s character to their hand (3-1-6: it's a new card from then on). Its DON!! go
 // back to the cost area rested (6-5-5-4): `don` is unchanged and `activeDon` doesn't go up.

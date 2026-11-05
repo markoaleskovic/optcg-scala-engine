@@ -8,10 +8,45 @@ import optcg.engine.attributesOf
 // Pure string building. Every enum is matched in full, so a new kind of effect, timing or
 // condition is flagged here by the compiler until it has text.
 
+// Bracket conditions go in front of the text ("[DON!! x1] [Your Turn] ..."); the others read as
+// an "If ..., " clause, the way cards print them
+def isBracket(c: Condition): Boolean = c match
+  case Condition.DonAtLeast(_) | Condition.YourTurn | Condition.OpponentsTurn => true
+  case Condition.LeaderMatches(_) | Condition.CountAtLeast(_, _)             => false
+
 def showCondition(c: Condition): String = c match
-  case Condition.DonAtLeast(x) => s"[DON!! x$x]"
-  case Condition.YourTurn      => "[Your Turn]"
-  case Condition.OpponentsTurn => "[Opponent's Turn]"
+  case Condition.DonAtLeast(x)          => s"[DON!! x$x]"
+  case Condition.YourTurn               => "[Your Turn]"
+  case Condition.OpponentsTurn          => "[Opponent's Turn]"
+  case Condition.LeaderMatches(where)   => showLeaderCheck(where)
+  case Condition.CountAtLeast(f, n)     =>
+    val whose = f.side match
+      case Side.Yours     => "you have"
+      case Side.Opponents => "your opponent has"
+      case Side.Either    => "there are"
+    s"$whose $n or more ${showFilter(f.copy(side = Side.Either))}"
+
+// "your Leader is [Nami]", "your Leader has the {Navy} type", or both joined with "and"
+def showLeaderCheck(where: List[Predicate]): String =
+  val parts = where.map {
+    case Predicate.Named(n)        => s"is [$n]"
+    case Predicate.HasType(t)      => s"has the {${t.label}} type"
+    case Predicate.TypeContains(p) => s"has a type including \"$p\""
+    case Predicate.NameContains(p) => s"has \"$p\" in its name"
+    case Predicate.HasColor(c)     => s"is ${c.toString.toLowerCase}"
+    case Predicate.HasAttribute(a) => s"has the <${a.label}> attribute"
+    case Predicate.PowerAtMost(n)  => s"has $n power or less"
+    case Predicate.CostAtMost(n)   => s"has a cost of $n or less"
+    case Predicate.Rested          => "is rested"
+    case Predicate.Active          => "is active"
+  }
+  s"your Leader ${parts.mkString(" and ")}"
+
+// "If <cond> and <cond>, <text>" for non-bracket conditions
+def withIfs(conditions: List[Condition], text: String): String =
+  conditions.filterNot(isBracket) match
+    case Nil => text
+    case ifs => s"If ${ifs.map(showCondition).mkString(" and ")}, ${lowerFirst(text)}"
 
 def showTiming(t: Timing): String = t match
   case Timing.OnPlay             => "[On Play]"
@@ -76,22 +111,27 @@ def showDuration(d: Duration): String = d match
 def showEffect(e: Effect, self: String): String = e match
   case Effect.Draw(n)                         => s"Draw $n card${if n == 1 then "" else "s"}."
   case Effect.PowerMod(target, amount, until) => s"${showPowerChange(target, amount, self)} ${showDuration(until)}."
-  case Effect.All(effects)                    => effects.map(showEffect(_, self)).mkString(" Then, ")
+  case Effect.All(effects)                    => // "Draw 1 card. Then, your Leader gains ..."
+    effects.map(showEffect(_, self)) match
+      case first :: rest => (first :: rest.map(lowerFirst)).mkString(" Then, ")
+      case Nil           => ""
   case Effect.May(inner)                      => s"You may: ${showEffect(inner, self)}"
   case Effect.KO(target)                      => s"K.O. ${lowerFirst(showTarget(target, self))}."
   case Effect.Rest(target)                    => s"Rest ${lowerFirst(showTarget(target, self))}."
   case Effect.ReturnToHand(target)            => s"Return ${lowerFirst(showTarget(target, self))} to the owner's hand."
+  case Effect.If(conditions, inner)           => withIfs(conditions, showEffect(inner, self))
 
 // For a target in the middle of a sentence: "K.O. up to 1 of ...", "Rest your Leader."
 def lowerFirst(s: String): String = if s.isEmpty then s else s.head.toLower.toString + s.tail
 
 def showAbility(a: Ability, self: String): String =
-  (a.conditions.map(showCondition) :+ showTiming(a.timing)).mkString(" ") + " " + showEffect(a.effect, self)
+  val brackets = a.conditions.filter(isBracket).map(showCondition)
+  (brackets :+ showTiming(a.timing)).mkString(" ") + " " + withIfs(a.conditions, showEffect(a.effect, self))
 
 def showPermanent(p: Permanent, self: String): String =
   val text = p.effect match
     case PermanentEffect.Power(target, amount) => s"${showPowerChange(target, amount, self)}."
-  (p.conditions.map(showCondition) :+ text).mkString(" ")
+  (p.conditions.filter(isBracket).map(showCondition) :+ withIfs(p.conditions, text)).mkString(" ")
 
 // The type line and attributes as printed: "Impel Down/Straw Hat Crew <Slash><Strike>".
 // Attributes in declaration order, so the output never depends on Set iteration order.

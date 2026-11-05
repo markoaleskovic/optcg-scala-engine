@@ -34,3 +34,12 @@ class RenderTest extends EngineSuite:
       "Return 1 Character to the owner's hand.")
     assertEquals(showEffect(Effect.KO(Target.Choose(CardFilter(Side.Either, Set(Kind.Character), List(Predicate.Rested)), 2, upTo = true)), "This Character"),
       "K.O. up to 2 rested Characters.")
+
+  test("conditions read as brackets in front, or as an \"If ...,\" clause"):
+    val navyLeader = Condition.LeaderMatches(List(Predicate.HasType(CardType.Navy)))
+    val a = Ability(Timing.OnPlay, Effect.Draw(1), List(Condition.DonAtLeast(1), navyLeader))
+    assertEquals(showAbility(a, "This Character"), "[DON!! x1] [On Play] If your Leader has the {Navy} type, draw 1 card.")
+    val twoNavy = Condition.CountAtLeast(CardFilter(Side.Yours, Set(Kind.Character), List(Predicate.HasType(CardType.Navy))), 2)
+    assertEquals(showEffect(Effect.All(List(Effect.Draw(1), Effect.If(List(twoNavy), Effect.Draw(1)))), "This Character"),
+      "Draw 1 card. Then, if you have 2 or more {Navy} type Characters, draw 1 card.")
+    assertEquals(showCondition(Condition.LeaderMatches(List(Predicate.Named("Nami")))), "your Leader is [Nami]")

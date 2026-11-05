@@ -6,7 +6,7 @@ import PlayerId.{P1, P2}
 // Shared fixtures and helpers for every engine test suite
 abstract class EngineSuite extends munit.FunSuite:
 
-  val leader    = Leader("LDR", "Test Leader", Set(Color.Red), life = 5, power = 5000)
+  val leader    = Leader("LDR", "Test Leader", Set(Color.Red), life = 5, power = 5000, types = List(CardType.Navy))
   val vanilla   = Character("VAN", "Vanilla", Set(Color.Red), cost = 2, power = 3000)
   val counter1k = Character("K1", "Counter 1000", Set(Color.Red), cost = 1, power = 2000, counter = 1000)
   val counter2k = Character("K2", "Counter 2000", Set(Color.Red), cost = 3, power = 4000, counter = 2000)
@@ -33,9 +33,15 @@ abstract class EngineSuite extends munit.FunSuite:
       9  -> List(Ability(Timing.OnPlay, Effect.PowerMod(
               Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3))), 2, upTo = true), -2000, Duration.ThisTurn))),
       5  -> List(Ability(Timing.OnKO, Effect.May(Effect.Draw(1)))),
-      6  -> List(Ability(Timing.OnPlay, Effect.May(Effect.Draw(1)))),
+      6  -> List(Ability(Timing.OnPlay, Effect.May(Effect.Draw(1))),
+                 Ability(Timing.OnPlay, Effect.All(List(
+                   Effect.If(List(Condition.LeaderMatches(List(Predicate.HasType(CardType.Navy)))),
+                             Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn)),
+                   Effect.If(List(Condition.LeaderMatches(List(Predicate.Named("Nobody")))), Effect.Draw(3)))))),
       8  -> List(Ability(Timing.OnKO, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn),
-                         List(Condition.OpponentsTurn))),
+                         List(Condition.OpponentsTurn)),
+                 Ability(Timing.OnKO, Effect.Draw(1),
+                         List(Condition.CountAtLeast(CardFilter(Side.Opponents), 3)))),
       7  -> List(Ability(Timing.WhenAttacking, Effect.All(List(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle),
                                                                   Effect.May(Effect.Draw(1)))))),
       10 -> List(Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle)),

@@ -23,6 +23,9 @@ enum Effect:
   case KO(target: Target)           // 10-2-1-2: Characters to their owner's trash; [On K.O.] fires; Leaders can't be K.O.'d
   case Rest(target: Target)         // 4-4-1-2: set rested; a rested card stays rested
   case ReturnToHand(target: Target) // Characters to their owner's hand, as new cards (3-1-6)
+  // "if ..., ..." in the middle of an effect (8-3-3): checked when reached; if it doesn't hold,
+  // `effect` doesn't happen (4-10-1), but what comes after it in an All still does (4-10-2)
+  case If(conditions: List[Condition], effect: Effect)
 
 // Which cards an effect applies to
 enum Target:
@@ -33,11 +36,14 @@ enum Target:
   case Choose(filter: CardFilter, count: Int, upTo: Boolean)
   case AllMatching(filter: CardFilter) // every matching card, no choice
 
-// What must hold for the effect to activate (8-3-2, 8-4-1-1). Checked when it activates.
+// What must hold for an effect (8-3-2, 8-3-3). On an Ability or Permanent: checked when it
+// activates / applies (8-4-1-1). Inside Effect.If: checked when the effect reaches it.
 enum Condition:
   case DonAtLeast(x: Int) // [DON!! xX] (10-2-9-1): this card has at least x DON!! given to it
   case YourTurn           // [Your Turn] (10-2-11-1)
   case OpponentsTurn      // [Opponent's Turn] (10-2-12-1)
+  case LeaderMatches(where: List[Predicate])   // "if your Leader is [X]" / "has the {X} type"
+  case CountAtLeast(filter: CardFilter, n: Int) // "if you have 2 or more {Navy} type Characters"
 
 // `conditions` must all hold (8-3-2-1); none means it always activates
 case class Ability(timing: Timing, effect: Effect, conditions: List[Condition] = Nil)

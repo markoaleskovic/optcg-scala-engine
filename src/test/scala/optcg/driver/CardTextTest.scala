@@ -13,7 +13,7 @@ class CardTextTest extends munit.FunSuite:
     assertEquals(showAbility(Ability(Timing.OnPlay, Effect.Draw(1)), "This Character"), "[On Play] Draw 1 card.")
     val both = Effect.All(List(Effect.Draw(2), Effect.PowerMod(Target.YourLeader, -2000, Duration.ThisTurn)))
     assertEquals(showAbility(Ability(Timing.OnKO, both), "This Character"),
-                 "[On K.O.] Draw 2 cards. Then, Your Leader gains -2000 power during this turn.")
+                 "[On K.O.] Draw 2 cards. Then, your Leader gains -2000 power during this turn.")
 
   test("a permanent effect has no timing; plural targets use \"gain\""):
     val p = Permanent(PermanentEffect.Power(Target.AllYourCharacters, 1000), List(Condition.OpponentsTurn))

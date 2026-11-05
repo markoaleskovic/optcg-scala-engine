@@ -327,7 +327,7 @@ def permanentPower(state: GameState, owner: PlayerId, ref: CardRef): Int =
     controller <- PlayerId.values.toList
     source     <- cardsInPlay(state, controller)
     perm       <- permanentsOf(controller, source)
-    if perm.conditions.forall(conditionMet(state, controller, donGivenTo(state, controller, source), _))
+    if perm.conditions.forall(conditionMet(state, controller, donGivenTo(state, controller, source), _, before))
     amount <- perm.effect match // a match, so a new kind of permanent effect is flagged here
       case PermanentEffect.Power(t, amount) =>
         if fixedTargets(state, controller, source, t, before).contains(target) then List(amount) else Nil
