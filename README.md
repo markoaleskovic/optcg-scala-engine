@@ -14,12 +14,12 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~730 lines of engine/driver code, ~810 lines of tests (91 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Only Events/Stages (R7) remain, and they need effects. Phase 4 (effects) next. |
+| Size | ~770 lines of engine/driver code, ~950 lines of tests (106 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) done, 4b (Blocker and battle steps) next. |
 
 ```mermaid
 flowchart LR
-  P0["Phase 0<br/>Model + setup ✅"] --> P1["Phase 1<br/>Vanilla skeleton ✅"] --> P2["Phase 2<br/>Combat + counters ✅"] --> P3["Phase 3<br/>Tests + driver ✅"] --> P4["Phase 4<br/>Effects ⏳"]
+  P0["Phase 0<br/>Model + setup ✅"] --> P1["Phase 1<br/>Vanilla skeleton ✅"] --> P2["Phase 2<br/>Combat + counters ✅"] --> P3["Phase 3<br/>Tests + driver ✅"] --> P4["Phase 4<br/>Effects ⏳<br/>4a keywords ✅"]
 ```
 
 ---
@@ -99,7 +99,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 
 | Package | File | Contents |
 |---|---|---|
-| `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`), `DeckCard` (union type), `Deck`, `Status`, `CardInPlay`, `CardRef` |
+| `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`), `Keyword`, `DeckCard` (union type), `Deck`, `Status`, `CardInPlay`, `CardRef` |
 | | `Enums.scala` | `Color`, `Phase`, `PlayerId`, `GameResult` |
 | | `GameState.scala` | `GameState`, `Battle`, `Boost`, `Pregame` |
 | | `Player.scala` | `Player` |
@@ -174,11 +174,19 @@ classDiagram
     life: Int
     power: Int
     maxDon: Int
+    keywords: Set~Keyword~
   }
   class Character {
     cost: Int
     power: Int
     counter: Int
+    keywords: Set~Keyword~
+  }
+  class Keyword {
+    <<enum>>
+    Rush
+    DoubleAttack
+    Banish
   }
   class Event {
     cost: Int
@@ -198,6 +206,8 @@ classDiagram
   Battle *-- "0..*" Boost
   Player *-- "0..5" CardInPlay
   Player --> Leader
+  Leader --> Keyword
+  Character --> Keyword
   CardInPlay --> Character
   Battle --> CardRef
   Card <|-- Leader
@@ -246,7 +256,7 @@ flowchart TD
 
   RB -->|"atk < dfn"| N["no effect"]
   RB -->|"attacker or target left the field"| N2["no damage (7-1-3-1-3)"]
-  RB -->|"atk >= dfn, target Leader"| DL["damageLeader<br/>top life card to hand,<br/>or attacker wins if life is empty"]
+  RB -->|"atk >= dfn, target Leader"| DL["damageLeader<br/>attacker wins if life is empty, else<br/>1 life card per damage (2 with Double Attack)<br/>to hand, or to trash with Banish"]
   RB -->|"atk >= dfn, target Char"| KO["koCharacter<br/>character to trash"]
 ```
 
@@ -292,7 +302,7 @@ sequenceDiagram
   D->>E: NoCounter
   E->>E: compare powerOf(attacker) with powerOf(target) (boosts included), then battle = None
   alt attacker wins and target is the Leader
-    E->>E: top life card to hand (or attacker wins the game if life is empty)
+    E->>E: attacker wins the game if life is empty, else 1 life card per damage (2 with Double Attack) to hand (to trash with Banish)
   else attacker wins and target is a Character
     E->>E: KO the character into the trash
   else defender wins
@@ -310,7 +320,7 @@ Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the
 `legalActions(state)` builds the full list of actions `step` accepts:
 
 - **Setup:** `GoFirst`/`GoSecond` for the coin-flip winner, then `KeepHand`/`Mulligan` for each player in turn.
-- **No battle open:** `playActions` (affordable characters in hand, deduplicated; on a full board, one `PlayCharacter(id, Some(instanceId))` per character that could be trashed) ++ `donActions` (attach to Leader or any own character, if `activeDon > 0`) ++ `attackActions` (every attacker × target pair, from turn 3) ++ `EndTurn`.
+- **No battle open:** `playActions` (affordable characters in hand, deduplicated; on a full board, one `PlayCharacter(id, Some(instanceId))` per character that could be trashed) ++ `donActions` (attach to Leader or any own character, if `activeDon > 0`) ++ `attackActions` (every attacker × target pair, from turn 3; characters played this turn only with Rush) ++ `EndTurn`.
 - **Battle open:** `counterActions`, which is one `Counter(id, target)` per distinct character in the defender's hand with counter > 0 and per own Leader/Character, with the attacked card first, plus `NoCounter`.
 - **Game over:** `Nil`.
 
@@ -411,6 +421,18 @@ flowchart TD
 - The driver shows `<missing …>` instead of a raw id or a plausible-looking power.
 - One test covers a missing attacker against a 0-power target. Under the old "missing = 0" fallback the attacker would win the tie and K.O. the target. Planting that fallback back in makes the test fail.
 
+### Phase 4a: keywords (`bf12fea`)
+**What:** Rush, Double Attack and Banish. 106 tests.
+**How:**
+- `enum Keyword`, with `keywords: Set[Keyword] = Set.empty` on `Character` and `Leader`. A Leader can have Double Attack or Banish too. `keywordsOf` returns `None` for a missing card, like `powerOf`.
+- **Rush (10-1-1-1):** `attackers` allows a character played this turn if it has Rush. The first-turn rule (6-5-6-1) still applies, so Rush can't attack on turn 1 or 2. That's the confirmed ruling.
+- **Double Attack (10-1-2-1)** and **Banish (10-1-3-1)** go through `damageLeader(state, damage, banish)`, which follows 7-1-4-1-1:
+  - The 0-life win check happens once, when damage is determined.
+  - Each point of damage then moves the top life card, to the hand or, with Banish, to the trash (so no [Trigger]).
+  - So Double Attack against 1 life takes that card but **doesn't win**. That's the confirmed ruling: only the card move is repeated (7-1-4-1-1-3).
+- The sample deck has a Rush Scout, a Banish Raider and a Double Attack Captain. The random-playout deck has one card of each keyword, so the property tests cover keywords too.
+- Four planted bugs (Rush ignored, Double Attack dealing 1, the second point winning at 0 life, Banish ignored) are each caught by the new suites.
+
 ---
 
 ## Testing
@@ -422,6 +444,9 @@ flowchart TD
 | `PlayCharacterTest` | 11 | cost payment, instance ids, not-in-hand, too expensive, full board: trash to replace, DON!! on the trashed card, `BoardNotFull`, `placeCharacter` for either owner |
 | `DonTest` | 6 | attaching, +1000 only on owner's turn, DON!! returning after KO |
 | `CombatTest` | 17 | attack legality, rest, battle opening, damage, ties, KO, winning, `powerOf` for missing cards, attacker or target gone mid-battle (7-1-3-1-3) |
+| `RushTest` | 5 | attack the turn it's played, not on turns 1–2, only once, `CantAttack` still applies, no Rush still waits |
+| `DoubleAttackTest` | 6 | 2 life cards to hand in order, 1 life doesn't win, 0 life wins, no extra effect on characters, no damage if the defender wins, Leader with Double Attack |
+| `BanishTest` | 4 | life card to trash, with Double Attack trashes 2, 0 life still wins, no change against characters |
 | `CounterTest` | 13 | counter boosts on any own card, saving the leader, repeated counters, boost ends with the battle, rejection cases |
 | `DeckTest` | 11 | legal deck, size, copies by card number (reported once), colors incl. multicolor cards and leaders, all errors in a stable order, Leader-in-deck and hand-made `ValidDeck` don't compile |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
@@ -610,7 +635,7 @@ stateDiagram-v2
 
 | Step | Scope | How | Refactors it pulls in | Tests |
 |---|---|---|---|---|
-| **4a** | Keywords: **Rush**, **Double Attack**, **Banish** | `enum Keyword` and `keywords: Set[Keyword] = Set.empty` on `Character`. Rush: `attackers` allows `playedThisTurn` when the card has Rush (the turn ≤ 2 rule still applies). Double Attack: deal damage twice. Banish: the life card goes to the trash, not the hand. | none | one suite per keyword. Check the official ruling for Double Attack against 1 remaining life. |
+| **4a** ✅ | Keywords: **Rush**, **Double Attack**, **Banish** (`bf12fea`) | `enum Keyword` and `keywords: Set[Keyword] = Set.empty` on `Character` and `Leader`. Rush: `attackers` allows `playedThisTurn` when the card has Rush (the turn ≤ 2 rule still applies). Double Attack: 2 damage, one point at a time. Against 1 life it takes the card but doesn't win. Banish: the life card goes to the trash, not the hand. | none | one suite per keyword, plus keyword cards in the random-playout deck |
 | **4b** | **Blocker** and battle steps | `Battle` gets a `step` field (Block → Counter). In the Block step the defender may rest an active Blocker to become the new target. New actions are `Block(instanceId)` and `NoBlock`. | `actingPlayer`/`legalActions` switch on the battle step | blocker redirects the attack, rested blockers can't block, `CantBlock` status |
 | **4c** | Triggered abilities with **no choices** ([On Play] draw, [When Attacking] +1000) | `abilities: List[Ability]` on cards, the `Timing`/`Effect` ADTs, `resolve`, and an event → trigger → queue pipeline. | Modifiers with durations (C7); `Battle.boosts` move into them. Pausable phases (C1) for end-of-turn triggers. | each effect in isolation, plus each timing firing exactly once |
 | **4d** | **Choices**: "K.O. up to 1 …", "you may …" | the general `Pending`. Pick targets one at a time (`Select(ref)`, then `DoneSelecting`) instead of listing every subset. Effects that play a character onto a full board ask "which one to trash" as a `Pending`, then call `placeCharacter`. | `Battle` and `Pregame` move into `Pending`. Owner-aware helpers (C5). | resolution pauses and continues, invalid choices are rejected, determinism with choices |
@@ -618,7 +643,7 @@ stateDiagram-v2
 | **4f** | **Events**, **Stages**, life **[Trigger]** | `PlayEvent` with [Main] in Main and [Counter] in the counter step. A stage slot on `Player`, where a new stage replaces the old one. When a life card is taken, a `YesNo` pending lets the player activate its [Trigger] instead of adding it to hand. | R7 | each card type end to end, Banish skips Trigger |
 | **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values, validated into `ValidDeck` (R4). Deck-construction text (5-1-2-4) plugs into `maxCopies`. | none | each real card's abilities against its text. Deck validation. |
 
-Do **4a first**. It adds new rules without new machinery. **4d is the hardest step**, and the design of `Pending` should be settled before writing it.
+4a is done. **4b (Blocker and battle steps) is next.** **4d is the hardest step**, and the design of `Pending` should be settled before writing it.
 
 ---
 
