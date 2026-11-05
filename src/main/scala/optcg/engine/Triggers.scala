@@ -54,7 +54,7 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
         cardsInPlay(state, other).flatMap(triggersOn(state, other, _, Timing.EndOfOpponentsTurn))
     // nothing listens for these yet ("at the start of your turn" (6-2-2) would use TurnStarted)
     case GameEvent.CardsDrawn(_, _) | GameEvent.TurnStarted(_, _) | GameEvent.DonAdded(_, _) |
-         GameEvent.LeaderDamaged(_, _, _) => Nil
+         GameEvent.LeaderDamaged(_, _, _) | GameEvent.CardRested(_, _) | GameEvent.ReturnedToHand(_, _) => Nil
   }
   // sortBy is stable, so each player's triggers keep the order they were found in
   found.sortBy(t => if t.controller == state.turn then 0 else 1)
@@ -126,6 +126,9 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
     // "during this battle" means nothing outside a battle, so it doesn't apply then
     if until == Duration.ThisBattle && state.battle.isEmpty then Outcome(state)
     else withTargets(state, controller, source, e, target)
+  case e @ Effect.KO(target)           => withTargets(state, controller, source, e, target)
+  case e @ Effect.Rest(target)         => withTargets(state, controller, source, e, target)
+  case e @ Effect.ReturnToHand(target) => withTargets(state, controller, source, e, target)
   case Effect.All(effects) => resolveList(state, Continuation(controller, source, effects))
   case Effect.May(inner) =>
     // 8-1-2: the controller decides; nothing else resolves until they answer
@@ -166,11 +169,38 @@ def fixedTargets(state: GameState, controller: PlayerId, source: CardRef, target
     case Target.Choose(_, _, _)   => Nil
   targets.filter(cardAt(state, _).isDefined)
 
-// Apply a targeted effect to its targets, in order. A modifier belongs to the target's owner.
-def applyTo(state: GameState, effect: Effect, targets: List[Chosen]): Outcome = effect match
-  case Effect.PowerMod(_, amount, until) =>
-    Outcome(targets.foldLeft(state)((s, c) => addModifier(s, Modifier(c.owner, c.ref, amount, until))))
-  case Effect.Draw(_) | Effect.All(_) | Effect.May(_) => Outcome(state) // these have no targets
+// Apply a targeted effect to its targets, in the order chosen. A modifier belongs to the
+// target's owner. Cards that have left the field in the meantime are skipped.
+def applyTo(state: GameState, effect: Effect, targets: List[Chosen]): Outcome =
+  def each(f: (GameState, Chosen) => Outcome): Outcome =
+    targets.foldLeft(Outcome(state))((o, c) => o.flatMap(s => if cardAt(s, c).isDefined then f(s, c) else Outcome(s)))
+  effect match
+    case Effect.PowerMod(_, amount, until) =>
+      each((s, c) => Outcome(addModifier(s, Modifier(c.owner, c.ref, amount, until))))
+    case Effect.KO(_) =>
+      each((s, c) => c.ref match
+        case CardRef.Char(id) => koCharacter(s, c.owner, id) // [On K.O.] fires for the card's owner
+        case CardRef.Leader   => Outcome(s))                 // a Leader can't be K.O.'d (10-2-1-2)
+    case Effect.Rest(_) =>
+      each((s, c) =>
+        if isRested(s, c) then Outcome(s)
+        else Outcome(updatePlayer(s, c.owner)(rest(_, c.ref))).emit(GameEvent.CardRested(c.owner, c.ref)))
+    case Effect.ReturnToHand(_) =>
+      each((s, c) => c.ref match
+        case CardRef.Char(id) => returnToHand(s, c.owner, id)
+        case CardRef.Leader   => Outcome(s)) // a Leader stays in the Leader area
+    case Effect.Draw(_) | Effect.All(_) | Effect.May(_) => Outcome(state) // these have no targets
+
+// Move `owner`'s character to their hand (3-1-6: it's a new card from then on). Its DON!! go
+// back to the cost area rested (6-5-5-4): `don` is unchanged and `activeDon` doesn't go up.
+// Modifiers on it are dropped at the end of the step (dropStaleModifiers).
+def returnToHand(state: GameState, owner: PlayerId, instanceId: String): Outcome =
+  state.players(owner).board.find(_.instanceId == instanceId) match
+    case None => Outcome(state)
+    case Some(card) =>
+      val returned = updatePlayer(state, owner)(p =>
+        p.copy(board = p.board.filterNot(_.instanceId == instanceId), hand = p.hand :+ card.card))
+      Outcome(returned).emit(GameEvent.ReturnedToHand(owner, card))
 
 // The answer to a ChooseTargets: apply the effect to the chosen cards, then run the rest
 def finishChoice(state: GameState, p: Pending.ChooseTargets, chosen: List[Chosen]): Outcome =

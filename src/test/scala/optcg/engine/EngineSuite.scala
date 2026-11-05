@@ -16,14 +16,20 @@ abstract class EngineSuite extends munit.FunSuite:
   // A few carry keywords or abilities, so the random playouts exercise them too.
   val poolAbilities: Map[Int, List[Ability]] =
     Map(
-      0  -> List(Ability(Timing.EndOfYourTurn, Effect.Draw(1), List(Condition.DonAtLeast(1)))),
+      0  -> List(Ability(Timing.EndOfYourTurn, Effect.Draw(1), List(Condition.DonAtLeast(1))),
+                 Ability(Timing.EndOfYourTurn, Effect.Rest(Target.Choose(
+                   CardFilter(Side.Opponents, Set(Kind.Leader, Kind.Character)), 1, upTo = true))),
+                 Ability(Timing.EndOfYourTurn, Effect.May(Effect.KO(Target.Choose(
+                   CardFilter(Side.Yours, Set(Kind.Character)), 1, upTo = false))))),
       12 -> List(Ability(Timing.EndOfOpponentsTurn, Effect.May(Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn)))),
       2  -> List(Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(1), Effect.PowerMod(Target.This, 1000, Duration.ThisTurn))),
                          List(Condition.YourTurn))),
       1  -> List(Ability(Timing.OnBlock, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle)))),
       3  -> List(Ability(Timing.WhenAttacking, Effect.PowerMod(
               Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = false), 1000, Duration.ThisBattle))),
-      4  -> List(Ability(Timing.OnPlay, Effect.Draw(1))),
+      4  -> List(Ability(Timing.OnPlay, Effect.Draw(1)),
+                 Ability(Timing.OnPlay, Effect.KO(Target.Choose(
+                   CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(2))), 1, upTo = true)))),
       9  -> List(Ability(Timing.OnPlay, Effect.PowerMod(
               Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3))), 2, upTo = true), -2000, Duration.ThisTurn))),
       5  -> List(Ability(Timing.OnKO, Effect.May(Effect.Draw(1)))),
@@ -32,7 +38,9 @@ abstract class EngineSuite extends munit.FunSuite:
                          List(Condition.OpponentsTurn))),
       7  -> List(Ability(Timing.WhenAttacking, Effect.All(List(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle),
                                                                   Effect.May(Effect.Draw(1)))))),
-      10 -> List(Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle))),
+      10 -> List(Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle)),
+                 Ability(Timing.OnOpponentsAttack, Effect.ReturnToHand(Target.Choose(
+                   CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true)))),
       11 -> List(Ability(Timing.OnBlock, Effect.PowerMod(Target.This, 2000, Duration.ThisBattle),
                          List(Condition.DonAtLeast(0))))
     )

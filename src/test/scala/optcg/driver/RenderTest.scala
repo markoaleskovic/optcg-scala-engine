@@ -24,3 +24,13 @@ class RenderTest extends EngineSuite:
       "Up to 1 of your opponent's {Navy} type Characters with a cost of 3 or less gains -2000 power during this turn.")
     assertEquals(showEffect(Effect.PowerMod(Target.AllMatching(CardFilter(Side.Yours)), 1000, Duration.ThisTurn), "This Character"),
       "All of your Characters gain +1000 power during this turn.")
+
+  test("K.O. / Rest / Return to hand card text"):
+    val opp = CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3)))
+    assertEquals(showEffect(Effect.KO(Target.Choose(opp, 1, upTo = true)), "This Character"),
+      "K.O. up to 1 of your opponent's Characters with a cost of 3 or less.")
+    assertEquals(showEffect(Effect.Rest(Target.YourLeader), "This Character"), "Rest your Leader.")
+    assertEquals(showEffect(Effect.ReturnToHand(Target.Choose(CardFilter(Side.Either), 1, upTo = false)), "This Character"),
+      "Return 1 Character to the owner's hand.")
+    assertEquals(showEffect(Effect.KO(Target.Choose(CardFilter(Side.Either, Set(Kind.Character), List(Predicate.Rested)), 2, upTo = true)), "This Character"),
+      "K.O. up to 2 rested Characters.")

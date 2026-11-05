@@ -16,3 +16,5 @@ enum GameEvent:
   // damage to a Leader (7-1-4-1-1): `lifeCards` moved from life (0 at 0 life, which wins the game),
   // to the trash with [Banish], otherwise to the hand
   case LeaderDamaged(player: PlayerId, lifeCards: Int, banished: Boolean)
+  case CardRested(owner: PlayerId, ref: CardRef)                  // rested by an effect (only if it was active)
+  case ReturnedToHand(owner: PlayerId, card: CardInPlay)          // the card as it was on the field

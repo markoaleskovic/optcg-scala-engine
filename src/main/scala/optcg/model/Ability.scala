@@ -20,6 +20,9 @@ enum Effect:
   case PowerMod(target: Target, amount: Int, until: Duration) // +/- power for a while (8-1-4-2)
   case All(effects: List[Effect]) // several effects in order, top to bottom
   case May(effect: Effect)        // "you may ..." (8-1-2): the controller decides, yes or no
+  case KO(target: Target)           // 10-2-1-2: Characters to their owner's trash; [On K.O.] fires; Leaders can't be K.O.'d
+  case Rest(target: Target)         // 4-4-1-2: set rested; a rested card stays rested
+  case ReturnToHand(target: Target) // Characters to their owner's hand, as new cards (3-1-6)
 
 // Which cards an effect applies to
 enum Target:

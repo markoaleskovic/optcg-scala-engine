@@ -94,6 +94,8 @@ def describeEvent(after: GameState, e: GameEvent): String =
     case GameEvent.EndPhase(p)                    => s"$p's End Phase"
     case GameEvent.TurnStarted(p, n)              => s"Turn $n starts: $p"
     case GameEvent.DonAdded(p, n)                 => s"$p adds $n DON!!"
+    case GameEvent.CardRested(owner, ref)         => s"$owner's ${name(owner, ref)} is rested"
+    case GameEvent.ReturnedToHand(owner, card)    => s"$owner's ${card.card.name} [${card.instanceId}] returns to hand"
     case GameEvent.LeaderDamaged(p, 0, _)         => s"$p's Leader takes damage with no life left"
     case GameEvent.LeaderDamaged(p, n, banished)  =>
       s"$p loses ${cards(n)} of life${if banished then " to the trash (Banish)" else " to hand"}"

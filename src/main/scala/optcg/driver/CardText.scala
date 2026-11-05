@@ -23,15 +23,15 @@ def showTiming(t: Timing): String = t match
   case Timing.EndOfOpponentsTurn => "[End of Your Opponent's Turn]"
 
 // "your opponent's {Navy} type Characters with a cost of 3 or less"
-def showFilter(f: CardFilter): String =
+def showFilter(f: CardFilter, plural: Boolean = true): String =
   val whose = f.side match
     case Side.Yours     => "your "
     case Side.Opponents => "your opponent's "
     case Side.Either    => ""
   val kind =
     if f.kinds == Set(Kind.Leader) then "Leader"
-    else if f.kinds == Set(Kind.Character) then "Characters"
-    else "Leader or Character cards"
+    else if f.kinds == Set(Kind.Character) then (if plural then "Characters" else "Character")
+    else if plural then "Leader or Character cards" else "Leader or Character card"
   val before = f.where.collect {
     case Predicate.HasType(t)      => s"{${t.label}} type"
     case Predicate.Named(n)        => s"[$n]"
@@ -53,8 +53,12 @@ def showTarget(t: Target, self: String): String = t match
   case Target.This                     => self
   case Target.YourLeader               => "Your Leader"
   case Target.AllYourCharacters        => "All of your Characters"
-  case Target.Choose(f, count, upTo)   => s"${if upTo then "Up to " else ""}$count of ${showFilter(f)}".capitalize
-  case Target.AllMatching(f)           => s"All of ${showFilter(f)}"
+  // "up to 1 of your opponent's Characters", but "1 Character" / "2 Characters" when no side is named
+  case Target.Choose(f, count, upTo)   =>
+    val upToText = if upTo then "Up to " else ""
+    if f.side == Side.Either then s"$upToText$count ${showFilter(f, plural = count != 1)}".capitalize
+    else s"$upToText$count of ${showFilter(f)}".capitalize
+  case Target.AllMatching(f)           => if f.side == Side.Either then s"All ${showFilter(f)}" else s"All of ${showFilter(f)}"
 
 def showPowerChange(t: Target, amount: Int, self: String): String =
   val plural = t match
@@ -74,6 +78,12 @@ def showEffect(e: Effect, self: String): String = e match
   case Effect.PowerMod(target, amount, until) => s"${showPowerChange(target, amount, self)} ${showDuration(until)}."
   case Effect.All(effects)                    => effects.map(showEffect(_, self)).mkString(" Then, ")
   case Effect.May(inner)                      => s"You may: ${showEffect(inner, self)}"
+  case Effect.KO(target)                      => s"K.O. ${lowerFirst(showTarget(target, self))}."
+  case Effect.Rest(target)                    => s"Rest ${lowerFirst(showTarget(target, self))}."
+  case Effect.ReturnToHand(target)            => s"Return ${lowerFirst(showTarget(target, self))} to the owner's hand."
+
+// For a target in the middle of a sentence: "K.O. up to 1 of ...", "Rest your Leader."
+def lowerFirst(s: String): String = if s.isEmpty then s else s.head.toLower.toString + s.tail
 
 def showAbility(a: Ability, self: String): String =
   (a.conditions.map(showCondition) :+ showTiming(a.timing)).mkString(" ") + " " + showEffect(a.effect, self)
