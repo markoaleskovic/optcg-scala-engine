@@ -165,14 +165,17 @@ def rest(p: Player, ref: CardRef): Player = ref match
   case CardRef.Leader => p.copy(leaderRested = true)
   case CardRef.Char(id) => updateChar(p, id)(_.copy(rested = true))
 
-def powerOf(state: GameState, owner: PlayerId, ref: CardRef): Int =
+// None if `ref` doesn't point at one of `owner`'s cards in play (e.g. it left the field).
+// Never a made-up 0: a missing card is a real game situation (7-1-3-1-3), not a weak card.
+def powerOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
   val p = state.players(owner)
-  val (base, don) = ref match
-    case CardRef.Leader => (p.leader.power, p.leaderDon)
-    case CardRef.Char(id) =>
-      p.board.find(_.instanceId == id).map(c => (c.card.power, c.attachedDon)).getOrElse((0,0))
-  val donBonus = if owner == state.turn then don * 1000 else 0
-  base + donBonus + battleBoost(state, owner, ref)
+  val found: Option[(Int, Int)] = ref match
+    case CardRef.Leader   => Some((p.leader.power, p.leaderDon))
+    case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => (c.card.power, c.attachedDon))
+  found.map { (base, don) =>
+    val donBonus = if owner == state.turn then don * 1000 else 0
+    base + donBonus + battleBoost(state, owner, ref)
+  }
 
 // Counter boosts belong to the defender and last only while the battle is open (7-1-3-1-1)
 def battleBoost(state: GameState, owner: PlayerId, ref: CardRef): Int = state.battle match
@@ -181,13 +184,17 @@ def battleBoost(state: GameState, owner: PlayerId, ref: CardRef): Int = state.ba
 
 // Powers are computed while the battle (and its boosts) is still in the state, then it's cleared
 def resolveBattle(state: GameState, battle: Battle): GameState =
-  val atk = powerOf(state, state.turn, battle.attacker)
-  val dfn = powerOf(state, opponent(state.turn), battle.target)
+  val attackerWins = for
+    atk <- powerOf(state, state.turn, battle.attacker)
+    dfn <- powerOf(state, opponent(state.turn), battle.target)
+  yield atk >= dfn
   val ended = state.copy(battle = None)
-  if atk < dfn then ended
-  else battle.target match
-    case CardRef.Leader => damageLeader(ended)
-    case CardRef.Char(id) => koCharacter(ended, id)
+  attackerWins match
+    case Some(true) => battle.target match
+      case CardRef.Leader   => damageLeader(ended)
+      case CardRef.Char(id) => koCharacter(ended, id)
+    case Some(false) => ended // the defender wins: nothing happens
+    case None        => ended // 7-1-3-1-3: the attacker or target left the field, so no Damage Step
 
 def damageLeader(state: GameState): GameState =
   state.players(opponent(state.turn)).life match

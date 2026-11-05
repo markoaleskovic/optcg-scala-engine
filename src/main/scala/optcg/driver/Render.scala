@@ -8,15 +8,21 @@ def showCard(c: Card): String = c match
   case other => s"${other.name} [${other.id}]"
 
 
+// Display only. A ref or power that can't be found is shown as an obvious marker, never a plausible value.
+def missing(id: String): String = s"<missing $id>"
+
 def showRef(p: Player, ref: CardRef): String = ref match
   case CardRef.Leader => s"Leader ${p.leader.name}"
-  case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => s"${c.card.name} [$id]").getOrElse(id)
+  case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => s"${c.card.name} [$id]").getOrElse(missing(id))
+
+def showPower(state: GameState, owner: PlayerId, ref: CardRef): String =
+  powerOf(state, owner, ref).fold(missing("power"))(_.toString)
 
 
 def describe(state: GameState, action: Action): String =
   val me = state.players(state.turn)
   val foe = state.players(opponent(state.turn))
-  def nameIn(hand: List[Card], id: String) = hand.find(_.id == id).map(_.name).getOrElse(id)
+  def nameIn(hand: List[Card], id: String) = hand.find(_.id == id).map(_.name).getOrElse(missing(id))
   action match
     case Action.EndTurn           => "End turn"
     case Action.PlayCharacter(id, None)      => s"Play ${nameIn(me.hand, id)}"
@@ -33,7 +39,7 @@ def describe(state: GameState, action: Action): String =
 def renderPlayer(state: GameState, id: PlayerId): String =
   val p = state.players(id)
   val leaderLine = 
-    s"$id ${showRef(p, CardRef.Leader)} ${powerOf(state, id, CardRef.Leader)}" + 
+    s"$id ${showRef(p, CardRef.Leader)} ${showPower(state, id, CardRef.Leader)}" + 
       (if p.leaderRested then " (rested)" else "")
   val stats = s" Life ${p.life.size} Deck ${p.deck.size} Trash ${p.trash.size} DON ${p.activeDon}/${p.don}"
   val board = p.board.map { c => 
@@ -42,7 +48,7 @@ def renderPlayer(state: GameState, id: PlayerId): String =
       Option.when(c.playedThisTurn)("new"),
       Option.when(c.attachedDon > 0)(s"+${c.attachedDon} DON")
     ).flatten.mkString(", ")
-    s"  [${c.instanceId}] ${c.card.name} ${powerOf(state,id,CardRef.Char(c.instanceId))} $flags"
+    s"  [${c.instanceId}] ${c.card.name} ${showPower(state, id, CardRef.Char(c.instanceId))} $flags"
   }
   (List(leaderLine, stats) ++ board).mkString("\n")
 
@@ -50,8 +56,8 @@ def renderPlayer(state: GameState, id: PlayerId): String =
 def renderBattle(state: GameState, b: Battle): String =
   val me = state.players(state.turn)
   val foe = state.players(opponent(state.turn))
-  val atk = powerOf(state, state.turn, b.attacker)
-  val dfn = powerOf(state, opponent(state.turn), b.target)
+  val atk = showPower(state, state.turn, b.attacker)
+  val dfn = showPower(state, opponent(state.turn), b.target)
   s"BATTLE: ${showRef(me, b.attacker)} $atk vs ${showRef(foe, b.target)} $dfn"
 
 def render(state: GameState): String =

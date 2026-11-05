@@ -101,3 +101,36 @@ class CombatTest extends EngineSuite:
     assertEquals(s.result, Some(GameResult.Winner(P1)))
     assertEquals(legalActions(s), Nil)
     assertEquals(rejected(s, Action.EndTurn), GameError.GameOver)
+
+  // --- Missing cards (C6, 7-1-3-1-3) ---
+
+  test("powerOf has no answer for a card that isn't in play"):
+    val s = midGame(p1 = player(board = List(inPlay("p1a"))))
+    assertEquals(powerOf(s, P1, CardRef.Char("gone")), None)
+    assertEquals(powerOf(s, P2, CardRef.Char("p1a")), None) // exists, but belongs to the other player
+    assertEquals(powerOf(s, P1, CardRef.Char("p1a")), Some(3000))
+
+  // Phase 4 effects can remove a card mid-battle. Until then, these states are built by hand.
+  def battleWith(battle: Battle, p1: Player = player(), p2: Player = player()): GameState =
+    midGame(p1 = p1, p2 = p2).copy(battle = Some(battle))
+
+  test("if the target left the field, the battle ends with no damage"):
+    val s = run(battleWith(Battle(CardRef.Leader, CardRef.Char("gone"))), Action.NoCounter)
+    assertEquals(s.battle, None)
+    assertEquals(p2(s), player())
+    assertEquals(s.result, None)
+
+  test("if the attacker left the field, the battle ends with no damage"):
+    val s = run(battleWith(Battle(CardRef.Char("gone"), CardRef.Leader), p2 = player(life = 0)), Action.NoCounter)
+    assertEquals(s.battle, None)
+    assertEquals(p2(s).life.size, 0)
+    assertEquals(s.result, None) // a hit at 0 life would have won the game
+
+  test("a missing attacker doesn't fight as a 0-power card"):
+    // Real cards can have 0 power. A made-up 0 for the missing attacker would tie
+    // with this target, and ties go to the attacker, so the target would be K.O.'d.
+    val zero = Character("ZERO", "Zero Power", Set(Color.Red), cost = 1, power = 0)
+    val s = run(battleWith(Battle(CardRef.Char("gone"), CardRef.Char("p2a")),
+                           p2 = player(board = List(inPlay("p2a", card = zero, rested = true)))), Action.NoCounter)
+    assertEquals(p2(s).board.map(_.instanceId), List("p2a"))
+    assertEquals(p2(s).trash, Nil)

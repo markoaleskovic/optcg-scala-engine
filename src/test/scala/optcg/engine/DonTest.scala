@@ -17,11 +17,11 @@ class DonTest extends EngineSuite:
 
   test("each attached DON!! gives +1000 power, but only during its owner's turn"):
     val s = midGame(p1 = player(board = List(inPlay("p1a", don = 2)), leaderDon = 1))
-    assertEquals(powerOf(s, P1, CardRef.Leader), 6000)
-    assertEquals(powerOf(s, P1, CardRef.Char("p1a")), 5000)
+    assertEquals(powerOf(s, P1, CardRef.Leader), Some(6000))
+    assertEquals(powerOf(s, P1, CardRef.Char("p1a")), Some(5000))
     val theirTurn = s.copy(turn = P2)
-    assertEquals(powerOf(theirTurn, P1, CardRef.Leader), 5000)
-    assertEquals(powerOf(theirTurn, P1, CardRef.Char("p1a")), 3000)
+    assertEquals(powerOf(theirTurn, P1, CardRef.Leader), Some(5000))
+    assertEquals(powerOf(theirTurn, P1, CardRef.Char("p1a")), Some(3000))
 
   test("DON!! cannot be attached with no active DON!!"):
     val s = midGame(p1 = player(activeDon = 0))

@@ -16,7 +16,7 @@ class CounterTest extends EngineSuite:
     val s = run(underAttack(List(counter2k)), Action.Counter("K2", CardRef.Leader))
     assertEquals(p2(s).hand, Nil)
     assertEquals(p2(s).trash, List(counter2k))
-    assertEquals(powerOf(s, P2, CardRef.Leader), 7000)
+    assertEquals(powerOf(s, P2, CardRef.Leader), Some(7000))
     assertEquals(actingPlayer(s), P2)
 
   test("a big enough counter stops the hit"):
@@ -64,13 +64,13 @@ class CounterTest extends EngineSuite:
       midGame(p1 = player(leaderDon = 1), p2 = player(hand = List(counter2k), board = List(inPlay("p2a")))),
       Action.Attack(CardRef.Leader, CardRef.Leader), Action.Counter("K2", CardRef.Char("p2a"))
     )
-    assertEquals(powerOf(s0, P2, CardRef.Char("p2a")), 5000)
-    assertEquals(powerOf(s0, P2, CardRef.Leader), 5000)
+    assertEquals(powerOf(s0, P2, CardRef.Char("p2a")), Some(5000))
+    assertEquals(powerOf(s0, P2, CardRef.Leader), Some(5000))
     assertEquals(p2(run(s0, Action.NoCounter)).life.size, 4) // leader still got hit
 
   test("the boost ends with the battle"):
     val s = run(underAttack(List(counter2k)), Action.Counter("K2", CardRef.Leader), Action.NoCounter)
-    assertEquals(powerOf(s, P2, CardRef.Leader), 5000)
+    assertEquals(powerOf(s, P2, CardRef.Leader), Some(5000))
 
   test("a counter can only target the defender's own cards"):
     assertEquals(
