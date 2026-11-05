@@ -12,11 +12,17 @@ case class Continuation(controller: PlayerId, source: CardRef, remaining: List[E
 enum Pending:
   // "you may ..." (8-1-2): Yes runs `effect` then the rest, No runs only the rest
   case YesNo(chooser: PlayerId, effect: Effect, rest: Continuation)
+  // choose targets for `effect`, one at a time (8-4-4): between `min` and `max` of `candidates`,
+  // `chosen` so far in the order picked. Then `effect` applies to them and the rest runs.
+  case ChooseTargets(chooser: PlayerId, candidates: List[Chosen], min: Int, max: Int,
+                     chosen: List[Chosen], effect: Effect, rest: Continuation)
 
   // The player who must answer (any pending kind)
   def decider: PlayerId = this match
-    case YesNo(chooser, _, _) => chooser
+    case YesNo(chooser, _, _)                    => chooser
+    case ChooseTargets(chooser, _, _, _, _, _, _) => chooser
 
   // Effects left after the current one finishes (used when an effect inside All pauses)
   def andThen(more: List[Effect]): Pending = this match
-    case YesNo(c, e, rest) => YesNo(c, e, rest.andThen(more))
+    case YesNo(c, e, rest)       => YesNo(c, e, rest.andThen(more))
+    case p: ChooseTargets        => p.copy(rest = p.rest.andThen(more))

@@ -17,3 +17,10 @@ class RenderTest extends EngineSuite:
     assertEquals(describe(s, Action.Yes), "Yes: Draw 1 card.")
     assertEquals(describe(s, Action.No), "No")
     assert(render(s).contains(s"DECISION for P1: an effect of Lookout [$id] asks \"you may\""))
+
+  test("chosen-target card text"):
+    val f = CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.HasType(CardType.Navy), Predicate.CostAtMost(3)))
+    assertEquals(showEffect(Effect.PowerMod(Target.Choose(f, 1, upTo = true), -2000, Duration.ThisTurn), "This Character"),
+      "Up to 1 of your opponent's {Navy} type Characters with a cost of 3 or less gains -2000 power during this turn.")
+    assertEquals(showEffect(Effect.PowerMod(Target.AllMatching(CardFilter(Side.Yours)), 1000, Duration.ThisTurn), "This Character"),
+      "All of your Characters gain +1000 power during this turn.")

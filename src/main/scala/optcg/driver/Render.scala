@@ -59,6 +59,8 @@ def describe(state: GameState, action: Action): String =
       case Some(Pending.YesNo(_, effect, rest)) => s"Yes: ${showEffect(effect, selfName(rest.source))}"
       case _                                    => "Yes"
     case Action.No                => "No"
+    case Action.Select(owner, ref) => s"Choose ${showRef(state.players(owner), ref)} ($owner)"
+    case Action.DoneSelecting      => "Done choosing"
 
 def renderPlayer(state: GameState, id: PlayerId): String =
   val p = state.players(id)
@@ -104,6 +106,10 @@ def selfName(source: CardRef): String = source match
 def renderPending(state: GameState, p: Pending): String = p match
   case Pending.YesNo(chooser, _, rest) =>
     s"DECISION for $chooser: an effect of ${showRef(state.players(rest.controller), rest.source)} asks \"you may\""
+  case Pending.ChooseTargets(chooser, _, min, max, chosen, effect, rest) =>
+    val howMany = if min == max then s"$max" else s"$min to $max"
+    val picked = if chosen.isEmpty then "none yet" else chosen.map(c => showRef(state.players(c.owner), c.ref)).mkString(", ")
+    s"DECISION for $chooser: choose $howMany for \"${showEffect(effect, selfName(rest.source))}\" (chosen: $picked)"
 
 def renderBattle(state: GameState, b: Battle): String =
   val me = state.players(state.turn)

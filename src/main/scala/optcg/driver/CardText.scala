@@ -22,14 +22,46 @@ def showTiming(t: Timing): String = t match
   case Timing.EndOfYourTurn      => "[End of Your Turn]"
   case Timing.EndOfOpponentsTurn => "[End of Your Opponent's Turn]"
 
+// "your opponent's {Navy} type Characters with a cost of 3 or less"
+def showFilter(f: CardFilter): String =
+  val whose = f.side match
+    case Side.Yours     => "your "
+    case Side.Opponents => "your opponent's "
+    case Side.Either    => ""
+  val kind =
+    if f.kinds == Set(Kind.Leader) then "Leader"
+    else if f.kinds == Set(Kind.Character) then "Characters"
+    else "Leader or Character cards"
+  val before = f.where.collect {
+    case Predicate.HasType(t)      => s"{${t.label}} type"
+    case Predicate.Named(n)        => s"[$n]"
+    case Predicate.HasColor(c)     => c.toString.toLowerCase
+    case Predicate.HasAttribute(a) => s"<${a.label}>"
+    case Predicate.Rested          => "rested"
+    case Predicate.Active          => "active"
+  }
+  val after = f.where.collect {
+    case Predicate.CostAtMost(n)   => s"with a cost of $n or less"
+    case Predicate.PowerAtMost(n)  => s"with $n power or less"
+    case Predicate.TypeContains(p) => s"with a type including \"$p\""
+    case Predicate.NameContains(p) => s"with \"$p\" in their name"
+  }
+  (List(whose.trim).filter(_.nonEmpty) ++ before ++ List(kind) ++ after).mkString(" ")
+
 // `self` is how the card refers to itself: "This Character" or "This Leader"
 def showTarget(t: Target, self: String): String = t match
-  case Target.This              => self
-  case Target.YourLeader        => "Your Leader"
-  case Target.AllYourCharacters => "All of your Characters"
+  case Target.This                     => self
+  case Target.YourLeader               => "Your Leader"
+  case Target.AllYourCharacters        => "All of your Characters"
+  case Target.Choose(f, count, upTo)   => s"${if upTo then "Up to " else ""}$count of ${showFilter(f)}".capitalize
+  case Target.AllMatching(f)           => s"All of ${showFilter(f)}"
 
 def showPowerChange(t: Target, amount: Int, self: String): String =
-  val verb = if t == Target.AllYourCharacters then "gain" else "gains"
+  val plural = t match
+    case Target.AllYourCharacters | Target.AllMatching(_) => true
+    case Target.Choose(_, count, _)                       => count > 1
+    case Target.This | Target.YourLeader                  => false
+  val verb = if plural then "gain" else "gains"
   val sign = if amount >= 0 then "+" else ""
   s"${showTarget(t, self)} $verb $sign$amount power"
 

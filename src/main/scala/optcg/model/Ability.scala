@@ -21,11 +21,14 @@ enum Effect:
   case All(effects: List[Effect]) // several effects in order, top to bottom
   case May(effect: Effect)        // "you may ..." (8-1-2): the controller decides, yes or no
 
-// Which of the controller's cards an effect applies to. No choosing yet (that's 4d).
+// Which cards an effect applies to
 enum Target:
   case This              // the card the ability is on (8-4-4-3)
   case YourLeader
   case AllYourCharacters
+  // the controller chooses `count` matching cards, or up to `count` (8-4-4-1); never in a permanent effect
+  case Choose(filter: CardFilter, count: Int, upTo: Boolean)
+  case AllMatching(filter: CardFilter) // every matching card, no choice
 
 // What must hold for the effect to activate (8-3-2, 8-4-1-1). Checked when it activates.
 enum Condition:

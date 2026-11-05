@@ -72,7 +72,7 @@ def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = act
   case Action.AttachDon(target)                => attachDon(state, target).noEvents
   case Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter => Left(GameError.NoBattle)
   case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => Left(GameError.NotInSetup)
-  case Action.Yes | Action.No => Left(GameError.NoDecision)
+  case Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting => Left(GameError.NoDecision)
 
 // An answer to the pending decision (8-4-4). The decision is cleared, then the rest of the
 // effect runs; runUntilDecision then continues with the queue and the turn.
@@ -81,10 +81,26 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
   (p, action) match
     case (Pending.YesNo(_, effect, rest), Action.Yes) => Right(resolveList(cleared, rest.copy(remaining = effect :: rest.remaining)))
     case (Pending.YesNo(_, _, rest), Action.No)       => Right(resolveList(cleared, rest))
+    case (p: Pending.ChooseTargets, Action.Select(owner, ref)) =>
+      val pick = Chosen(owner, ref)
+      if !p.candidates.contains(pick) || p.chosen.contains(pick) then Left(GameError.IllegalSelection(owner, ref))
+      else
+        val chosen = p.chosen :+ pick
+        // at the maximum there is nothing left to decide, so the effect applies at once
+        if chosen.size == p.max then Right(finishChoice(cleared, p, chosen))
+        else Right(Outcome(state.copy(pending = Some(p.copy(chosen = chosen)))))
+    case (p: Pending.ChooseTargets, Action.DoneSelecting) =>
+      if p.chosen.size < p.min then Left(GameError.SelectionIncomplete(p.min))
+      else Right(finishChoice(cleared, p, p.chosen))
+    case (_, Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting) => Left(GameError.NoDecision)
     case _                                            => Left(GameError.DecisionPending)
 
 def pendingActions(p: Pending): List[Action] = p match
   case Pending.YesNo(_, _, _) => List(Action.Yes, Action.No)
+  case p: Pending.ChooseTargets =>
+    val more = if p.chosen.size < p.max then p.candidates.filterNot(p.chosen.contains).map(c => Action.Select(c.owner, c.ref)) else Nil
+    val done = if p.chosen.size >= p.min then List(Action.DoneSelecting) else Nil
+    more ++ done
 
 // The defender's choices, by battle step (7-1-2 Block, 7-1-3 Counter)
 def battleStep(state: GameState, battle: Battle, action: Action): Either[GameError, Outcome] =
@@ -96,7 +112,7 @@ def battleStep(state: GameState, battle: Battle, action: Action): Either[GameErr
     case (step, Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter) =>
       Left(GameError.WrongBattleStep(step))
     case (_, Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand) => Left(GameError.NotInSetup)
-    case (_, Action.Yes | Action.No) => Left(GameError.NoDecision)
+    case (_, Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting) => Left(GameError.NoDecision)
     case _ => Left(GameError.BattlePending)
 
 // Rule processing (9-2-1): every player who meets a defeat condition loses at once
@@ -279,28 +295,42 @@ def powerOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
   val found: Option[(Int, Int)] = ref match
     case CardRef.Leader   => Some((p.leader.power, p.leaderDon))
     case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => (c.card.power, c.attachedDon))
+  powerBeforePermanents(state, owner, ref).map(_ + permanentPower(state, owner, ref))
+
+// Base power, the DON!! bonus and modifiers, without permanent effects
+def powerBeforePermanents(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
+  val p = state.players(owner)
+  val found: Option[(Int, Int)] = ref match
+    case CardRef.Leader   => Some((p.leader.power, p.leaderDon))
+    case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => (c.card.power, c.attachedDon))
   found.map { (base, don) =>
     val donBonus = if owner == state.turn then don * 1000 else 0
-    base + donBonus + modifierTotal(state, owner, ref) + permanentPower(state, owner, ref)
+    base + donBonus + modifierTotal(state, owner, ref)
   }
 
 // Power from permanent effects (8-1-3-3) on `ref`: every card `owner` has in play adds its
 // permanent Power effects whose conditions hold right now (8-1-3-3-2) and that target `ref`.
 // Calculated, never stored, so it follows the turn, DON!! and cards entering or leaving play.
 // Adding is order-independent, so 8-1-3-3-5's processing order doesn't matter for power.
+// Both players' cards count: "your opponent's Characters −1000" is a permanent effect too.
+// A permanent effect's own filter reads power without permanent effects, so power never
+// depends on itself (a simplification of the processing order in 8-1-3-3-5).
 def permanentPower(state: GameState, owner: PlayerId, ref: CardRef): Int =
-  def permanentsOf(source: CardRef): List[Permanent] =
-    val p = state.players(owner)
+  val target = Chosen(owner, ref)
+  val before: PowerLookup = powerBeforePermanents(state, _, _)
+  def permanentsOf(controller: PlayerId, source: CardRef): List[Permanent] =
+    val p = state.players(controller)
     source match
       case CardRef.Leader   => p.leader.permanents
       case CardRef.Char(id) => p.board.find(_.instanceId == id).toList.flatMap(_.card.permanents)
   val bonuses = for
-    source <- cardsInPlay(state, owner)
-    perm   <- permanentsOf(source)
-    if perm.conditions.forall(conditionMet(state, owner, donGivenTo(state, owner, source), _))
+    controller <- PlayerId.values.toList
+    source     <- cardsInPlay(state, controller)
+    perm       <- permanentsOf(controller, source)
+    if perm.conditions.forall(conditionMet(state, controller, donGivenTo(state, controller, source), _))
     amount <- perm.effect match // a match, so a new kind of permanent effect is flagged here
-      case PermanentEffect.Power(target, amount) =>
-        if targetRefs(state, owner, source, target).contains(ref) then List(amount) else Nil
+      case PermanentEffect.Power(t, amount) =>
+        if fixedTargets(state, controller, source, t, before).contains(target) then List(amount) else Nil
   yield amount
   bonuses.sum
 

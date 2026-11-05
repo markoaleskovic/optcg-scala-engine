@@ -13,6 +13,8 @@ enum Action:
   case NoCounter // defender is done countering
   // Answers to a pending decision (8-4-4)
   case Yes, No // for "you may ..."
+  case Select(owner: PlayerId, ref: CardRef) // choose one more target (in the order picked)
+  case DoneSelecting                         // stop choosing, once at least the minimum is chosen
   // Pregame
   case GoFirst, GoSecond // the flip winner's choice
   case Mulligan, KeepHand

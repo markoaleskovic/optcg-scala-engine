@@ -21,7 +21,11 @@ abstract class EngineSuite extends munit.FunSuite:
       2  -> List(Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(1), Effect.PowerMod(Target.This, 1000, Duration.ThisTurn))),
                          List(Condition.YourTurn))),
       1  -> List(Ability(Timing.OnBlock, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle)))),
+      3  -> List(Ability(Timing.WhenAttacking, Effect.PowerMod(
+              Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = false), 1000, Duration.ThisBattle))),
       4  -> List(Ability(Timing.OnPlay, Effect.Draw(1))),
+      9  -> List(Ability(Timing.OnPlay, Effect.PowerMod(
+              Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3))), 2, upTo = true), -2000, Duration.ThisTurn))),
       5  -> List(Ability(Timing.OnKO, Effect.May(Effect.Draw(1)))),
       6  -> List(Ability(Timing.OnPlay, Effect.May(Effect.Draw(1)))),
       8  -> List(Ability(Timing.OnKO, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn),
@@ -35,7 +39,9 @@ abstract class EngineSuite extends munit.FunSuite:
   val poolPermanents: Map[Int, List[Permanent]] =
     Map(
       3 -> List(Permanent(PermanentEffect.Power(Target.This, 1000), List(Condition.DonAtLeast(1)))),
-      9 -> List(Permanent(PermanentEffect.Power(Target.YourLeader, 1000), List(Condition.OpponentsTurn)))
+      9 -> List(Permanent(PermanentEffect.Power(Target.YourLeader, 1000), List(Condition.OpponentsTurn)),
+                Permanent(PermanentEffect.Power(Target.AllMatching(
+                  CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.PowerAtMost(3000)))), -1000), List(Condition.YourTurn)))
     )
   val poolKeywords: Map[Int, Set[Keyword]] =
     Map(1 -> Set(Keyword.Blocker), 3 -> Set(Keyword.Rush), 6 -> Set(Keyword.DoubleAttack),
