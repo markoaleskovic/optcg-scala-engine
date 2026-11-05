@@ -6,18 +6,31 @@ package optcg.model
 
 // When an auto effect activates (8-1-3-1)
 enum Timing:
-  case OnPlay // 10-2-6-1: when the card is played
+  case OnPlay            // 10-2-6-1: when the card is played
+  case WhenAttacking     // 10-2-5-1: when this card attacks, in the Attack Step
+  case OnOpponentsAttack // 10-2-16-1: when the opponent attacks, after their [When Attacking] effects
+  case OnBlock           // 10-2-15-1: when this card's [Blocker] is activated
 
 // What an effect does. Only effects that need no player decision (no "may", "up to", "choose").
 enum Effect:
   case Draw(n: Int)               // draw n cards, as many as possible (8-1-2)
+  case PowerMod(target: Target, amount: Int, until: Duration) // +/- power for a while (8-1-4-2)
   case All(effects: List[Effect]) // several effects in order, top to bottom
 
-// What must hold for the effect to activate (8-3-2, 8-4-1-1)
-enum Condition:
-  case Always
+// Which of the controller's cards an effect applies to. No choosing yet (that's 4d).
+enum Target:
+  case This              // the card the ability is on (8-4-4-3)
+  case YourLeader
+  case AllYourCharacters
 
-case class Ability(timing: Timing, effect: Effect, condition: Condition = Condition.Always)
+// What must hold for the effect to activate (8-3-2, 8-4-1-1). Checked when it activates.
+enum Condition:
+  case DonAtLeast(x: Int) // [DON!! xX] (10-2-9-1): this card has at least x DON!! given to it
+  case YourTurn           // [Your Turn] (10-2-11-1)
+  case OpponentsTurn      // [Opponent's Turn] (10-2-12-1)
+
+// `conditions` must all hold (8-3-2-1); none means it always activates
+case class Ability(timing: Timing, effect: Effect, conditions: List[Condition] = Nil)
 
 // An auto effect whose timing was met, waiting to be activated and resolved.
 // `source` is the card the ability is on, seen from `controller`'s side.

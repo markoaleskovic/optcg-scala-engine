@@ -60,9 +60,8 @@ class TriggerTest extends EngineSuite:
     assertEquals(s.result, Some(GameResult.Winner(P2)))
     assertEquals(s.queue, Nil)
 
-  // With only Draw available, a second draw from an empty deck looks the same as stopping,
-  // so this can't yet catch All continuing after the game ends. TODO(4c step 3): add a
-  // Draw-then-PowerMod version, where the modifier must not appear.
+  // A second draw from an empty deck looks the same as stopping, so this can't catch All
+  // continuing after the game ends; EffectTest has a Draw-then-PowerMod version that can.
   test("after a deck-out, the rest of the effect doesn't happen"):
     val twice = drawer().copy(abilities = List(Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(1), Effect.Draw(1))))))
     val s0 = midGame(p1 = player(hand = List(twice), deck = 1))

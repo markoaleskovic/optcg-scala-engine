@@ -11,13 +11,33 @@ import optcg.model.*
 // Known deviation until 4d: a player's simultaneous triggers come in a fixed order (leader
 // first, then board order) instead of the order that player chooses.
 
+// The abilities on a card in play; None if it isn't in play
+def abilitiesOf(state: GameState, owner: PlayerId, ref: CardRef): Option[List[Ability]] =
+  val p = state.players(owner)
+  ref match
+    case CardRef.Leader   => Some(p.leader.abilities)
+    case CardRef.Char(id) => p.board.find(_.instanceId == id).map(_.card.abilities)
+
+// Every card a player has in play: leader first, then characters in board order
+def cardsInPlay(state: GameState, owner: PlayerId): List[CardRef] = ownCards(state.players(owner))
+
+// Triggers for `timing` on one card
+def triggersOn(state: GameState, owner: PlayerId, ref: CardRef, timing: Timing): List[Trigger] =
+  abilitiesOf(state, owner, ref).getOrElse(Nil).filter(_.timing == timing).map(Trigger(owner, ref, _))
+
 // The abilities that a batch of events triggers, turn player's first (8-6-1)
 def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
   val found = events.flatMap {
     case GameEvent.CharacterPlayed(owner, id) =>
-      state.players(owner).board.find(_.instanceId == id).toList.flatMap { c =>
-        c.card.abilities.filter(_.timing == Timing.OnPlay).map(Trigger(owner, CardRef.Char(id), _))
-      }
+      triggersOn(state, owner, CardRef.Char(id), Timing.OnPlay)
+    case GameEvent.AttackDeclared(player, attacker, _) =>
+      // the attacker's [When Attacking], then every defender card's [On Your Opponent's Attack]
+      // (10-2-16-1); the turn-player-first sort below keeps that order
+      val defender = opponent(player)
+      triggersOn(state, player, attacker, Timing.WhenAttacking) ++
+        cardsInPlay(state, defender).flatMap(triggersOn(state, defender, _, Timing.OnOpponentsAttack))
+    case GameEvent.Blocked(player, id) =>
+      triggersOn(state, player, CardRef.Char(id), Timing.OnBlock)
     case GameEvent.CardsDrawn(_, _) => Nil
   }
   // sortBy is stable, so each player's triggers keep the order they were found in
@@ -42,24 +62,42 @@ def resolveTriggers(o: Outcome): Outcome =
   drain(enqueue(o.state, o.events), o.events)
 
 // 8-4-1: an auto effect activates only if its source is still in play (8-1-3-1-3)
-// and its conditions are met (8-4-1-1); then it resolves.
+// and all its conditions are met (8-3-2-1, 8-4-1-1); then it resolves.
 def activate(state: GameState, t: Trigger): Outcome =
-  val sourceInPlay = t.source match
-    case CardRef.Leader   => true
-    case CardRef.Char(id) => state.players(t.controller).board.exists(_.instanceId == id)
-  if sourceInPlay && conditionMet(state, t.ability.condition) then resolve(state, t.controller, t.ability.effect)
+  val sourceInPlay = abilitiesOf(state, t.controller, t.source).isDefined
+  if sourceInPlay && t.ability.conditions.forall(conditionMet(state, t.controller, t.source, _))
+  then resolve(state, t.controller, t.source, t.ability.effect)
   else Outcome(state)
 
-def conditionMet(state: GameState, condition: Condition): Boolean = condition match
-  case Condition.Always => true
+def conditionMet(state: GameState, controller: PlayerId, source: CardRef, condition: Condition): Boolean =
+  condition match
+    case Condition.DonAtLeast(x) => donGivenTo(state, controller, source).exists(_ >= x)
+    case Condition.YourTurn      => state.turn == controller
+    case Condition.OpponentsTurn => state.turn != controller
 
-// Carry out an effect for `controller`. Rule processing is immediate (9-1-2): defeat is
-// checked after every part of an effect, and the rest doesn't happen once the game is over.
-def resolve(state: GameState, controller: PlayerId, effect: Effect): Outcome = effect match
+// DON!! given to a card in play (6-5-5); None if it isn't in play
+def donGivenTo(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
+  val p = state.players(owner)
+  ref match
+    case CardRef.Leader   => Some(p.leaderDon)
+    case CardRef.Char(id) => p.board.find(_.instanceId == id).map(_.attachedDon)
+
+// Carry out an effect for `controller`, from the card `source`. Rule processing is immediate
+// (9-1-2): defeat is checked after every part, and the rest doesn't happen once the game is over.
+def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Effect): Outcome = effect match
   case Effect.Draw(n) => drawCards(state, controller, n).map(checkDefeat)
+  case Effect.PowerMod(target, amount, until) =>
+    // "during this battle" means nothing outside a battle, so it doesn't apply then
+    if until == Duration.ThisBattle && state.battle.isEmpty then Outcome(state)
+    else
+      val refs = target match
+        case Target.This              => List(source)
+        case Target.YourLeader        => List(CardRef.Leader)
+        case Target.AllYourCharacters => state.players(controller).board.map(c => CardRef.Char(c.instanceId))
+      Outcome(refs.foldLeft(state)((s, ref) => addModifier(s, Modifier(controller, ref, amount, until))))
   case Effect.All(effects) =>
     effects.foldLeft(Outcome(state)) { (o, e) =>
-      if isOver(o.state) then o else o.flatMap(resolve(_, controller, e))
+      if isOver(o.state) then o else o.flatMap(resolve(_, controller, source, e))
     }
 
 // Draw up to n cards: as many as the deck has (8-1-2, "to the extent possible")

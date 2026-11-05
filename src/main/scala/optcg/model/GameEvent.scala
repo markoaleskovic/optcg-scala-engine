@@ -7,3 +7,5 @@ package optcg.model
 enum GameEvent:
   case CharacterPlayed(owner: PlayerId, instanceId: String)
   case CardsDrawn(player: PlayerId, count: Int)
+  case AttackDeclared(player: PlayerId, attacker: CardRef, target: CardRef) // refs from each side's view
+  case Blocked(player: PlayerId, instanceId: String)

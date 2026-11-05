@@ -8,12 +8,42 @@ import Outcome.noEvents
 def stepWithEvents(state: GameState, action: Action): Either[GameError, Outcome] =
   if isOver(state) then Left(GameError.GameOver)
   else applyAction(state, action).map { o =>
-    // rule processing first, so a player who has already lost triggers nothing (9-1-2),
-    // then the auto effects the action caused (8-1-3-1)
-    resolveTriggers(o.map(checkDefeat))
-      .map(dropStaleModifiers)
-      .map(checkDefeat)
+    // rule processing first, so a player who has already lost triggers nothing (9-1-2)
+    runUntilDecision(o.map(checkDefeat)).map(dropStaleModifiers).map(checkDefeat)
   }
+
+// After an action: resolve the auto effects it caused, then, if the game is at a point that
+// moves on by itself (see `proceed`), take that rules step and resolve what it caused, and so
+// on until a player has to act. Each round only scans the events that are new in that round,
+// so no trigger fires twice.
+def runUntilDecision(fresh: Outcome): Outcome =
+  @annotation.tailrec
+  def loop(fresh: Outcome, earlier: List[GameEvent]): Outcome =
+    val resolved = resolveTriggers(fresh)
+    val events = earlier ++ resolved.events
+    if isOver(resolved.state) then Outcome(resolved.state, events)
+    else proceed(resolved.state) match
+      case Some(next) => loop(next, events)
+      case None       => Outcome(resolved.state, events)
+  loop(fresh, Nil)
+
+// The next rules step when no player input is needed, or None when a player must act
+def proceed(state: GameState): Option[Outcome] = state.battle match
+  case Some(b) if b.step == BattleStep.Attack => Some(Outcome(endAttackStep(state, b)))
+  case _                                      => None
+
+// End of the Attack Step, after its auto effects resolved (7-1-1-3):
+// - if the attacker or target moved areas, go to the End of the Battle (7-1-1-4)
+// - otherwise the Block Step, which only pauses for a usable [Blocker]. The board is public, so
+//   skipping it reveals nothing. (The Counter Step always pauses: skipping it would reveal that
+//   the defender has no counters in hand.)
+def endAttackStep(state: GameState, battle: Battle): GameState =
+  val stillThere = powerOf(state, state.turn, battle.attacker).isDefined &&
+                   powerOf(state, opponent(state.turn), battle.target).isDefined
+  if !stillThere then endBattle(state)
+  else
+    val next = if blockers(state, battle).isEmpty then BattleStep.Counter else BattleStep.Block
+    state.copy(battle = Some(battle.copy(step = next)))
 
 // The same, for callers that only need the state (tests, the text driver)
 def step(state: GameState, action: Action): Either[GameError, GameState] =
@@ -25,24 +55,24 @@ def applyAction(state: GameState, action: Action): Either[GameError, Outcome] =
     case None =>
       if state.phase != Phase.Main then Left(GameError.WrongPhase(Phase.Main, state.phase))
       else state.battle match
-        case Some(battle) => battleStep(state, battle, action).noEvents
+        case Some(battle) => battleStep(state, battle, action)
         case None => mainStep(state, action)
 
 def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = action match
   case Action.EndTurn                          => Right(Outcome(enterPhase(Phase.End, state)))
   case Action.PlayCharacter(cardId, replacing) => playCharacter(state, cardId, replacing)
-  case Action.Attack(a, t)                     => attackWith(state, a, t).noEvents
+  case Action.Attack(a, t)                     => attackWith(state, a, t)
   case Action.AttachDon(target)                => attachDon(state, target).noEvents
   case Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter => Left(GameError.NoBattle)
   case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => Left(GameError.NotInSetup)
 
 // The defender's choices, by battle step (7-1-2 Block, 7-1-3 Counter)
-def battleStep(state: GameState, battle: Battle, action: Action): Either[GameError, GameState] =
+def battleStep(state: GameState, battle: Battle, action: Action): Either[GameError, Outcome] =
   (battle.step, action) match
     case (BattleStep.Block, Action.Block(id))             => block(state, battle, id)
-    case (BattleStep.Block, Action.NoBlock)               => Right(state.copy(battle = Some(battle.copy(step = BattleStep.Counter))))
-    case (BattleStep.Counter, Action.Counter(id, target)) => playCounter(state, battle, id, target)
-    case (BattleStep.Counter, Action.NoCounter)           => Right(resolveBattle(state, battle))
+    case (BattleStep.Block, Action.NoBlock)               => Right(Outcome(state.copy(battle = Some(battle.copy(step = BattleStep.Counter)))))
+    case (BattleStep.Counter, Action.Counter(id, target)) => playCounter(state, battle, id, target).noEvents
+    case (BattleStep.Counter, Action.NoCounter)           => Right(Outcome(resolveBattle(state, battle)))
     case (step, Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter) =>
       Left(GameError.WrongBattleStep(step))
     case (_, Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand) => Left(GameError.NotInSetup)
@@ -105,6 +135,7 @@ def legalActions(state: GameState): List[Action] =
     case None if state.phase != Phase.Main => Nil
     case None => state.battle match
       case Some(b) => b.step match
+        case BattleStep.Attack  => Nil // never seen between steps: the engine moves on by itself
         case BattleStep.Block   => blockActions(state, b)
         case BattleStep.Counter => counterActions(state.players(opponent(state.turn)), b)
       case None =>
@@ -136,11 +167,14 @@ def blockActions(state: GameState, battle: Battle): List[Action] =
 
 // Rest the blocker; it takes the place of the attacked card. Only once per battle (7-1-2-1):
 // the battle moves on to the Counter Step, where Block is no longer accepted.
-def block(state: GameState, battle: Battle, instanceId: String): Either[GameError, GameState] =
+// Emits Blocked, which is what [On Block] (10-2-15-1) listens for.
+def block(state: GameState, battle: Battle, instanceId: String): Either[GameError, Outcome] =
   val ref = CardRef.Char(instanceId)
   for _ <- Either.cond(blockers(state, battle).contains(instanceId), (), GameError.IllegalBlocker(ref))
-  yield updateOpponent(state)(p => rest(p, ref))
-    .copy(battle = Some(battle.copy(target = ref, step = BattleStep.Counter)))
+  yield
+    val blocked = updateOpponent(state)(p => rest(p, ref))
+      .copy(battle = Some(battle.copy(target = ref, step = BattleStep.Counter)))
+    Outcome(blocked).emit(GameEvent.Blocked(opponent(state.turn), instanceId))
 
 // The attacked card is listed first, since it's the usual counter target
 def counterActions(defender: Player, battle: Battle): List[Action] =
@@ -299,7 +333,7 @@ def koCharacter(state: GameState, instanceId: String): GameState =
     p.copy(board = remaining, trash = p.trash ++ koed.map(_.card))
   }
 
-def attackWith(state: GameState, attacker: CardRef, target: CardRef): Either[GameError, GameState] =
+def attackWith(state: GameState, attacker: CardRef, target: CardRef): Either[GameError, Outcome] =
   val active = state.players(state.turn)
   val foe = state.players(opponent(state.turn))
   for
@@ -307,13 +341,11 @@ def attackWith(state: GameState, attacker: CardRef, target: CardRef): Either[Gam
     _ <- Either.cond(attackers(active).contains(attacker), (), GameError.IllegalAttacker(attacker))
     _ <- Either.cond(targets(foe).contains(target), (), GameError.IllegalTarget(target))
   yield
-    // Attack Step, then the Block Step. Block only pauses for a usable [Blocker]: the board is
-    // public, so skipping it reveals nothing. (The Counter Step always pauses, because skipping
-    // it would reveal that the defender has no counters in hand.)
+    // Attack Step (7-1-1): rest the attacker and declare the attack. Its auto effects resolve
+    // in runUntilDecision, then endAttackStep moves on to the Block or Counter Step.
     val attacked = updateActive(state)(p => rest(p, attacker))
-    val battle = Battle(attacker, target, step = BattleStep.Block)
-    val first = if blockers(attacked, battle).isEmpty then BattleStep.Counter else BattleStep.Block
-    attacked.copy(battle = Some(battle.copy(step = first)))
+      .copy(battle = Some(Battle(attacker, target, step = BattleStep.Attack)))
+    Outcome(attacked).emit(GameEvent.AttackDeclared(state.turn, attacker, target))
 
 def isOver(state: GameState): Boolean = state.result.isDefined
 

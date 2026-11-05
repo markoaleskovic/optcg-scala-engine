@@ -15,7 +15,15 @@ abstract class EngineSuite extends munit.FunSuite:
   // A legal 50-card deck: 13 card numbers, 4 copies each except the last (2 copies).
   // A few carry keywords or abilities, so the random playouts exercise them too.
   val poolAbilities: Map[Int, List[Ability]] =
-    Map(4 -> List(Ability(Timing.OnPlay, Effect.Draw(1))))
+    Map(
+      2  -> List(Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(1), Effect.PowerMod(Target.This, 1000, Duration.ThisTurn))),
+                         List(Condition.YourTurn))),
+      4  -> List(Ability(Timing.OnPlay, Effect.Draw(1))),
+      7  -> List(Ability(Timing.WhenAttacking, Effect.PowerMod(Target.This, 1000, Duration.ThisBattle))),
+      10 -> List(Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle))),
+      11 -> List(Ability(Timing.OnBlock, Effect.PowerMod(Target.This, 2000, Duration.ThisBattle),
+                         List(Condition.DonAtLeast(0))))
+    )
   val poolKeywords: Map[Int, Set[Keyword]] =
     Map(1 -> Set(Keyword.Blocker), 3 -> Set(Keyword.Rush), 6 -> Set(Keyword.DoubleAttack),
         9 -> Set(Keyword.Banish), 11 -> Set(Keyword.Blocker), 12 -> Set(Keyword.Unblockable))
