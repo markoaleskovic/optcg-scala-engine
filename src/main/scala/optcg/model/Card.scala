@@ -2,9 +2,10 @@ package optcg.model
 
 //Card
 sealed trait Card:
-  def id: String 
-  def name: String
-  def colors: Set[Color]
+  def id: String            // the card number; the 4-copy limit counts it (5-1-2-3)
+  def name: String          // 2-1
+  def colors: Set[Color]    // 2-3
+  def types: List[CardType] // 2-4, in printed order ("Impel Down/Straw Hat Crew")
 
 // Printed keyword abilities (section 10). The Set is only used for membership checks.
 enum Keyword:
@@ -14,17 +15,20 @@ enum Keyword:
   case Blocker      // 10-1-4-1: rest it in the Block Step to become the target of an attack on one of your other cards
   case Unblockable  // 10-1-7-1: the opponent can't activate [Blocker] against this card's attacks
 
+// Only Leaders and Characters have attributes (2-5-5)
 case class Leader(id: String, name: String, colors: Set[Color], life: Int, power: Int, maxDon: Int = 10,
                   keywords: Set[Keyword] = Set.empty, abilities: List[Ability] = Nil,
-                  permanents: List[Permanent] = Nil) extends Card
+                  permanents: List[Permanent] = Nil,
+                  types: List[CardType] = Nil, attributes: Set[Attribute] = Set.empty) extends Card
 
 case class Character(id: String, name: String, colors: Set[Color], cost: Int, power: Int, counter: Int = 0,
                      keywords: Set[Keyword] = Set.empty, abilities: List[Ability] = Nil,
-                     permanents: List[Permanent] = Nil) extends Card
+                     permanents: List[Permanent] = Nil,
+                     types: List[CardType] = Nil, attributes: Set[Attribute] = Set.empty) extends Card
 
-case class Event(id: String, name: String, colors: Set[Color], cost: Int) extends Card
+case class Event(id: String, name: String, colors: Set[Color], cost: Int, types: List[CardType] = Nil) extends Card
 
-case class Stage(id: String, name: String, colors: Set[Color], cost: Int) extends Card
+case class Stage(id: String, name: String, colors: Set[Color], cost: Int, types: List[CardType] = Nil) extends Card
 
 // What may go in the 50-card deck (5-1-2-1). Leaders can't: Deck(leader, List(leader)) won't compile.
 type DeckCard = Character | Event | Stage

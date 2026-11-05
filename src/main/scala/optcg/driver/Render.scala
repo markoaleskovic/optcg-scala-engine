@@ -13,10 +13,14 @@ def showKeywords(ks: Set[Keyword]): String =
     case Keyword.Unblockable  => " [Unblockable]"
   }.mkString
 
-def showCard(c: Card): String = c match
-  case ch: Character =>
-    s"${ch.name} [${ch.id}] cost ${ch.cost}, power ${ch.power}, counter ${ch.counter}${showKeywords(ch.keywords)}"
-  case other => s"${other.name} [${other.id}]"
+def showCard(c: Card): String =
+  val identity = showIdentity(c) match
+    case ""   => ""
+    case text => s" | $text"
+  c match
+    case ch: Character =>
+      s"${ch.name} [${ch.id}] cost ${ch.cost}, power ${ch.power}, counter ${ch.counter}${showKeywords(ch.keywords)}$identity"
+    case other => s"${other.name} [${other.id}]$identity"
 
 // A card's text, one indented line per ability, under its summary line
 def textLines(c: Card, indent: String): List[String] = cardText(c).map(indent + "  " + _)
@@ -57,7 +61,7 @@ def renderPlayer(state: GameState, id: PlayerId): String =
   val leaderLine = 
     s"$id ${showRef(p, CardRef.Leader)} ${showPower(state, id, CardRef.Leader)}${showKeywords(p.leader.keywords)}" + 
       (if p.leaderRested then " (rested)" else "")
-  val leaderText = textLines(p.leader, " ")
+  val leaderText = (showIdentity(p.leader) match { case "" => Nil; case t => List(s"   $t") }) ++ textLines(p.leader, " ")
   val stats = s" Life ${p.life.size} Deck ${p.deck.size} Trash ${p.trash.size} DON ${p.activeDon}/${p.don}"
   val board = p.board.map { c => 
     val flags = List(

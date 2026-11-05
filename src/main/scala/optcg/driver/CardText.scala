@@ -1,6 +1,7 @@
 package optcg.driver
 
 import optcg.model.*
+import optcg.engine.attributesOf
 
 // Card text from ability data, in the style of printed cards:
 //   "[DON!! x1] [When Attacking] This Character gains +1000 power during this battle."
@@ -48,6 +49,13 @@ def showPermanent(p: Permanent, self: String): String =
   val text = p.effect match
     case PermanentEffect.Power(target, amount) => s"${showPowerChange(target, amount, self)}."
   (p.conditions.map(showCondition) :+ text).mkString(" ")
+
+// The type line and attributes as printed: "Impel Down/Straw Hat Crew <Slash><Strike>".
+// Attributes in declaration order, so the output never depends on Set iteration order.
+def showIdentity(c: Card): String =
+  val types = c.types.map(_.label).mkString("/")
+  val attrs = attributesOf(c).toList.sortBy(_.ordinal).map(a => s"<${a.label}>").mkString
+  List(types, attrs).filter(_.nonEmpty).mkString(" ")
 
 // Every line of text on a card, triggered abilities first
 def cardText(c: Card): List[String] = c match

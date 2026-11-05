@@ -24,3 +24,12 @@ class CardTextTest extends munit.FunSuite:
       abilities = List(Ability(Timing.EndOfYourTurn, Effect.Draw(1))),
       permanents = List(Permanent(PermanentEffect.Power(Target.This, 1000), List(Condition.YourTurn))))
     assertEquals(cardText(l), List("[End of Your Turn] Draw 1 card.", "[Your Turn] This Leader gains +1000 power."))
+
+  test("the type line is printed with slashes, then attributes in a fixed order"):
+    val c = Character("C", "C", Set(Color.Red), cost = 1, power = 1000,
+      types = List(CardType.ImpelDown, CardType.StrawHatCrew), attributes = Set(Attribute.Strike, Attribute.Slash))
+    assertEquals(showIdentity(c), "Impel Down/Straw Hat Crew <Slash><Strike>")
+
+  test("no types or attributes print nothing"):
+    assertEquals(showIdentity(Character("C", "C", Set(Color.Red), cost = 1, power = 1000)), "")
+    assertEquals(showIdentity(Event("E", "E", Set(Color.Red), cost = 1, types = List(CardType.Navy))), "Navy")
