@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~830 lines of engine/driver code, ~1070 lines of tests (120 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) and 4b (Blocker, Unblockable, battle steps) done, 4c (triggered abilities) next. |
+| Size | ~860 lines of engine/driver code, ~1130 lines of tests (128 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) and 4b (Blocker, Unblockable, battle steps) done, 4c (triggered abilities) in progress: step 1 of 7 (modifiers) done. |
 
 ```mermaid
 flowchart LR
@@ -121,7 +121,7 @@ flowchart TB
 
   subgraph core["Functional core: pure and deterministic"]
     engine["optcg.engine<br/>step, legalActions, enterPhase,<br/>Setup.newGame, pregame, Rng,<br/>DeckRules, Action, GameError"]
-    model["optcg.model<br/>GameState, Player, Card,<br/>CardInPlay, CardRef, Battle,<br/>Boost, Pregame, enums"]
+    model["optcg.model<br/>GameState, Player, Card,<br/>CardInPlay, CardRef, Battle,<br/>Modifier, Pregame, enums"]
   end
 
   tests["src/test: munit suites<br/>(package optcg.engine)"]
@@ -144,7 +144,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 |---|---|---|
 | `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`), `Keyword`, `DeckCard` (union type), `Deck`, `Status`, `CardInPlay`, `CardRef` |
 | | `Enums.scala` | `Color`, `Phase`, `PlayerId`, `GameResult` |
-| | `GameState.scala` | `GameState`, `Battle`, `BattleStep`, `Boost`, `Pregame` |
+| | `GameState.scala` | `GameState`, `Battle`, `BattleStep`, `Modifier`, `Duration`, `Pregame` |
 | | `Player.scala` | `Player` |
 | `optcg.engine` | `Engine.scala` | `step`, `applyAction`, `mainStep`, `battleStep`, `checkDefeat`, `legalActions`, play/attack/DON/counter/battle logic, `placeCharacter`, `powerOf`, `actingPlayer` |
 | | `Phases.scala` | `enterPhase` (turn structure), `updatePlayer`/`updateActive`/`updateOpponent`, `opponent` |
@@ -172,6 +172,7 @@ classDiagram
     seed: Long
     battle: Option~Battle~
     pregame: Option~Pregame~
+    modifiers: List~Modifier~
   }
   class Player {
     leader: Leader
@@ -188,7 +189,6 @@ classDiagram
   class Battle {
     attacker: CardRef
     target: CardRef
-    boosts: List~Boost~
     step: BattleStep
   }
   class BattleStep {
@@ -196,9 +196,16 @@ classDiagram
     Block
     Counter
   }
-  class Boost {
+  class Modifier {
+    owner: PlayerId
     target: CardRef
     amount: Int
+    until: Duration
+  }
+  class Duration {
+    <<enum>>
+    ThisBattle
+    ThisTurn
   }
   class Pregame {
     <<enum>>
@@ -254,7 +261,8 @@ classDiagram
   GameState *-- "2" Player
   GameState o-- "0..1" Battle
   GameState o-- "0..1" Pregame
-  Battle *-- "0..*" Boost
+  GameState *-- "0..*" Modifier
+  Modifier --> Duration
   Battle --> BattleStep
   Player *-- "0..5" CardInPlay
   Player --> Leader
@@ -304,7 +312,7 @@ flowchart TD
   D -->|"Some(battle)"| BS["battleStep<br/>(by battle.step)"]
   BS -->|"Block step: Block(id)"| BL["block<br/>rest the Blocker, it becomes the target,<br/>step = Counter"]
   BS -->|"Block step: NoBlock"| NB["step = Counter"]
-  BS -->|"Counter step: Counter"| PCo["playCounter<br/>trash card, add Boost(target, counter)"]
+  BS -->|"Counter step: Counter"| PCo["playCounter<br/>trash card, add a ThisBattle Modifier on target"]
   BS -->|"Counter step: NoCounter"| RB["resolveBattle"]
   BS -->|"battle action in the wrong step"| E6["Left(WrongBattleStep)"]
   BS -->|"anything else"| E4["Left(BattlePending)"]
@@ -357,10 +365,10 @@ sequenceDiagram
   loop zero or more counters
     E-->>D: legalActions = Counter(id, target) per distinct counter card × own Leader/Char (attacked card first), plus NoCounter
     D->>E: Counter(cardId, target)
-    E->>E: trash the card, add Boost(target, card.counter) to the battle
+    E->>E: trash the card, add Modifier(defender, target, card.counter, ThisBattle)
   end
   D->>E: NoCounter
-  E->>E: compare powerOf(attacker) with powerOf(target) (boosts included), then battle = None
+  E->>E: compare powerOf(attacker) with powerOf(target) (modifiers included), then the battle ends and ThisBattle modifiers expire
   alt attacker wins and target is the Leader
     E->>E: attacker wins the game if life is empty, else 1 life card per damage (2 with Double Attack) to hand (to trash with Banish)
   else attacker wins and target is a Character
@@ -373,7 +381,7 @@ sequenceDiagram
   E-->>A: back in Main, the attacker acts again
 ```
 
-Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the DON!! bonus applying **only during the owner's turn**, plus any counter `Boost`s on that card while a battle is open (7-1-3-1-1). `resolveBattle` computes power *before* clearing the battle, otherwise the boosts would be lost. The **Block Step** pauses only when the defender has a usable Blocker. The board is public, so skipping it reveals nothing. The **Counter Step** always pauses, because skipping it would tell the attacker the defender holds no counters. Ties go to the attacker. `powerOf` returns `Option[Int]`: `None` means the card isn't in play, never a made-up 0. If the attacker or target has left the field by the time the battle resolves, there is no Damage Step (7-1-3-1-3). Only effects can cause that, so in vanilla play it shows up only in hand-built tests. `actingPlayer(state)` is the defender while a battle is open, and the turn player otherwise.
+Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the DON!! bonus applying **only during the owner's turn**, plus every `Modifier` on that card (`modifierTotal`). Power can go negative (1-3-6-1). A counter is a `ThisBattle` modifier (7-1-3-1-1). `resolveBattle` computes power *before* ending the battle, because ending it removes `ThisBattle` modifiers (7-1-5). The **Block Step** pauses only when the defender has a usable Blocker. The board is public, so skipping it reveals nothing. The **Counter Step** always pauses, because skipping it would tell the attacker the defender holds no counters. Ties go to the attacker. `powerOf` returns `Option[Int]`: `None` means the card isn't in play, never a made-up 0. If the attacker or target has left the field by the time the battle resolves, there is no Damage Step (7-1-3-1-3). Only effects can cause that, so in vanilla play it shows up only in hand-built tests. `actingPlayer(state)` is the defender while a battle is open, and the turn player otherwise.
 
 ### Legal actions
 
@@ -440,7 +448,7 @@ flowchart TD
 
 ### Phase 2: Combat (`6da5451`, `8dbd6f2`)
 **What:** attack declaration, power comparison, life damage, KO, and the counter step.
-**How:** an attack doesn't resolve immediately. It **opens a `Battle`** stored in `GameState.battle` and returns. This was the engine's first *pending decision*: while the battle is open, `step` sends actions to `battleStep`, and `legalActions` offers only the defender's counter choices. `NoCounter` closes the battle and calls `resolveBattle`. Counter cards are trashed, and their value was added to the battle (later changed to per-card `Boost`s, see below).
+**How:** an attack doesn't resolve immediately. It **opens a `Battle`** stored in `GameState.battle` and returns. This was the engine's first *pending decision*: while the battle is open, `step` sends actions to `battleStep`, and `legalActions` offers only the defender's counter choices. `NoCounter` closes the battle and calls `resolveBattle`. Counter cards are trashed, and their value was added to the battle (later per-card `Boost`s, and since 4c step 1 `ThisBattle` modifiers).
 
 ### Phase 3: Driver and tests (`70efbe7`, `3ea6a3c`)
 **What:** 48 munit tests and the hot-seat text driver.
@@ -521,6 +529,7 @@ flowchart TD
 | `BlockerTest` | 14 | when the Block step happens (rested, `CantBlock`, Unblockable, the attacked card), redirecting the attack, Blocker wins or loses, counters on the Blocker, Double Attack/Banish vs a Blocker, one block per battle, step and blocker rejections |
 | `CounterTest` | 13 | counter boosts on any own card, saving the leader, repeated counters, boost ends with the battle, rejection cases |
 | `DeckTest` | 11 | legal deck, size, copies by card number (reported once), colors incl. multicolor cards and leaders, all errors in a stable order, Leader-in-deck and hand-made `ValidDeck` don't compile |
+| `ModifierTest` | 8 | counters as battle-length modifiers, expiry at end of battle and end of turn (both players), owner-only, adding up with DON!!, negative power, dropped when the card leaves |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
 | `DeterminismTest` | 5 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list |
 
@@ -529,6 +538,7 @@ For each of 20 random games, `DeterminismTest` starts before setup (`freshGame`)
 - board ≤ 5
 - `0 ≤ activeDon ≤ don ≤ maxDon`
 - `legalActions` is empty exactly when the game is over
+- no `ThisBattle` modifier outside a battle, and no modifier on a card that has left the field
 - every action `legalActions` offered was accepted by `step`
 
 A second property test checks the opposite direction: **illegal ⇒ rejected**.
@@ -672,7 +682,7 @@ enum Pending:
 
 `andThen` stores the rest of the effect as data, so resolution can pause and continue on the next `step`. `legalActions` and `actingPlayer` then just read the pending decision.
 
-**3. Modifiers with durations.** "+2000 power this turn" becomes `Modifier(target, amount, expires)` stored in the state. `powerOf` adds up the active modifiers, and phase transitions remove expired ones. The DON!! bonus and the counter `Boost`s on `Battle` can both be expressed as modifiers ("until end of battle").
+**3. Modifiers with durations.** *(Done in 4c step 1.)* "+2000 power this turn" is a `Modifier(owner, target, amount, until)` in `GameState.modifiers`. `powerOf` adds them up. `ThisBattle` modifiers expire at the End of the Battle (7-1-5), and `ThisTurn` ones in the End Phase (6-6-1-3). Counters are `ThisBattle` modifiers. Modifiers on a card that left the field are dropped (3-1-6). The DON!! bonus stays separate, because it follows the DON!! cards, not an effect.
 
 ### Planned effect pipeline
 
@@ -709,13 +719,57 @@ stateDiagram-v2
 |---|---|---|---|---|
 | **4a** ✅ | Keywords: **Rush**, **Double Attack**, **Banish** (`bf12fea`) | `enum Keyword` and `keywords: Set[Keyword] = Set.empty` on `Character` and `Leader`. Rush: `attackers` allows `playedThisTurn` when the card has Rush (the turn ≤ 2 rule still applies). Double Attack: 2 damage, one point at a time. Against 1 life it takes the card but doesn't win. Banish: the life card goes to the trash, not the hand. | none | one suite per keyword, plus keyword cards in the random-playout deck |
 | **4b** ✅ | **Blocker** and battle steps (`035c6e8`), plus **Unblockable** | `Battle` gets a `step` field (Block → Counter). In the Block step the defender may rest an active Blocker to become the new target. New actions are `Block(instanceId)` and `NoBlock`. | `actingPlayer`/`legalActions` switch on the battle step | blocker redirects the attack, rested blockers can't block, `CantBlock` status |
-| **4c** | Triggered abilities with **no choices** ([On Play] draw, [When Attacking] +1000) | `abilities: List[Ability]` on cards, the `Timing`/`Effect` ADTs, `resolve`, and an event → trigger → queue pipeline. | Modifiers with durations (C7); `Battle.boosts` move into them. Pausable phases (C1) for end-of-turn triggers. | each effect in isolation, plus each timing firing exactly once |
+| **4c** ⏳ | Triggered abilities with **no choices** ([On Play] draw, [When Attacking] +1000), plus permanent power effects | see [4c in detail](#4c-in-detail) | Modifiers with durations (done: step 1). Pausable phases (C1) are **not** needed yet and move to 4d. | see the plan |
 | **4d** | **Choices**: "K.O. up to 1 …", "you may …" | the general `Pending`. Pick targets one at a time (`Select(ref)`, then `DoneSelecting`) instead of listing every subset. Effects that play a character onto a full board ask "which one to trash" as a `Pending`, then call `placeCharacter`. | `Battle` and `Pregame` move into `Pending`. Owner-aware helpers (C5). | resolution pauses and continues, invalid choices are rejected, determinism with choices |
 | **4e** | **Costs and conditions**: DON!! ×N, DON!! −N, Once Per Turn, [Activate: Main], trash-as-cost | `Cost` and `Condition` ADTs, checked in `legalActions` *and* `step`. Once Per Turn uses a used-abilities set keyed by instance id, cleared each turn. DON!! −N lowers `don` (back to the DON!! deck). | Instance ids in every zone (C4) if a cost refers to a specific card | cost can't be paid → ability not offered. Once-per-turn resets. |
 | **4f** | **Events**, **Stages**, life **[Trigger]** | `PlayEvent` with [Main] in Main and [Counter] in the counter step. A stage slot on `Player`, where a new stage replaces the old one. When a life card is taken, a `YesNo` pending lets the player activate its [Trigger] instead of adding it to hand. | R7 | each card type end to end, Banish skips Trigger |
 | **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values, validated into `ValidDeck` (R4). Deck-construction text (5-1-2-4) plugs into `maxCopies`. | none | each real card's abilities against its text. Deck validation. |
 
-4a and 4b are done. **4c (triggered abilities with no choices) is next.** **4d is the hardest step**, and the design of `Pending` should be settled before writing it.
+4a and 4b are done. **4c is in progress** (plan below). **4d is the hardest step**, and the design of `Pending` should be settled before writing it.
+
+### 4c in detail
+
+**Scope:** abilities that need **no player decision**. Anything with "may", "up to" or "choose" is a decision (8-1-2, 8-4-4) and waits for 4d. So 4c adds **no new actions**, and `legalActions`, `candidateActions` and the driver menu stay unchanged.
+
+**Rules that shape it** (v1.2.1):
+
+| Rule | Says | Design consequence |
+|---|---|---|
+| 8-1-3-1 | auto effects fire each time their event happens | triggers come from game events |
+| 8-1-3-1-3 | no activation if the source card moved areas first | check that the source is still in play before activating |
+| 10-2-17 | [On K.O.] activates on the field and resolves from the trash | snapshot the card at K.O. time, and check conditions on the snapshot |
+| 3-7-6-1-1, 10-2-1-3 | trashing to make room isn't a K.O. | no [On K.O.] there |
+| 8-6-1, 8-6-1-1 | the turn player's effects first. New triggers wait for the pending ones | a first-in, first-out queue: new triggers go to the back, turn player's first in each batch |
+| 8-6-2 | triggers during damage resolve after all damage | events are collected after the rule finishes |
+| 7-1-1-3, 10-2-16 | [When Attacking], then [On Your Opponent's Attack], resolve before the Block Step | `attackWith` resolves triggers, then decides whether to pause for blocks |
+| 6-6-1-1 → 6-6-1-3 | [End of Your Turn], then [End of Your Opponent's Turn], then "this turn" effects end | that exact sequence in `enterPhase(End)` |
+| 9-1-2 | rule processing is immediate | check for deck-out after each resolved effect |
+| 8-1-3-3 | permanent effects apply all the time while valid | permanent power effects are calculated in `powerOf`, not triggered |
+
+**Data:** `Timing` (OnPlay, WhenAttacking, OnOpponentsAttack, OnBlock, OnKO, EndOfYourTurn, EndOfOpponentsTurn), `Target` (This, YourLeader, AllYourCharacters), `Effect` (Draw, PowerMod, All), `Condition` (Always, DonAtLeast, YourTurn, OpponentsTurn). `Ability(timing, effect, condition)` goes on `Character` and `Leader` as `abilities: List[Ability] = Nil`. Effects are data, not functions.
+
+**Decided design:**
+- **Events are returned, not stored.** Functions that emit events return a small Writer-style `Outcome(state, events)`. A public `stepWithEvents(state, action)` returns `(GameState, List[GameEvent])` for a GUI, network server or AI. `step` stays as a wrapper that drops the events. Why:
+  - every future consumer needs events *out* of `step` (animations, game log, network updates, AI rewards)
+  - the state stays exactly "the position", so equality stays meaningful for AI search and caching
+  - functions that emit events are visible in their types
+  - there's no "remember to clear the list" bug to guard against
+- **The trigger queue lives in `GameState`.** 4d must pause halfway through resolution and continue on the next `step`, and only the state survives between steps. It also keeps every decision point fully described by the state, which RL training relies on. Outside 4d's pauses, the queue is empty between steps.
+- **Known deviation until 4d:** the order of one player's simultaneous triggers is fixed (leader first, then board order) instead of the player's choice (6-6-1-1-3).
+- **Pausing phases (C1) moves to 4d.** Triggers with no choices can resolve inside `enterPhase(End)`.
+- **No loop guard yet.** Draw and PowerMod can't trigger anything (11-1). It's needed once effects can play or K.O. cards.
+
+**Sub-steps:**
+
+| # | Step | Status |
+|---|---|---|
+| 1 | **Modifiers:** `Modifier`/`Duration`/`GameState.modifiers` replace `Battle.boosts`. Expiry at the End of the Battle and in the End Phase. Stale modifiers dropped (3-1-6). | ✅ `f9ea842` |
+| 2 | **Machinery + [On Play] Draw:** the `Ability`/`Effect`/`Timing`/`Condition` data, `Outcome`, `GameEvent`, `GameState.queue`, `resolveTriggers`, `stepWithEvents` | next |
+| 3 | **Attack timings + PowerMod:** [When Attacking] → [On Your Opponent's Attack] → Block decision, [On Block], PowerMod on This/YourLeader/AllYourCharacters, [DON!! xX]/[Your Turn] conditions | |
+| 4 | **[On K.O.]:** snapshot at K.O. time, resolved from the trash, not on a rule trash | |
+| 5 | **End of turn:** the End Phase sequence 6-6-1-1 → 6-6-1-3 | |
+| 6 | **Permanent power effects:** "[DON!! x1] [Your Turn] +1000", calculated in `powerOf` | |
+| 7 | **Decks, driver, README:** ability cards in the sample and random-playout decks, `showAbility` text, docs | |
 
 ---
 
