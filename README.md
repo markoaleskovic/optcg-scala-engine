@@ -14,7 +14,7 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~720 lines of engine/driver code, ~740 lines of tests (86 tests) |
+| Size | ~720 lines of engine/driver code, ~780 lines of tests (87 tests) |
 | Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Only Events/Stages (R7) remain, and they need effects. Phase 4 (effects) next. |
 
 ```mermaid
@@ -393,6 +393,13 @@ flowchart TD
 - `DeckTest` was written first and failed on the old fixture, which broke the 4-copy rule.
 - Both `mixedDeck` (tests) and `SampleDecks.red` (driver) became legal decks with 13 card numbers. The new card ids invalidate replays recorded before this commit.
 
+### Illegal-action test (`267bb31`)
+**What:** C8 closed. `legalActions` and `step` are now checked to agree in both directions. 87 tests.
+**How:**
+- `candidateActions(state)` builds every action shape from the ids that exist in the state (both players, every zone), plus a `"ghost"` id that never exists.
+- At every state of 10 random games, every candidate that `legalActions` doesn't list must be rejected by `step`. That's about 291,000 actions in about 0.2 s, and they hit every reachable `GameError`.
+- Planting a bug (removing the `BoardNotFull` check) makes the test fail on the first game, naming the exact action, seed and turn.
+
 ---
 
 ## Testing
@@ -407,7 +414,7 @@ flowchart TD
 | `CounterTest` | 13 | counter boosts on any own card, saving the leader, repeated counters, boost ends with the battle, rejection cases |
 | `DeckTest` | 11 | legal deck, size, copies by card number (reported once), colors incl. multicolor cards and leaders, all errors in a stable order, Leader-in-deck and hand-made `ValidDeck` don't compile |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
-| `DeterminismTest` | 4 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish |
+| `DeterminismTest` | 5 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list |
 
 For each of 20 random games, `DeterminismTest` starts before setup (`freshGame`), so the random agents also choose the turn order and mulligan. It checks the following after **every** step:
 - each player has exactly 50 cards across all zones
@@ -415,6 +422,11 @@ For each of 20 random games, `DeterminismTest` starts before setup (`freshGame`)
 - `0 ≤ activeDon ≤ don ≤ maxDon`
 - `legalActions` is empty exactly when the game is over
 - every action `legalActions` offered was accepted by `step`
+
+A second property test checks the opposite direction: **illegal ⇒ rejected**.
+- `candidateActions(state)` generates every action shape from the ids in the state, plus a `"ghost"` id. That's far more than is legal.
+- In 10 random games (about 1,400 states and 291,000 off-list actions), `step` must return `Left` for every candidate `legalActions` doesn't list.
+- A coverage check fails if `legalActions` ever offers something the generator can't produce. **When you add an `Action` case, add it to `candidateActions` too.** The coverage check fails until you do.
 
 ---
 
@@ -456,7 +468,7 @@ Fixed in `d816d83`:
 | C5 | **Point of view is hard-coded.** `koCharacter`, `damageLeader` and `playCounter` always act on `opponent(state.turn)`. (`placeCharacter` already takes an explicit `owner`.) | Effects that KO your *own* characters, or that act during the opponent's turn, need an explicit `owner: PlayerId`. |
 | C6 | **Silent fallbacks.** `powerOf` returns 0 for an unknown instance id, and `showRef` prints the raw id. | Hides bugs. Return an `Option`/`Either`, or fail loudly in tests. |
 | C7 | **Statuses never expire.** `Status` has 4 cases, only `CantAttack` is read, and nothing ever removes a status. | Phase 4 needs durations ("until end of turn", "during your opponent's next turn"). |
-| C8 | **`legalActions` and `step` validate separately.** | They can drift apart. The tests check *legal ⇒ accepted* but not *illegal ⇒ rejected*. A property test that fires random malformed actions and expects `Left` would close the gap. |
+| C8 | ~~`legalActions` and `step` validate separately, and only *legal ⇒ accepted* is tested.~~ **Fixed:** `DeterminismTest` also checks *illegal ⇒ rejected* over about 291,000 generated actions. | They still validate separately, but any drift now fails a test. New `Action` cases must be added to `candidateActions`. |
 | C9 | **No public API boundary.** Every helper is a public top-level `def` in `optcg.engine`. | The driver could start depending on internals. Consider `private[engine]` for helpers. |
 | C10 | **Perfect information.** `GameState` holds everything, including hands and deck order, and the driver shows both boards plus the acting player's hand. | That's fine for hot seat. A bot, a network client or a UI needs a per-player *view* that hides secret information. |
 | C11 | **Replay log is `toString` output.** | It's readable but not parseable. A real replay file needs a serializer. |
@@ -607,7 +619,7 @@ Do **4a first**. It adds new rules without new machinery. **4d is the hardest st
 2. **Ordering is always explicit.** Don't let `Set`/`Map` iteration order decide anything in the game (which trigger runs first, which card is chosen). Use `List`, or sort explicitly. Today `Set`s are only used for membership checks (`colors`, `statuses`).
 3. **The seed is threaded through every random operation.** Use `withRng(state)(…)` with the `Rng` functions. It reads `state.seed` and writes the new seed back. If one function uses an ambient or library RNG, replays break.
 4. **Every question to a player is a `Pending` value.** The engine never "asks" in the middle of a function. It stores the question and the rest of the work, then returns.
-5. **`legalActions` lists exactly what `step` accepts.** It's the contract that drivers, bots and the random-playout tests all depend on.
+5. **`legalActions` lists exactly what `step` accepts.** It's the contract that drivers, bots and the random-playout tests all depend on. `DeterminismTest` checks it in both directions, as long as `candidateActions` knows every `Action` case.
 
 **Risks in Phase 4:**
 
