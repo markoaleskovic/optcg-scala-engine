@@ -14,12 +14,12 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~1790 lines of engine/driver code, ~2590 lines of tests (297 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish), 4b (Blocker, Unblockable, battle steps) and 4c (triggered abilities without choices, permanent power effects, events) done. Cards also carry types and attributes (chapter 2). 4d (choices) in progress: steps 1–3 of 6 done (pausing for a decision, "you may" effects; card filters and chosen targets on either side; K.O., Rest and Return to hand by effect; Leader and count conditions, "if" clauses; choosing the order of simultaneous triggers). |
+| Size | ~1810 lines of engine/driver code, ~2630 lines of tests (299 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, once per turn, [Activate: Main], searching the deck and choosing from hand) is next. |
 
 ```mermaid
 flowchart LR
-  P0["Phase 0<br/>Model + setup ✅"] --> P1["Phase 1<br/>Vanilla skeleton ✅"] --> P2["Phase 2<br/>Combat + counters ✅"] --> P3["Phase 3<br/>Tests + driver ✅"] --> P4["Phase 4<br/>Effects ⏳<br/>4a keywords ✅<br/>4b blocker ✅<br/>4c abilities ✅"]
+  P0["Phase 0<br/>Model + setup ✅"] --> P1["Phase 1<br/>Vanilla skeleton ✅"] --> P2["Phase 2<br/>Combat + counters ✅"] --> P3["Phase 3<br/>Tests + driver ✅"] --> P4["Phase 4<br/>Effects ⏳<br/>4a keywords ✅<br/>4b blocker ✅<br/>4c abilities ✅<br/>4d choices ✅"]
 ```
 
 ---
@@ -49,7 +49,7 @@ scala-cli run . -- 7      # play a hot-seat game with seed 7 (default seed: 11)
 scala-cli test .          # run the test suite
 ```
 
-The driver prints the board and a numbered list of every legal action. Type a number to choose an action, or `q` (or Ctrl-D) to quit. The game opens with setup: the coin-flip winner picks going first or second, then each player keeps or mulligans their hand. During setup the prompt is the deciding player's. During a battle, the prompt and the hand shown switch to the defender. Cards show their text under them (e.g. `[On Play] Draw 1 card.`), and after each action the driver prints a short log of what happened, built from the engine's events (`· P1 plays Navigator [c7]`, `· P1 draws 1 card`). At the end, the driver prints the seed and the full action history, which together reproduce the game exactly.
+The driver prints the board and a numbered list of every legal action. Type a number to choose an action, or `q` (or Ctrl-D) to quit. The game opens with setup: the coin-flip winner picks going first or second, then each player keeps or mulligans their hand. During setup the prompt is the deciding player's. During a battle, the prompt and the hand shown switch to the defender. Cards show their text under them (e.g. `[On Play] Draw 1 card.`), and after each action the driver prints a short log of what happened, built from the engine's events (`· P1 plays Navigator [c7]`, `· P1 draws 1 card`). When an effect needs a decision, a `DECISION for P…` line explains it and the numbered options are the answers: yes/no, which card to choose (from either side, with its owner), or which of your simultaneous effects resolves first. The prompt switches to whoever must decide. At the end, the driver prints the seed and the full action history, which together reproduce the game exactly.
 
 ---
 
@@ -717,6 +717,16 @@ flowchart TD
 - The random games ask 271 times, 113 of them to the non-turn player, with up to 6 options.
 - Five planted bugs were caught. "Rest of the group sent to the back" only failed once a test had the other player's group waiting, so that test was added.
 
+### Phase 4d step 6: 4d cards in the sample deck (`1cf1ed5`)
+**What:** the driver's sample deck uses every 4d feature, so choices can be played by hand. 299 tests. **This completes 4d.**
+**How:**
+- New card text: Lookout (count condition), Gunner (a second [When Attacking] with a chosen target, so an order question comes up), Swordsman (K.O.), Raider (Rest), First Mate (may on [On K.O.], answered by the owner), Captain (Leader condition on [On K.O.]), Admiral (Return to hand, either side).
+- `SampleDeckTest`: the deck is legal, and 15 random games with it finish, accept every listed action, keep all 50 cards and reach all three kinds of decision.
+- A scripted driver session played a full game, including a player returning their own character.
+
+### Phase 4d in summary
+Effects can now ask questions and wait for the answer: "you may …" (8-1-2), chosen targets on either side, one card at a time (8-4-4), and the order of a player's simultaneous triggers (6-6-1-1-3/4, 8-6-1-1). Resolution stops partway with a `Pending` and a `Continuation`, and the End Phase and battle steps wait for it (C1). New effects: K.O., Rest and Return to hand, `If` clauses, and Leader and count conditions. Forced choices are made automatically. The fixed trigger order from 4c is gone. 4d added 76 tests (223 → 299), and every rule was checked by planting a bug, which led to new tests four times.
+
 ### Phase 4c in summary
 Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Opponent's Attack], [On Block], [On K.O.], [End of Your Turn], [End of Your Opponent's Turn]) with Draw and PowerMod effects, [DON!! xX] / [Your Turn] / [Opponent's Turn] conditions, and permanent power effects. They resolve in rule order through the trigger queue and the run-until-a-decision loop. `stepWithEvents` reports everything that happened. 4c added 81 tests (128 → 209), and every rule was checked by planting a bug. Effects that need a decision ("may", "up to", "choose") are next, in 4d.
 
@@ -755,6 +765,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `DeterminismTest` | 6 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change |
 | `EventTest` | 6 | new turn (start, draw, DON!!), DON!! cap, first turn, leader damage with Double Attack, Banish, 1 and 0 life |
 | `RenderTest` (`optcg.driver`) | 6 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options |
+| `SampleDeckTest` (`optcg.driver`) | 2 | the sample deck is legal; random games with it finish cleanly and reach every kind of decision |
 | `CardTextTest` (`optcg.driver`) | 6 | card text for abilities, combined effects, permanent effects, leaders, the type line and attributes |
 | `IdentityTest` | 12 | the six attributes, unique type labels that round-trip, unknown labels rejected, [Name] / partial name / {Type} / partial type / <Attribute> with case-sensitivity, Events and Stages, the typo check |
 
@@ -898,7 +909,7 @@ case class Ability(timing: Timing, effect: Effect,
 
 One `resolve(state, source, effect)` function interprets them. Why data and not lambdas (`GameState => GameState`)? The determinism tests compare whole states with `==`, and for functions `==` only compares references. Data can also be printed, logged, saved in replays, and loaded from files.
 
-**2. One general pending decision.** *(Next, in 4d. The trigger queue in `GameState` and the `proceed` loop are where resolution will pause.)* `Battle` already pauses the game waiting for a player, so generalize it:
+**2. One general pending decision.** *(Done in 4d: `Pending` with `YesNo`, `ChooseTargets` and `OrderTriggers`, plus a `Continuation`; see [Events and triggered abilities](#events-and-triggered-abilities). The sketch below was the original plan.)* `Battle` already pauses the game waiting for a player, so generalize it:
 
 ```scala
 enum Pending:
@@ -913,7 +924,7 @@ enum Pending:
 
 ### Effect pipeline
 
-Implemented in 4c, except the "needs a choice" branch, which is 4d:
+Implemented: the main path in 4c, the "needs a choice" branch in 4d.
 
 ```mermaid
 flowchart TD
@@ -949,12 +960,12 @@ stateDiagram-v2
 | **4a** ✅ | Keywords: **Rush**, **Double Attack**, **Banish** (`bf12fea`) | `enum Keyword` and `keywords: Set[Keyword] = Set.empty` on `Character` and `Leader`. Rush: `attackers` allows `playedThisTurn` when the card has Rush (the turn ≤ 2 rule still applies). Double Attack: 2 damage, one point at a time. Against 1 life it takes the card but doesn't win. Banish: the life card goes to the trash, not the hand. | none | one suite per keyword, plus keyword cards in the random-playout deck |
 | **4b** ✅ | **Blocker** and battle steps (`035c6e8`), plus **Unblockable** | `Battle` gets a `step` field (Block → Counter). In the Block step the defender may rest an active Blocker to become the new target. New actions are `Block(instanceId)` and `NoBlock`. | `actingPlayer`/`legalActions` switch on the battle step | blocker redirects the attack, rested blockers can't block, `CantBlock` status |
 | **4c** ✅ | Triggered abilities with **no choices** ([On Play] draw, [When Attacking] +1000), plus permanent power effects | see [4c in detail](#4c-in-detail) | Modifiers with durations (done: step 1). Pausable phases (C1) are **not** needed yet and move to 4d. | see the plan |
-| **4d** ⏳ | **Choices**: "you may …", "K.O. up to 1 …", chosen targets on either side, the order of simultaneous triggers | see [4d in detail](#4d-in-detail) | `Pending` with a continuation; pausable phases and battle steps (C1); owner-aware helpers (C5) | see the plan |
+| **4d** ✅ | **Choices**: "you may …", "K.O. up to 1 …", chosen targets on either side, the order of simultaneous triggers | see [4d in detail](#4d-in-detail) | `Pending` with a continuation; pausable phases and battle steps (C1); owner-aware helpers (C5) | see the plan |
 | **4e** | **Costs and conditions**: DON!! ×N, DON!! −N, Once Per Turn, [Activate: Main], trash-as-cost | `Cost` and `Condition` ADTs, checked in `legalActions` *and* `step`. Once Per Turn uses a used-abilities set keyed by instance id, cleared each turn. DON!! −N lowers `don` (back to the DON!! deck). | Instance ids in every zone (C4) if a cost refers to a specific card | cost can't be paid → ability not offered. Once-per-turn resets. |
 | **4f** | **Events**, **Stages**, life **[Trigger]** | `PlayEvent` with [Main] in Main and [Counter] in the counter step. A stage slot on `Player`, where a new stage replaces the old one. When a life card is taken, a `YesNo` pending lets the player activate its [Trigger] instead of adding it to hand. | R7 | each card type end to end, Banish skips Trigger |
 | **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values, validated into `ValidDeck` (R4). Deck-construction text (5-1-2-4) plugs into `maxCopies`. | none | each real card's abilities against its text. Deck validation. |
 
-4a, 4b and 4c are done, plus card identity (types and attributes). **4d (choices) is next.** **4d is the hardest step**, and the design of `Pending` should be settled before writing it.
+4a–4d are done, plus card identity (types and attributes). **4e is next.**
 
 ### 4c in detail
 
@@ -1035,7 +1046,7 @@ stateDiagram-v2
 | 3 | **K.O. / Rest / ReturnToHand by effect** (either side, C5) | ✅ `b35f91d` |
 | 4 | **Leader conditions:** `Condition.LeaderMatches` | ✅ `d40d9b6` |
 | 5 | **Order of simultaneous triggers** (`ResolveFirst`) | ✅ `7b4be4b` |
-| 6 | **Decks, driver, README** | next |
+| 6 | **Decks, driver, README** | ✅ `1cf1ed5` |
 
 **Not in 4d:** costs and "you may [cost]:" effects, once per turn, choosing from hand or deck (4e); Events, Stages, [Trigger] (4f); replacement effects (8-1-3-4); an infinite-loop guard (11-1).
 
