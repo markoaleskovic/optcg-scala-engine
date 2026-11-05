@@ -34,9 +34,10 @@ flowchart LR
 6. [What has been done, phase by phase](#what-has-been-done-phase-by-phase)
 7. [Testing](#testing)
 8. [Known problems and rule deviations](#known-problems-and-rule-deviations)
-9. [Phase 4 plan: effects](#phase-4-plan-effects)
-10. [Critical constraints and risks](#critical-constraints-and-risks)
-11. [Beyond Phase 4](#beyond-phase-4)
+9. [Next: deck validation (R4)](#next-deck-validation-r4)
+10. [Phase 4 plan: effects](#phase-4-plan-effects)
+11. [Critical constraints and risks](#critical-constraints-and-risks)
+12. [Beyond Phase 4](#beyond-phase-4)
 
 ---
 
@@ -412,7 +413,7 @@ Checked against the official *Comprehensive Rules*.
 
 | # | Rule | Engine today | Official |
 |---|---|---|---|
-| R4 | Deck building | no validation (**next up**) | exactly 50 cards, max 4 copies per card number, colors must match the leader. `SampleDecks.red` (16 Scouts) and the test deck break the 4-copy rule |
+| R4 | Deck building | no validation (**next up**, see [the plan](#next-deck-validation-r4)) | exactly 50 cards, only Characters/Events/Stages, max 4 copies per card number, every card color on the leader. `SampleDecks.red` (16 Scouts) and the test deck break the 4-copy rule |
 | R7 | Events and Stages | exist in the model but can't be played. They're dead cards if put in a deck | playable with their effects (Phase 4) |
 
 Fixed in `7502ea9`:
@@ -442,6 +443,55 @@ Fixed in `7502ea9`:
 | C10 | **Perfect information.** `GameState` holds everything, including hands and deck order, and the driver shows both boards plus the acting player's hand. | That's fine for hot seat. A bot, a network client or a UI needs a per-player *view* that hides secret information. |
 | C11 | **Replay log is `toString` output.** | It's readable but not parseable. A real replay file needs a serializer. |
 | C12 | An empty `project/` directory is left over in the root. | Harmless (git ignores empty directories). It can be deleted. |
+
+---
+
+## Next: deck validation (R4)
+
+**Goal:** a game can only start with a legal deck, and an illegal deck reports every problem at once.
+
+### The rules
+
+| Rule | Text | Engine check |
+|---|---|---|
+| 5-1-2 | 1 Leader, a deck of **exactly 50** cards, 10 DON!! | `cards.size == 50` |
+| 5-1-2-1 | the deck holds only Characters, Events and Stages | the type system: `Deck(leader, List(leader))` doesn't compile |
+| 5-1-2-2 | "Cards of a color not included on the Leader card cannot be added" | `card.colors.subsetOf(leader.colors)` |
+| 5-1-2-3 | max 4 cards with the same **card number** | count by `Card.id` |
+| 5-1-2-4 | card text can replace these rules | later (4g): `MaxCopies` becomes `maxCopies(card, deck)` |
+
+- **Multicolor cards:** 2-3-5 treats a multicolor card as *every* one of its colors. A Red/Green card is also Green, so it can't go in a mono-Red Leader deck. A Red/Green Leader accepts Red, Green and Red/Green cards. The check is `subsetOf`, not "shares a color".
+- **Card numbers:** the copy limit counts card numbers (2-14-2), not names. `Card.id` must stay the card number (e.g. `OP01-016`), which alternate arts share.
+
+### Design
+
+```mermaid
+flowchart LR
+  d["Deck<br/>(leader, List[DeckCard])"] --> f["ValidDeck.from"]
+  f --> e["deckErrors(deck)"]
+  e -->|"Nil"| ok["Right(ValidDeck)"]
+  e -->|"errors"| bad["Left(List[DeckError])"]
+  ok --> ng["Setup.newGame(ValidDeck, ValidDeck, seed)"]
+```
+
+1. **`type DeckCard = Character | Event | Stage`** (a Scala 3 union type), and `Deck.cards: List[DeckCard]`. A Leader in a deck becomes a compile error. `Player` zones stay `List[Card]`.
+2. **`engine/DeckRules.scala`:**
+   - `enum DeckError { WrongSize(actual), WrongColor(cardId, colors), TooManyCopies(cardId, count) }`.
+   - `deckErrors(deck): List[DeckError]` checks size, then colors, then copies, and returns *all* errors instead of stopping at the first. Errors are reported once per card number, in the order the cards first appear (`distinctBy(_.id)`, not `groupBy`, whose `Map` order is arbitrary).
+3. **Parse, don't validate:** `final case class ValidDeck private (deck: Deck)`. The private constructor also hides `apply` and `copy`. The only way to get one is `ValidDeck.from(deck): Either[List[DeckError], ValidDeck]`.
+4. **`Setup.newGame(deck1: ValidDeck, deck2: ValidDeck, seed)`**, so the engine can never start a game with an illegal deck. The driver validates `SampleDecks.red` and prints the errors if it's illegal.
+
+### Steps
+
+| Step | Change | Tests |
+|---|---|---|
+| 1 | `DeckCard` union type in `Card.scala` | still compiles, all green |
+| 2 | `DeckRules.scala`: `DeckError`, `deckErrors`, `ValidDeck` | — |
+| 3 | `DeckTest`, written first, so it fails on today's illegal `mixedDeck` | legal deck; 49/51 cards; 5 copies reported once; off-color; multicolor card vs mono and dual-color leader; all errors together in a stable order; a Leader in a deck doesn't compile (munit `compileErrors`) |
+| 4 | legal fixtures: `mixedDeck` = 13 card numbers (12 × 4 + 1 × 2); `SampleDecks.red` = a 13-card red curve | all green |
+| 5 | `Setup.newGame` takes `ValidDeck`; `EngineSuite.valid(deck)` helper fails the test on an illegal fixture; driver validates | all green, random playouts still finish |
+
+**Not in scope:** ban lists belong to a tournament format, not the rules. Add them later as a parameter (`deckErrors(deck, banned)`) if needed.
 
 ---
 
@@ -525,7 +575,7 @@ stateDiagram-v2
 | **4d** | **Choices**: "K.O. up to 1 …", "you may …" | the general `Pending`. Pick targets one at a time (`Select(ref)`, then `DoneSelecting`) instead of listing every subset. Effects that play a character onto a full board ask "which one to trash" as a `Pending`, then call `placeCharacter`. | `Battle` and `Pregame` move into `Pending`. Owner-aware helpers (C5). | resolution pauses and continues, invalid choices are rejected, determinism with choices |
 | **4e** | **Costs and conditions**: DON!! ×N, DON!! −N, Once Per Turn, [Activate: Main], trash-as-cost | `Cost` and `Condition` ADTs, checked in `legalActions` *and* `step`. Once Per Turn uses a used-abilities set keyed by instance id, cleared each turn. DON!! −N lowers `don` (back to the DON!! deck). | Instance ids in every zone (C4) if a cost refers to a specific card | cost can't be paid → ability not offered. Once-per-turn resets. |
 | **4f** | **Events**, **Stages**, life **[Trigger]** | `PlayEvent` with [Main] in Main and [Counter] in the counter step. A stage slot on `Player`, where a new stage replaces the old one. When a life card is taken, a `YesNo` pending lets the player activate its [Trigger] instead of adding it to hand. | R7 | each card type end to end, Banish skips Trigger |
-| **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values. Add a pure `validateDeck` (R4). | none | each real card's abilities against its text. Deck validation. |
+| **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values, validated into `ValidDeck` (R4). Deck-construction text (5-1-2-4) plugs into `maxCopies`. | none | each real card's abilities against its text. Deck validation. |
 
 Do **4a first**. It adds new rules without new machinery. **4d is the hardest step**, and the design of `Pending` should be settled before writing it.
 
