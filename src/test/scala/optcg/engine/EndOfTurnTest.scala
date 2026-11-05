@@ -3,7 +3,7 @@ package optcg.engine
 import optcg.model.*
 import PlayerId.{P1, P2}
 import Duration.ThisTurn
-import GameEvent.{CardsDrawn, EndPhase}
+import GameEvent.{CardsDrawn, EndPhase, TurnStarted}
 
 // The End Phase (6-6): [End of Your Turn] (10-2-7-1), then [End of Your Opponent's Turn]
 // (10-2-8-1), then "this turn" effects end, then the turn passes
@@ -19,17 +19,18 @@ class EndOfTurnTest extends EngineSuite:
     val o = endTurn(midGame(p1 = player(board = List(inPlay("p1e", card = ender(Timing.EndOfYourTurn))))))
     assertEquals(p1(o.state).hand.size, 1)
     assertEquals(o.state.turn, P2)
-    assertEquals(o.events, List(EndPhase(P1), CardsDrawn(P1, 1)))
+    // the End Phase and its effect, then P2's turn starts and P2 draws (DON!! is already at 10)
+    assertEquals(o.events, List(EndPhase(P1), CardsDrawn(P1, 1), TurnStarted(P2, 4), CardsDrawn(P2, 1)))
 
   test("[End of Your Opponent's Turn] fires for the other player"):
     val o = endTurn(midGame(p2 = player(board = List(inPlay("p2e", card = ender(Timing.EndOfOpponentsTurn))))))
-    assertEquals(o.events, List(EndPhase(P1), CardsDrawn(P2, 1)))
+    assertEquals(o.events, List(EndPhase(P1), CardsDrawn(P2, 1), TurnStarted(P2, 4), CardsDrawn(P2, 1)))
 
   test("[End of Your Turn] effects come before [End of Your Opponent's Turn] (6-6-1-1-2)"):
     // both trigger on the same EndPhase event; P1's [End of Your Turn] must resolve first
     val s = midGame(p1 = player(board = List(inPlay("p1e", card = ender(Timing.EndOfYourTurn)))),
                     p2 = player(board = List(inPlay("p2e", card = ender(Timing.EndOfOpponentsTurn)))))
-    assertEquals(endTurn(s).events, List(EndPhase(P1), CardsDrawn(P1, 1), CardsDrawn(P2, 1)))
+    assertEquals(endTurn(s).events, List(EndPhase(P1), CardsDrawn(P1, 1), CardsDrawn(P2, 1), TurnStarted(P2, 4), CardsDrawn(P2, 1)))
 
   test("each fires only in the matching End Phase, once (6-6-1-1-1)"):
     val mine = midGame(p1 = player(board = List(inPlay("p1e", card = ender(Timing.EndOfYourTurn)))))
@@ -63,7 +64,7 @@ class EndOfTurnTest extends EngineSuite:
   // resolve, and only end in finishTurn (6-6-1-3 comes after 6-6-1-1).
   test("\"this turn\" effects still apply during the End Phase's auto effects"):
     val s = midGame().copy(modifiers = List(Modifier(P1, CardRef.Leader, 1000, ThisTurn)))
-    val endPhase = enterPhase(Phase.End, s)
+    val endPhase = enterPhase(Phase.End, s).state
     assertEquals(endPhase.phase, Phase.End)
     assertEquals(powerOf(endPhase, P1, CardRef.Leader), Some(6000))
-    assertEquals(finishTurn(endPhase).modifiers, Nil)
+    assertEquals(finishTurn(endPhase).state.modifiers, Nil)

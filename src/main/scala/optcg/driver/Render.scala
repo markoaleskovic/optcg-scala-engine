@@ -18,6 +18,9 @@ def showCard(c: Card): String = c match
     s"${ch.name} [${ch.id}] cost ${ch.cost}, power ${ch.power}, counter ${ch.counter}${showKeywords(ch.keywords)}"
   case other => s"${other.name} [${other.id}]"
 
+// A card's text, one indented line per ability, under its summary line
+def textLines(c: Card, indent: String): List[String] = cardText(c).map(indent + "  " + _)
+
 
 // Display only. A ref or power that can't be found is shown as an obvious marker, never a plausible value.
 def missing(id: String): String = s"<missing $id>"
@@ -54,6 +57,7 @@ def renderPlayer(state: GameState, id: PlayerId): String =
   val leaderLine = 
     s"$id ${showRef(p, CardRef.Leader)} ${showPower(state, id, CardRef.Leader)}${showKeywords(p.leader.keywords)}" + 
       (if p.leaderRested then " (rested)" else "")
+  val leaderText = textLines(p.leader, " ")
   val stats = s" Life ${p.life.size} Deck ${p.deck.size} Trash ${p.trash.size} DON ${p.activeDon}/${p.don}"
   val board = p.board.map { c => 
     val flags = List(
@@ -61,10 +65,28 @@ def renderPlayer(state: GameState, id: PlayerId): String =
       Option.when(c.playedThisTurn)("new"),
       Option.when(c.attachedDon > 0)(s"+${c.attachedDon} DON")
     ).flatten.mkString(", ")
-    s"  [${c.instanceId}] ${c.card.name} ${showPower(state, id, CardRef.Char(c.instanceId))}${showKeywords(c.card.keywords)} $flags"
-  }
-  (List(leaderLine, stats) ++ board).mkString("\n")
+    s"  [${c.instanceId}] ${c.card.name} ${showPower(state, id, CardRef.Char(c.instanceId))}${showKeywords(c.card.keywords)} $flags" ::
+      textLines(c.card, "  ")
+  }.flatten
+  (leaderLine :: leaderText ++ (stats :: board)).mkString("\n")
 
+
+// One log line per event, read against the state after the step (the K.O. carries its own snapshot)
+def describeEvent(after: GameState, e: GameEvent): String =
+  def name(owner: PlayerId, ref: CardRef) = showRef(after.players(owner), ref)
+  def cards(n: Int) = s"$n card${if n == 1 then "" else "s"}"
+  e match
+    case GameEvent.CharacterPlayed(owner, id)     => s"$owner plays ${name(owner, CardRef.Char(id))}"
+    case GameEvent.CardsDrawn(p, n)               => s"$p draws ${cards(n)}"
+    case GameEvent.AttackDeclared(p, a, t)        => s"$p attacks ${name(opponent(p), t)} with ${name(p, a)}"
+    case GameEvent.Blocked(p, id)                 => s"$p blocks with ${name(p, CardRef.Char(id))}"
+    case GameEvent.CharacterKOd(owner, card)      => s"$owner's ${card.card.name} [${card.instanceId}] is K.O.'d"
+    case GameEvent.EndPhase(p)                    => s"$p's End Phase"
+    case GameEvent.TurnStarted(p, n)              => s"Turn $n starts: $p"
+    case GameEvent.DonAdded(p, n)                 => s"$p adds $n DON!!"
+    case GameEvent.LeaderDamaged(p, 0, _)         => s"$p's Leader takes damage with no life left"
+    case GameEvent.LeaderDamaged(p, n, banished)  =>
+      s"$p loses ${cards(n)} of life${if banished then " to the trash (Banish)" else " to hand"}"
 
 def renderBattle(state: GameState, b: Battle): String =
   val me = state.players(state.turn)
@@ -80,6 +102,6 @@ def render(state: GameState): String =
     case Some(Pregame.Mulligan(p))    => s"\n=== Setup: $p, keep or mulligan? ==="
     case None                         => s"\n=== Turn ${state.turnCount}, ${state.turn}'s turn ==="
   val battle = state.battle.map(renderBattle(state, _)).toList
-  val hand = s"$acting hand:" :: state.players(acting).hand.map(c => " " + showCard(c))
+  val hand = s"$acting hand:" :: state.players(acting).hand.flatMap(c => (" " + showCard(c)) :: textLines(c, " "))
   (List(header, renderPlayer(state,opponent(state.turn)), "", renderPlayer(state, state.turn)) ++ battle ++ hand)
     .mkString("\n")

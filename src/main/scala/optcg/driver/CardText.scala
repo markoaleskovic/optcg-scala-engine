@@ -1,0 +1,56 @@
+package optcg.driver
+
+import optcg.model.*
+
+// Card text from ability data, in the style of printed cards:
+//   "[DON!! x1] [When Attacking] This Character gains +1000 power during this battle."
+// Pure string building. Every enum is matched in full, so a new kind of effect, timing or
+// condition is flagged here by the compiler until it has text.
+
+def showCondition(c: Condition): String = c match
+  case Condition.DonAtLeast(x) => s"[DON!! x$x]"
+  case Condition.YourTurn      => "[Your Turn]"
+  case Condition.OpponentsTurn => "[Opponent's Turn]"
+
+def showTiming(t: Timing): String = t match
+  case Timing.OnPlay             => "[On Play]"
+  case Timing.WhenAttacking      => "[When Attacking]"
+  case Timing.OnOpponentsAttack  => "[On Your Opponent's Attack]"
+  case Timing.OnBlock            => "[On Block]"
+  case Timing.OnKO               => "[On K.O.]"
+  case Timing.EndOfYourTurn      => "[End of Your Turn]"
+  case Timing.EndOfOpponentsTurn => "[End of Your Opponent's Turn]"
+
+// `self` is how the card refers to itself: "This Character" or "This Leader"
+def showTarget(t: Target, self: String): String = t match
+  case Target.This              => self
+  case Target.YourLeader        => "Your Leader"
+  case Target.AllYourCharacters => "All of your Characters"
+
+def showPowerChange(t: Target, amount: Int, self: String): String =
+  val verb = if t == Target.AllYourCharacters then "gain" else "gains"
+  val sign = if amount >= 0 then "+" else ""
+  s"${showTarget(t, self)} $verb $sign$amount power"
+
+def showDuration(d: Duration): String = d match
+  case Duration.ThisBattle => "during this battle"
+  case Duration.ThisTurn   => "during this turn"
+
+def showEffect(e: Effect, self: String): String = e match
+  case Effect.Draw(n)                         => s"Draw $n card${if n == 1 then "" else "s"}."
+  case Effect.PowerMod(target, amount, until) => s"${showPowerChange(target, amount, self)} ${showDuration(until)}."
+  case Effect.All(effects)                    => effects.map(showEffect(_, self)).mkString(" Then, ")
+
+def showAbility(a: Ability, self: String): String =
+  (a.conditions.map(showCondition) :+ showTiming(a.timing)).mkString(" ") + " " + showEffect(a.effect, self)
+
+def showPermanent(p: Permanent, self: String): String =
+  val text = p.effect match
+    case PermanentEffect.Power(target, amount) => s"${showPowerChange(target, amount, self)}."
+  (p.conditions.map(showCondition) :+ text).mkString(" ")
+
+// Every line of text on a card, triggered abilities first
+def cardText(c: Card): List[String] = c match
+  case ch: Character => ch.abilities.map(showAbility(_, "This Character")) ++ ch.permanents.map(showPermanent(_, "This Character"))
+  case l: Leader     => l.abilities.map(showAbility(_, "This Leader")) ++ l.permanents.map(showPermanent(_, "This Leader"))
+  case _             => Nil

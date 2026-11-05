@@ -28,8 +28,10 @@ def gameLoop(state: GameState, history: Vector[Action], seed: Long): Unit =
       readChoice(legal.size, s"${actingPlayer(state)}> ") match
         case None => println("Quit.")
         case Some(i) =>
-          step(state, legal(i)) match
-            case Right(next) => gameLoop(next, history :+ legal(i), seed)
+          stepWithEvents(state, legal(i)) match
+            case Right(next) =>
+              next.events.foreach(e => println(s"  · ${describeEvent(next.state, e)}"))
+              gameLoop(next.state, history :+ legal(i), seed)
             case Left(err) =>
               println(s"BUG: legal action rejected: $err") //legalaction and step disagree
               gameLoop(state, history, seed)

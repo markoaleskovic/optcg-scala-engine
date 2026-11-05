@@ -2,7 +2,9 @@ package optcg.engine
 
 import optcg.model.*
 
-def enterPhase(phase: Phase, state: GameState): GameState = phase match
+// The turn structure (6-1). Refresh -> Draw -> DON!! -> Main runs in one call and stops in Main,
+// waiting for the player. Each phase reports what it did as events.
+def enterPhase(phase: Phase, state: GameState): Outcome = phase match
   case Phase.Refresh =>
     val started = state.copy(turnCount = state.turnCount + 1)
     val refreshed = updateActive(started) { p =>
@@ -13,41 +15,37 @@ def enterPhase(phase: Phase, state: GameState): GameState = phase match
         leaderDon = 0
       )
     }
+    Outcome(refreshed).emit(GameEvent.TurnStarted(refreshed.turn, refreshed.turnCount))
+      .flatMap(enterPhase(Phase.Draw, _))
 
-    enterPhase(Phase.Draw, refreshed)
-  
   case Phase.Draw =>
-    if isFirstPlayerFirstTurn(state) then
-      enterPhase(Phase.Don, state)
-    else
-      // An empty deck can't get here: checkDefeat ends the game as soon as a deck hits 0
-      val drawn = updateActive(state) { p =>
-        val (cards, rest) = draw(p.deck, 1)
-        p.copy(hand = p.hand ++ cards, deck = rest)
-      }
-      enterPhase(Phase.Don, drawn)
-    
+    // the first player doesn't draw on their first turn (6-3-1). An empty deck can't get here:
+    // checkDefeat ends the game as soon as a deck hits 0
+    val drawn = if isFirstPlayerFirstTurn(state) then Outcome(state) else drawCards(state, state.turn, 1)
+    drawn.flatMap(enterPhase(Phase.Don, _))
+
   case Phase.Don =>
     val amount = if isFirstTurn(state) then 1 else 2
+    val before = state.players(state.turn).don
     val withDon = updateActive(state) { p =>
       val newDon = math.min(p.don + amount, p.leader.maxDon)
       p.copy(don = newDon, activeDon = newDon)
     }
+    val added = withDon.players(state.turn).don - before
+    val o = if added > 0 then Outcome(withDon).emit(GameEvent.DonAdded(state.turn, added)) else Outcome(withDon)
+    o.flatMap(enterPhase(Phase.Main, _))
 
-    enterPhase(Phase.Main, withDon)
-  
   case Phase.Main =>
+    Outcome(state.copy(phase = Phase.Main)) // wait for player actions
 
-    state.copy(phase = Phase.Main) //wait for player actions
-  
   case Phase.End =>
     // The End Phase starts (6-6). Its [End of Your Turn] / [End of Your Opponent's Turn] effects
     // (6-6-1-1) resolve in runUntilDecision, then proceed calls finishTurn.
-    state.copy(phase = Phase.End)
+    Outcome(state.copy(phase = Phase.End)).emit(GameEvent.EndPhase(state.turn))
 
 // The rest of the End Phase, after its auto effects resolved:
 // effects that last "during this turn" end (6-6-1-2, 6-6-1-3), then the turn passes (6-6-1-4)
-def finishTurn(state: GameState): GameState =
+def finishTurn(state: GameState): Outcome =
   val nextPlayerState = expire(state, Duration.ThisTurn).copy(turn = opponent(state.turn))
   enterPhase(Phase.Refresh, nextPlayerState)
 

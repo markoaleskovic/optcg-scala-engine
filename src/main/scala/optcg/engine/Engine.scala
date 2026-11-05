@@ -32,7 +32,7 @@ def runUntilDecision(fresh: Outcome): Outcome =
 def proceed(state: GameState): Option[Outcome] = state.battle match
   case Some(b) if b.step == BattleStep.Attack      => Some(Outcome(endAttackStep(state, b)))
   case Some(b) if b.step == BattleStep.EndOfBattle => Some(Outcome(endBattle(state)))
-  case None if state.phase == Phase.End            => Some(Outcome(finishTurn(state)))
+  case None if state.phase == Phase.End            => Some(finishTurn(state))
   case _                                           => None
 
 // End of the Attack Step, after its auto effects resolved (7-1-1-3):
@@ -54,7 +54,7 @@ def step(state: GameState, action: Action): Either[GameError, GameState] =
 
 def applyAction(state: GameState, action: Action): Either[GameError, Outcome] =
   state.pregame match
-    case Some(pg) => pregameStep(state, pg, action).noEvents
+    case Some(pg) => pregameStep(state, pg, action)
     case None =>
       if state.phase != Phase.Main then Left(GameError.WrongPhase(Phase.Main, state.phase))
       else state.battle match
@@ -62,7 +62,7 @@ def applyAction(state: GameState, action: Action): Either[GameError, Outcome] =
         case None => mainStep(state, action)
 
 def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = action match
-  case Action.EndTurn                          => Right(Outcome(enterPhase(Phase.End, state)).emit(GameEvent.EndPhase(state.turn)))
+  case Action.EndTurn                          => Right(enterPhase(Phase.End, state))
   case Action.PlayCharacter(cardId, replacing) => playCharacter(state, cardId, replacing)
   case Action.Attack(a, t)                     => attackWith(state, a, t)
   case Action.AttachDon(target)                => attachDon(state, target).noEvents
@@ -330,7 +330,7 @@ def resolveBattle(state: GameState, battle: Battle): Outcome =
     case Some((true, keywords)) => battle.target match
       case CardRef.Leader =>
         val damage = if keywords.contains(Keyword.DoubleAttack) then 2 else 1
-        Outcome(damageLeader(damageDone, damage, banish = keywords.contains(Keyword.Banish)))
+        damageLeader(damageDone, damage, banish = keywords.contains(Keyword.Banish))
       case CardRef.Char(id) => koCharacter(damageDone, opponent(state.turn), id)
     case Some((false, _)) => Outcome(damageDone) // the defender wins: nothing happens
     case None             => Outcome(damageDone) // 7-1-3-1-3: the attacker or target left the field, so no Damage Step
@@ -341,15 +341,19 @@ def resolveBattle(state: GameState, battle: Battle): Outcome =
 //   A point with no Life card left moves nothing, so Double Attack against 1 Life takes that card
 //   but doesn't win the game.
 // - Banish (10-1-3-1) sends the cards to the trash instead of the hand, so no [Trigger]
-def damageLeader(state: GameState, damage: Int = 1, banish: Boolean = false): GameState =
-  val defender = state.players(opponent(state.turn))
-  if defender.life.isEmpty then state.copy(result = Some(GameResult.Winner(state.turn)))
+def damageLeader(state: GameState, damage: Int = 1, banish: Boolean = false): Outcome =
+  val defenderId = opponent(state.turn)
+  val defender = state.players(defenderId)
+  if defender.life.isEmpty then
+    Outcome(state.copy(result = Some(GameResult.Winner(state.turn))))
+      .emit(GameEvent.LeaderDamaged(defenderId, 0, banish))
   else
     val (taken, rest) = defender.life.splitAt(damage) // top card first
-    updateOpponent(state) { p =>
+    val damaged = updateOpponent(state) { p =>
       if banish then p.copy(life = rest, trash = p.trash ++ taken)
       else p.copy(life = rest, hand = p.hand ++ taken)
     }
+    Outcome(damaged).emit(GameEvent.LeaderDamaged(defenderId, taken.size, banish))
 
 // K.O. (10-2-1-2): move `owner`'s character to their trash. Emits CharacterKOd with the card as
 // it was on the field, which [On K.O.] needs (10-2-17-1). Only for battles and effects: a rule

@@ -106,3 +106,22 @@ class DeterminismTest extends EngineSuite:
           step(s, a) match
             case Left(_)  => ()
             case Right(_) => fail(s"$a is not in legalActions but step accepted it at $where")
+
+  // The events must be complete enough to follow the game without reading the state:
+  // after setup, every change to deck size, life and DON!! is reported by an event.
+  test("events account for every change to deck, life and DON!!"):
+    for seed <- 1L to 10L do
+      val played = randomPlayout(gameSeed = seed, agentSeed = seed * 7)
+      played.actions.zip(played.states).foreach { (action, before) =>
+        if before.pregame.isEmpty then // setup moves cards around without events (hands, mulligans, life)
+          val o = stepWithEvents(before, action).fold(e => fail(e.toString), identity)
+          for id <- PlayerId.values do
+            val (b, a) = (before.players(id), o.state.players(id))
+            val where = s"seed $seed, turn ${before.turnCount}, $id, $action"
+            val drawn = o.events.collect { case GameEvent.CardsDrawn(`id`, n) => n }.sum
+            val lifeLost = o.events.collect { case GameEvent.LeaderDamaged(`id`, n, _) => n }.sum
+            val donAdded = o.events.collect { case GameEvent.DonAdded(`id`, n) => n }.sum
+            assertEquals(b.deck.size - a.deck.size, drawn, where)
+            assertEquals(b.life.size - a.life.size, lifeLost, where)
+            assertEquals(a.don - b.don, donAdded, where)
+      }

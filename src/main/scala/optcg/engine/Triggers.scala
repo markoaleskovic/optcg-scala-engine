@@ -52,7 +52,9 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
       val other = opponent(player)
       cardsInPlay(state, player).flatMap(triggersOn(state, player, _, Timing.EndOfYourTurn)) ++
         cardsInPlay(state, other).flatMap(triggersOn(state, other, _, Timing.EndOfOpponentsTurn))
-    case GameEvent.CardsDrawn(_, _) => Nil
+    // nothing listens for these yet ("at the start of your turn" (6-2-2) would use TurnStarted)
+    case GameEvent.CardsDrawn(_, _) | GameEvent.TurnStarted(_, _) | GameEvent.DonAdded(_, _) |
+         GameEvent.LeaderDamaged(_, _, _) => Nil
   }
   // sortBy is stable, so each player's triggers keep the order they were found in
   found.sortBy(t => if t.controller == state.turn then 0 else 1)

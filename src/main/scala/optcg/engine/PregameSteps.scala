@@ -5,10 +5,10 @@ import optcg.model.*
 // Order of setup (5-2-1-4 to 5-2-1-7):
 //   flip winner chooses first/second -> both draw 5 -> first player keeps or mulligans
 //   -> second player keeps or mulligans -> both place life -> turn 1 begins
-def pregameStep(state: GameState, pg: Pregame, action: Action): Either[GameError, GameState] =
+def pregameStep(state: GameState, pg: Pregame, action: Action): Either[GameError, Outcome] =
   (pg, action) match
-    case (Pregame.ChooseOrder(chooser), Action.GoFirst)  => Right(chooseOrder(state, first = chooser))
-    case (Pregame.ChooseOrder(chooser), Action.GoSecond) => Right(chooseOrder(state, first = opponent(chooser)))
+    case (Pregame.ChooseOrder(chooser), Action.GoFirst)  => Right(Outcome(chooseOrder(state, first = chooser)))
+    case (Pregame.ChooseOrder(chooser), Action.GoSecond) => Right(Outcome(chooseOrder(state, first = opponent(chooser))))
     case (Pregame.Mulligan(who), Action.Mulligan)        => Right(nextDecision(mulligan(state, who), who))
     case (Pregame.Mulligan(who), Action.KeepHand)        => Right(nextDecision(state, who))
     case _                                               => Left(GameError.SetupPending)
@@ -32,11 +32,11 @@ def mulligan(state: GameState, who: PlayerId): GameState =
   updatePlayer(seeded, who)(q => drawOpeningHand(q.copy(hand = Nil, deck = reshuffled)))
 
 // The first player (state.turn) decides first, then the second; after that the game starts
-def nextDecision(state: GameState, who: PlayerId): GameState =
-  if who == state.turn then state.copy(pregame = Some(Pregame.Mulligan(opponent(who))))
+def nextDecision(state: GameState, who: PlayerId): Outcome =
+  if who == state.turn then Outcome(state.copy(pregame = Some(Pregame.Mulligan(opponent(who)))))
   else startGame(state)
 
-def startGame(state: GameState): GameState =
+def startGame(state: GameState): Outcome =
   val withLife = PlayerId.values.foldLeft(state)((s, id) => updatePlayer(s, id)(placeLife))
   enterPhase(Phase.Refresh, withLife.copy(pregame = None))
 

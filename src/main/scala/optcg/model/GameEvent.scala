@@ -11,3 +11,8 @@ enum GameEvent:
   case Blocked(player: PlayerId, instanceId: String)
   case CharacterKOd(owner: PlayerId, card: CardInPlay) // the card as it was on the field (10-2-17-1)
   case EndPhase(player: PlayerId)                      // `player`'s End Phase has started (6-6)
+  case TurnStarted(player: PlayerId, turnCount: Int)   // Refresh Phase of a new turn (6-2)
+  case DonAdded(player: PlayerId, count: Int)          // DON!! Phase (6-4), only if any were added
+  // damage to a Leader (7-1-4-1-1): `lifeCards` moved from life (0 at 0 life, which wins the game),
+  // to the trash with [Banish], otherwise to the hand
+  case LeaderDamaged(player: PlayerId, lifeCards: Int, banished: Boolean)
