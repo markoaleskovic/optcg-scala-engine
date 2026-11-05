@@ -11,6 +11,8 @@ enum Timing:
   case OnOpponentsAttack // 10-2-16-1: when the opponent attacks, after their [When Attacking] effects
   case OnBlock           // 10-2-15-1: when this card's [Blocker] is activated
   case OnKO              // 10-2-17-1: when this card is K.O.'d; checked on the field, resolved from the trash
+  case EndOfYourTurn      // 10-2-7-1: in the End Phase of your turn (6-6-1-1)
+  case EndOfOpponentsTurn // 10-2-8-1: in the End Phase of your opponent's turn, after [End of Your Turn] (6-6-1-1-2)
 
 // What an effect does. Only effects that need no player decision (no "may", "up to", "choose").
 enum Effect:

@@ -10,3 +10,4 @@ enum GameEvent:
   case AttackDeclared(player: PlayerId, attacker: CardRef, target: CardRef) // refs from each side's view
   case Blocked(player: PlayerId, instanceId: String)
   case CharacterKOd(owner: PlayerId, card: CardInPlay) // the card as it was on the field (10-2-17-1)
+  case EndPhase(player: PlayerId)                      // `player`'s End Phase has started (6-6)

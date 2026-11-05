@@ -32,6 +32,7 @@ def runUntilDecision(fresh: Outcome): Outcome =
 def proceed(state: GameState): Option[Outcome] = state.battle match
   case Some(b) if b.step == BattleStep.Attack      => Some(Outcome(endAttackStep(state, b)))
   case Some(b) if b.step == BattleStep.EndOfBattle => Some(Outcome(endBattle(state)))
+  case None if state.phase == Phase.End            => Some(Outcome(finishTurn(state)))
   case _                                           => None
 
 // End of the Attack Step, after its auto effects resolved (7-1-1-3):
@@ -61,7 +62,7 @@ def applyAction(state: GameState, action: Action): Either[GameError, Outcome] =
         case None => mainStep(state, action)
 
 def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = action match
-  case Action.EndTurn                          => Right(Outcome(enterPhase(Phase.End, state)))
+  case Action.EndTurn                          => Right(Outcome(enterPhase(Phase.End, state)).emit(GameEvent.EndPhase(state.turn)))
   case Action.PlayCharacter(cardId, replacing) => playCharacter(state, cardId, replacing)
   case Action.Attack(a, t)                     => attackWith(state, a, t)
   case Action.AttachDon(target)                => attachDon(state, target).noEvents

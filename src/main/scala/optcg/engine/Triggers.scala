@@ -46,6 +46,12 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
         .filter(a => a.timing == Timing.OnKO &&
                      a.conditions.forall(conditionMet(state, owner, Some(card.attachedDon), _)))
         .map(Trigger(owner, TriggerSource.KOd(card), _))
+    case GameEvent.EndPhase(player) =>
+      // 6-6-1-1-2: all of the turn player's [End of Your Turn], then the other player's
+      // [End of Your Opponent's Turn]; the turn-player-first sort keeps that order
+      val other = opponent(player)
+      cardsInPlay(state, player).flatMap(triggersOn(state, player, _, Timing.EndOfYourTurn)) ++
+        cardsInPlay(state, other).flatMap(triggersOn(state, other, _, Timing.EndOfOpponentsTurn))
     case GameEvent.CardsDrawn(_, _) => Nil
   }
   // sortBy is stable, so each player's triggers keep the order they were found in

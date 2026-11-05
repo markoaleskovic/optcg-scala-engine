@@ -16,6 +16,8 @@ abstract class EngineSuite extends munit.FunSuite:
   // A few carry keywords or abilities, so the random playouts exercise them too.
   val poolAbilities: Map[Int, List[Ability]] =
     Map(
+      0  -> List(Ability(Timing.EndOfYourTurn, Effect.Draw(1), List(Condition.DonAtLeast(1)))),
+      12 -> List(Ability(Timing.EndOfOpponentsTurn, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn))),
       2  -> List(Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(1), Effect.PowerMod(Target.This, 1000, Duration.ThisTurn))),
                          List(Condition.YourTurn))),
       4  -> List(Ability(Timing.OnPlay, Effect.Draw(1))),

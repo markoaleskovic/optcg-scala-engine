@@ -59,6 +59,8 @@ class DeterminismTest extends EngineSuite:
         assertEquals(legalActions(s).isEmpty, isOver(s), where)
       for s <- played.states do
         val where = s"seed $seed, turn ${s.turnCount}"
+        // a running game always waits in the Main Phase: the End Phase moves on by itself
+        assert(isOver(s) || s.pregame.isDefined || s.phase == Phase.Main, where)
         // every triggered ability resolved within its step, and the internal battle steps never wait
         assertEquals(s.queue, Nil, where)
         assert(!s.battle.exists(b => b.step == BattleStep.Attack || b.step == BattleStep.EndOfBattle), where)
