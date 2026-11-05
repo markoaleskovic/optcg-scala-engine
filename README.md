@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~660 lines of engine/driver code, ~660 lines of tests (75 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end), vanilla rule deviations fixed except deck building (R4), which is next. Then Phase 4 (effects). |
+| Size | ~720 lines of engine/driver code, ~740 lines of tests (86 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Only Events/Stages (R7) remain, and they need effects. Phase 4 (effects) next. |
 
 ```mermaid
 flowchart LR
@@ -34,7 +34,7 @@ flowchart LR
 6. [What has been done, phase by phase](#what-has-been-done-phase-by-phase)
 7. [Testing](#testing)
 8. [Known problems and rule deviations](#known-problems-and-rule-deviations)
-9. [Next: deck validation (R4)](#next-deck-validation-r4)
+9. [Deck validation](#deck-validation)
 10. [Phase 4 plan: effects](#phase-4-plan-effects)
 11. [Critical constraints and risks](#critical-constraints-and-risks)
 12. [Beyond Phase 4](#beyond-phase-4)
@@ -77,7 +77,7 @@ flowchart TB
   end
 
   subgraph core["Functional core: pure and deterministic"]
-    engine["optcg.engine<br/>step, legalActions, enterPhase,<br/>Setup.newGame, pregame, Rng,<br/>Action, GameError"]
+    engine["optcg.engine<br/>step, legalActions, enterPhase,<br/>Setup.newGame, pregame, Rng,<br/>DeckRules, Action, GameError"]
     model["optcg.model<br/>GameState, Player, Card,<br/>CardInPlay, CardRef, Battle,<br/>Boost, Pregame, enums"]
   end
 
@@ -99,7 +99,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 
 | Package | File | Contents |
 |---|---|---|
-| `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`), `Deck`, `Status`, `CardInPlay`, `CardRef` |
+| `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`), `DeckCard` (union type), `Deck`, `Status`, `CardInPlay`, `CardRef` |
 | | `Enums.scala` | `Color`, `Phase`, `PlayerId`, `GameResult` |
 | | `GameState.scala` | `GameState`, `Battle`, `Boost`, `Pregame` |
 | | `Player.scala` | `Player` |
@@ -107,10 +107,11 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `Phases.scala` | `enterPhase` (turn structure), `updatePlayer`/`updateActive`/`updateOpponent`, `opponent` |
 | | `Setup.scala` | `shuffle`, `flip`, `draw`, `Setup.newGame` |
 | | `PregameSteps.scala` | `pregameStep`, `pregameActions`, turn-order choice, mulligan, life placement, `startGame` |
+| | `DeckRules.scala` | `DeckError`, `deckErrors`, `ValidDeck` (deck construction, 5-1-2) |
 | | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
 | | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `Attack`, `AttachDon`, `Counter(cardId, target)`, `NoCounter`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
 | | `GameError.scala` | `GameError` enum |
-| `optcg.driver` | `Main.scala`, `Render.scala`, `SampleDecks.scala` | text driver |
+| `optcg.driver` | `Main.scala`, `Render.scala`, `SampleDecks.scala` | text driver, and a legal 50-card red sample deck (13 card numbers) |
 
 ---
 
@@ -314,11 +315,12 @@ Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the
 
 ```mermaid
 flowchart LR
+  v["two ValidDecks"] --> sh
   s0["seed (from caller)"] --> sh["shuffle P1 deck,<br/>then P2 deck"] --> fl["flip: who chooses"] --> gs["GameState.seed<br/>pregame = ChooseOrder"]
   gs --> ord["GoFirst / GoSecond<br/>both draw 5"] --> mul["first player, then second:<br/>KeepHand or Mulligan<br/>(reshuffle via withRng)"] --> life["place life<br/>top of deck at the bottom"] --> ref["enterPhase(Refresh)<br/>turn 1"]
 ```
 
-Setup follows 5-2-1-4 to 5-2-1-7. Hands are drawn only after the turn order is chosen, so the chooser can't look at their hand first. Life is placed only after both mulligan decisions.
+`Setup.newGame` only accepts `ValidDeck`s (see [Deck validation](#deck-validation)), so a game can't start with an illegal deck. Setup follows 5-2-1-4 to 5-2-1-7. Hands are drawn only after the turn order is chosen, so the chooser can't look at their hand first. Life is placed only after both mulligan decisions.
 
 All randomness comes from `Rng`, the engine's own SplitMix64 generator. Every function in it is pure: `seed => (value, nextSeed)`. `scala.util.Random` isn't used, because its algorithm isn't guaranteed to stay the same across Scala/JDK versions, and that would break old replays. `RngTest` pins the exact output: the reference SplitMix64 values plus one shuffle.
 
@@ -332,7 +334,9 @@ val (reshuffled, seeded) = withRng(state)(shuffle(p.hand ++ p.deck, _))
 
 ```mermaid
 flowchart TD
-  start["play(args)<br/>seed = first arg, or 11"] --> ng["Setup.newGame(red, red, seed)"] --> loop
+  start["play(args)<br/>seed = first arg, or 11"] --> vd{"ValidDeck.from(red)"}
+  vd -->|"Left(errors)"| bad["print the deck errors"]
+  vd -->|"Right(deck)"| ng["Setup.newGame(deck, deck, seed)"] --> loop
   loop["gameLoop(state, history, seed)"] --> r["println(render(state))"] --> over{"state.result?"}
   over -->|"Some(Winner / Draw)"| fin["print result, seed and action history"]
   over -->|None| menu["print numbered legalActions"] --> rc["readChoice"]
@@ -381,6 +385,14 @@ flowchart TD
 - **Counter target (R6):** `Counter(cardId, target)` adds a `Boost` to the `Battle`, and `powerOf` reads it.
 - **RNG (C2, C3):** `Rng` (SplitMix64 + Fisher–Yates) and `withRng`, pinned by golden tests.
 
+### Deck validation (`d816d83`)
+**What:** R4, deck construction rules 5-1-2 to 5-1-2-3. 86 tests.
+**How:**
+- `DeckCard` union type: a Leader in a deck no longer compiles.
+- `deckErrors` reports every broken rule at once. `ValidDeck` has a private constructor and is the only deck type `Setup.newGame` accepts.
+- `DeckTest` was written first and failed on the old fixture, which broke the 4-copy rule.
+- Both `mixedDeck` (tests) and `SampleDecks.red` (driver) became legal decks with 13 card numbers. The new card ids invalidate replays recorded before this commit.
+
 ---
 
 ## Testing
@@ -393,6 +405,7 @@ flowchart TD
 | `DonTest` | 6 | attaching, +1000 only on owner's turn, DON!! returning after KO |
 | `CombatTest` | 13 | attack legality, rest, battle opening, damage, ties, KO, winning |
 | `CounterTest` | 13 | counter boosts on any own card, saving the leader, repeated counters, boost ends with the battle, rejection cases |
+| `DeckTest` | 11 | legal deck, size, copies by card number (reported once), colors incl. multicolor cards and leaders, all errors in a stable order, Leader-in-deck and hand-made `ValidDeck` don't compile |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
 | `DeterminismTest` | 4 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish |
 
@@ -413,7 +426,6 @@ Checked against the official *Comprehensive Rules*.
 
 | # | Rule | Engine today | Official |
 |---|---|---|---|
-| R4 | Deck building | no validation (**next up**, see [the plan](#next-deck-validation-r4)) | exactly 50 cards, only Characters/Events/Stages, max 4 copies per card number, every card color on the leader. `SampleDecks.red` (16 Scouts) and the test deck break the 4-copy rule |
 | R7 | Events and Stages | exist in the model but can't be played. They're dead cards if put in a deck | playable with their effects (Phase 4) |
 
 Fixed in `7502ea9`:
@@ -426,6 +438,12 @@ Fixed in `7502ea9`:
 | R5 | First player (5-2-1-4) | a seeded coin flip; the winner chooses `GoFirst` or `GoSecond` before hands are drawn |
 | R6 | Counter target (7-1-3-1-1) | `Counter(id, target)` boosts your Leader or any one of your Characters for the battle, and `powerOf` includes it |
 | — | Life order (5-2-1-7) | the top card of the deck goes to the bottom of the life area |
+
+Fixed in `d816d83`:
+
+| # | Rule | Fix |
+|---|---|---|
+| R4 | Deck building (5-1-2) | exactly 50 Characters/Events/Stages, max 4 per card number, every card color on the leader. Checked by `deckErrors`; `Setup.newGame` only takes a `ValidDeck`. See [Deck validation](#deck-validation) |
 
 ### Code-level issues
 
@@ -446,9 +464,9 @@ Fixed in `7502ea9`:
 
 ---
 
-## Next: deck validation (R4)
+## Deck validation
 
-**Goal:** a game can only start with a legal deck, and an illegal deck reports every problem at once.
+A game can only start with a legal deck, and an illegal deck reports every problem at once (R4, `d816d83`).
 
 ### The rules
 
@@ -458,7 +476,7 @@ Fixed in `7502ea9`:
 | 5-1-2-1 | the deck holds only Characters, Events and Stages | the type system: `Deck(leader, List(leader))` doesn't compile |
 | 5-1-2-2 | "Cards of a color not included on the Leader card cannot be added" | `card.colors.subsetOf(leader.colors)` |
 | 5-1-2-3 | max 4 cards with the same **card number** | count by `Card.id` |
-| 5-1-2-4 | card text can replace these rules | later (4g): `MaxCopies` becomes `maxCopies(card, deck)` |
+| 5-1-2-4 | card text can replace these rules | not yet. In 4g, `MaxCopies` becomes `maxCopies(card, deck)` |
 
 - **Multicolor cards:** 2-3-5 treats a multicolor card as *every* one of its colors. A Red/Green card is also Green, so it can't go in a mono-Red Leader deck. A Red/Green Leader accepts Red, Green and Red/Green cards. The check is `subsetOf`, not "shares a color".
 - **Card numbers:** the copy limit counts card numbers (2-14-2), not names. `Card.id` must stay the card number (e.g. `OP01-016`), which alternate arts share.
@@ -481,15 +499,15 @@ flowchart LR
 3. **Parse, don't validate:** `final case class ValidDeck private (deck: Deck)`. The private constructor also hides `apply` and `copy`. The only way to get one is `ValidDeck.from(deck): Either[List[DeckError], ValidDeck]`.
 4. **`Setup.newGame(deck1: ValidDeck, deck2: ValidDeck, seed)`**, so the engine can never start a game with an illegal deck. The driver validates `SampleDecks.red` and prints the errors if it's illegal.
 
-### Steps
+### Tests
 
-| Step | Change | Tests |
-|---|---|---|
-| 1 | `DeckCard` union type in `Card.scala` | still compiles, all green |
-| 2 | `DeckRules.scala`: `DeckError`, `deckErrors`, `ValidDeck` | — |
-| 3 | `DeckTest`, written first, so it fails on today's illegal `mixedDeck` | legal deck; 49/51 cards; 5 copies reported once; off-color; multicolor card vs mono and dual-color leader; all errors together in a stable order; a Leader in a deck doesn't compile (munit `compileErrors`) |
-| 4 | legal fixtures: `mixedDeck` = 13 card numbers (12 × 4 + 1 × 2); `SampleDecks.red` = a 13-card red curve | all green |
-| 5 | `Setup.newGame` takes `ValidDeck`; `EngineSuite.valid(deck)` helper fails the test on an illegal fixture; driver validates | all green, random playouts still finish |
+`DeckTest` covers each rule and also checks two things at compile time with munit's `compileErrors`:
+- A Leader in a deck doesn't type-check.
+- A `ValidDeck` can't be built or `copy`-ed by hand.
+
+These assertions match on the compiler's error text, and a control snippet must compile. Without that, a typo in a snippet would also "fail to compile" and the test would pass by accident.
+
+The test helper `EngineSuite.valid(deck)` fails the test loudly if a fixture deck is illegal.
 
 **Not in scope:** ban lists belong to a tournament format, not the rules. Add them later as a parameter (`deckErrors(deck, banned)`) if needed.
 
