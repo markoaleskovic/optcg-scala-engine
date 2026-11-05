@@ -1,0 +1,33 @@
+package optcg.driver
+
+import optcg.model.*
+import optcg.engine.*
+
+// The deck the text driver plays: legal, and random games with it run cleanly to the end
+class SampleDeckTest extends EngineSuite:
+
+  test("the sample deck is a legal deck"):
+    assert(ValidDeck.from(SampleDecks.red).isRight)
+
+  test("random games with the sample deck finish, accept every listed action and keep all 50 cards"):
+    val decisions = scala.collection.mutable.Set[String]()
+    for seed <- 1L to 15L do
+      val rng = scala.util.Random(seed * 13)
+      @annotation.tailrec
+      def loop(s: GameState, steps: Int): GameState =
+        val legal = legalActions(s)
+        if legal.isEmpty || steps >= 5000 then s
+        else
+          s.pending.foreach(p => decisions += p.getClass.getSimpleName)
+          val a = legal(rng.nextInt(legal.size))
+          step(s, a) match
+            case Right(next) =>
+              for id <- PlayerId.values do
+                val p = next.players(id)
+                assertEquals(p.hand.size + p.deck.size + p.life.size + p.board.size + p.trash.size, 50, s"seed $seed")
+              loop(next, steps + 1)
+            case Left(err) => fail(s"seed $seed: legal action $a was rejected with $err")
+      val end = loop(freshGame(seed, SampleDecks.red), 0)
+      assert(isOver(end), s"seed $seed did not finish")
+    // the deck exercises every kind of decision
+    assertEquals(decisions.toSet, Set("YesNo", "ChooseTargets", "OrderTriggers"))
