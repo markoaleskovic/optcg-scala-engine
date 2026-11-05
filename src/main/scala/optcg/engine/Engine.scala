@@ -111,8 +111,11 @@ def canAttackThisTurn(state: GameState): Boolean = state.turnCount > 2
 
 def attackers(p: Player): List[CardRef] =
   val leader = if p.leaderRested then Nil else List(CardRef.Leader)
+  // Rush (10-1-1-1) lifts the "played this turn" restriction. The first-turn rule
+  // (6-5-6-1) still applies, through canAttackThisTurn.
+  def summoningSick(c: CardInPlay) = c.playedThisTurn && !c.card.keywords.contains(Keyword.Rush)
   val chars = p.board
-    .filter(c => !c.rested && !c.playedThisTurn && !c.statuses.contains(Status.CantAttack))
+    .filter(c => !c.rested && !summoningSick(c) && !c.statuses.contains(Status.CantAttack))
     .map(c => CardRef.Char(c.instanceId))
   leader ++ chars
 
@@ -177,6 +180,13 @@ def powerOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
     base + donBonus + battleBoost(state, owner, ref)
   }
 
+// None if `ref` doesn't point at one of `owner`'s cards in play, like powerOf
+def keywordsOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Set[Keyword]] =
+  val p = state.players(owner)
+  ref match
+    case CardRef.Leader   => Some(p.leader.keywords)
+    case CardRef.Char(id) => p.board.find(_.instanceId == id).map(_.card.keywords)
+
 // Counter boosts belong to the defender and last only while the battle is open (7-1-3-1-1)
 def battleBoost(state: GameState, owner: PlayerId, ref: CardRef): Int = state.battle match
   case Some(b) if owner == opponent(state.turn) => b.boosts.collect { case Boost(r, n) if r == ref => n }.sum
@@ -184,22 +194,36 @@ def battleBoost(state: GameState, owner: PlayerId, ref: CardRef): Int = state.ba
 
 // Powers are computed while the battle (and its boosts) is still in the state, then it's cleared
 def resolveBattle(state: GameState, battle: Battle): GameState =
-  val attackerWins = for
-    atk <- powerOf(state, state.turn, battle.attacker)
-    dfn <- powerOf(state, opponent(state.turn), battle.target)
-  yield atk >= dfn
+  val outcome = for
+    atk      <- powerOf(state, state.turn, battle.attacker)
+    dfn      <- powerOf(state, opponent(state.turn), battle.target)
+    keywords <- keywordsOf(state, state.turn, battle.attacker)
+  yield (atk >= dfn, keywords)
   val ended = state.copy(battle = None)
-  attackerWins match
-    case Some(true) => battle.target match
-      case CardRef.Leader   => damageLeader(ended)
+  outcome match
+    case Some((true, keywords)) => battle.target match
+      case CardRef.Leader =>
+        val damage = if keywords.contains(Keyword.DoubleAttack) then 2 else 1
+        damageLeader(ended, damage, banish = keywords.contains(Keyword.Banish))
       case CardRef.Char(id) => koCharacter(ended, id)
-    case Some(false) => ended // the defender wins: nothing happens
-    case None        => ended // 7-1-3-1-3: the attacker or target left the field, so no Damage Step
+    case Some((false, _)) => ended // the defender wins: nothing happens
+    case None             => ended // 7-1-3-1-3: the attacker or target left the field, so no Damage Step
 
-def damageLeader(state: GameState): GameState =
-  state.players(opponent(state.turn)).life match
-    case Nil => state.copy(result = Some(GameResult.Winner(state.turn)))
-    case top :: rest => updateOpponent(state)(p => p.copy(life = rest, hand = p.hand :+ top))
+// Damage Step against a Leader (7-1-4-1-1):
+// - the win check happens once, when damage is determined: 0 Life then means the attacker wins (7-1-4-1-1-1)
+// - otherwise each point of damage moves the top Life card (7-1-4-1-1-2), repeated per point (7-1-4-1-1-3).
+//   A point with no Life card left moves nothing, so Double Attack against 1 Life takes that card
+//   but doesn't win the game.
+// - Banish (10-1-3-1) sends the cards to the trash instead of the hand, so no [Trigger]
+def damageLeader(state: GameState, damage: Int = 1, banish: Boolean = false): GameState =
+  val defender = state.players(opponent(state.turn))
+  if defender.life.isEmpty then state.copy(result = Some(GameResult.Winner(state.turn)))
+  else
+    val (taken, rest) = defender.life.splitAt(damage) // top card first
+    updateOpponent(state) { p =>
+      if banish then p.copy(life = rest, trash = p.trash ++ taken)
+      else p.copy(life = rest, hand = p.hand ++ taken)
+    }
 
 def koCharacter(state: GameState, instanceId: String): GameState =
   updateOpponent(state) { p =>

@@ -12,10 +12,14 @@ abstract class EngineSuite extends munit.FunSuite:
   val counter2k = Character("K2", "Counter 2000", Set(Color.Red), cost = 3, power = 4000, counter = 2000)
   val big       = Character("BIG", "Big", Set(Color.Red), cost = 5, power = 7000)
 
-  // A legal 50-card deck: 13 card numbers, 4 copies each except the last (2 copies)
+  // A legal 50-card deck: 13 card numbers, 4 copies each except the last (2 copies).
+  // A few carry keywords, so the random playouts exercise them too.
+  val poolKeywords: Map[Int, Set[Keyword]] =
+    Map(3 -> Set(Keyword.Rush), 6 -> Set(Keyword.DoubleAttack), 9 -> Set(Keyword.Banish))
   val deckPool: List[Character] = List.tabulate(13) { i =>
     Character(f"T$i%02d", s"Test $i", Set(Color.Red),
-              cost = i % 5 + 1, power = 2000 + 1000 * (i % 5), counter = if i % 2 == 0 then 1000 else 0)
+              cost = i % 5 + 1, power = 2000 + 1000 * (i % 5), counter = if i % 2 == 0 then 1000 else 0,
+              keywords = poolKeywords.getOrElse(i, Set.empty))
   }
   val mixedDeck: Deck = Deck(leader, deckPool.flatMap(c => List.fill(4)(c)).take(50))
 

@@ -6,9 +6,17 @@ sealed trait Card:
   def name: String
   def colors: Set[Color]
 
-case class Leader(id: String, name: String, colors: Set[Color], life: Int, power: Int, maxDon: Int = 10) extends Card
+// Printed keyword abilities (section 10). The Set is only used for membership checks.
+enum Keyword:
+  case Rush         // 10-1-1-1: can attack the turn it's played
+  case DoubleAttack // 10-1-2-1: deals 2 damage to the Leader instead of 1
+  case Banish       // 10-1-3-1: the Life card it hits is trashed, not added to hand, and its [Trigger] doesn't activate
 
-case class Character(id: String, name: String, colors: Set[Color], cost: Int, power: Int, counter: Int = 0) extends Card
+case class Leader(id: String, name: String, colors: Set[Color], life: Int, power: Int, maxDon: Int = 10,
+                  keywords: Set[Keyword] = Set.empty) extends Card
+
+case class Character(id: String, name: String, colors: Set[Color], cost: Int, power: Int, counter: Int = 0,
+                     keywords: Set[Keyword] = Set.empty) extends Card
 
 case class Event(id: String, name: String, colors: Set[Color], cost: Int) extends Card
 

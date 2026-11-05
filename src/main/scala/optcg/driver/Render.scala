@@ -3,8 +3,17 @@ package optcg.driver
 import optcg.model.*
 import optcg.engine.*
 
+// Sorted by declaration order, so the output never depends on Set iteration order
+def showKeywords(ks: Set[Keyword]): String =
+  ks.toList.sortBy(_.ordinal).map {
+    case Keyword.Rush         => " [Rush]"
+    case Keyword.DoubleAttack => " [Double Attack]"
+    case Keyword.Banish       => " [Banish]"
+  }.mkString
+
 def showCard(c: Card): String = c match
-  case ch: Character => s"${ch.name} [${ch.id}] cost ${ch.cost}, power ${ch.power}, counter ${ch.counter}"
+  case ch: Character =>
+    s"${ch.name} [${ch.id}] cost ${ch.cost}, power ${ch.power}, counter ${ch.counter}${showKeywords(ch.keywords)}"
   case other => s"${other.name} [${other.id}]"
 
 
@@ -39,7 +48,7 @@ def describe(state: GameState, action: Action): String =
 def renderPlayer(state: GameState, id: PlayerId): String =
   val p = state.players(id)
   val leaderLine = 
-    s"$id ${showRef(p, CardRef.Leader)} ${showPower(state, id, CardRef.Leader)}" + 
+    s"$id ${showRef(p, CardRef.Leader)} ${showPower(state, id, CardRef.Leader)}${showKeywords(p.leader.keywords)}" + 
       (if p.leaderRested then " (rested)" else "")
   val stats = s" Life ${p.life.size} Deck ${p.deck.size} Trash ${p.trash.size} DON ${p.activeDon}/${p.don}"
   val board = p.board.map { c => 
@@ -48,7 +57,7 @@ def renderPlayer(state: GameState, id: PlayerId): String =
       Option.when(c.playedThisTurn)("new"),
       Option.when(c.attachedDon > 0)(s"+${c.attachedDon} DON")
     ).flatten.mkString(", ")
-    s"  [${c.instanceId}] ${c.card.name} ${showPower(state, id, CardRef.Char(c.instanceId))} $flags"
+    s"  [${c.instanceId}] ${c.card.name} ${showPower(state, id, CardRef.Char(c.instanceId))}${showKeywords(c.card.keywords)} $flags"
   }
   (List(leaderLine, stats) ++ board).mkString("\n")
 
