@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~1000 lines of engine/driver code, ~1270 lines of tests (145 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) and 4b (Blocker, Unblockable, battle steps) done, 4c (triggered abilities) in progress: steps 1–2 of 7 done (modifiers; trigger machinery with [On Play] Draw). |
+| Size | ~1090 lines of engine/driver code, ~1450 lines of tests (166 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) and 4b (Blocker, Unblockable, battle steps) done, 4c (triggered abilities) in progress: steps 1–3 of 7 done (modifiers; trigger machinery with [On Play] Draw; attack timings, PowerMod and conditions). |
 
 ```mermaid
 flowchart LR
@@ -148,11 +148,11 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `Ability.scala` | `Timing`, `Effect`, `Condition`, `Ability`, `Trigger` (abilities as data) |
 | | `GameEvent.scala` | `GameEvent`: what happened in a step, returned to the caller, never stored |
 | | `Player.scala` | `Player` |
-| `optcg.engine` | `Engine.scala` | `stepWithEvents`, `step`, `applyAction`, `mainStep`, `battleStep`, `checkDefeat`, `legalActions`, play/attack/DON/counter/battle logic, `placeCharacter`, `powerOf`, `actingPlayer` |
+| `optcg.engine` | `Engine.scala` | `stepWithEvents`, `step`, `runUntilDecision`, `proceed`, `endAttackStep`, `applyAction`, `mainStep`, `battleStep`, `checkDefeat`, `legalActions`, play/attack/DON/counter/battle logic, `placeCharacter`, `powerOf`, `actingPlayer` |
 | | `Phases.scala` | `enterPhase` (turn structure), `updatePlayer`/`updateActive`/`updateOpponent`, `opponent` |
 | | `Setup.scala` | `shuffle`, `flip`, `draw`, `Setup.newGame` |
 | | `Outcome.scala` | `Outcome(state, events)` (Writer pattern: `map`, `flatMap`, `emit`) and `.noEvents` |
-| | `Triggers.scala` | `collectTriggers`, `enqueue`, `resolveTriggers`, `activate`, `conditionMet`, `resolve`, `drawCards` |
+| | `Triggers.scala` | `collectTriggers`, `triggersOn`, `abilitiesOf`, `enqueue`, `resolveTriggers`, `activate`, `conditionMet`, `donGivenTo`, `resolve` (Draw, PowerMod, All), `drawCards` |
 | | `PregameSteps.scala` | `pregameStep`, `pregameActions`, turn-order choice, mulligan, life placement, `startGame` |
 | | `DeckRules.scala` | `DeckError`, `deckErrors`, `ValidDeck` (deck construction, 5-1-2) |
 | | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
@@ -198,6 +198,7 @@ classDiagram
   }
   class BattleStep {
     <<enum>>
+    Attack
     Block
     Counter
   }
@@ -248,7 +249,7 @@ classDiagram
   class Ability {
     timing: Timing
     effect: Effect
-    condition: Condition
+    conditions: List~Condition~
   }
   class Trigger {
     controller: PlayerId
@@ -324,7 +325,7 @@ flowchart TD
   D -->|None| MS["mainStep"]
   MS -->|EndTurn| P["enterPhase(End, state)"]
   MS -->|PlayCharacter| PC["playCharacter<br/>validate, pay cost, then placeCharacter<br/>(trashes the replaced char on a full board)"]
-  MS -->|Attack| AW["attackWith<br/>rest attacker, open Battle<br/>(Block step only if a Blocker can be used)"]
+  MS -->|Attack| AW["attackWith<br/>rest attacker, open Battle in the Attack step,<br/>emit AttackDeclared; after its triggers,<br/>endAttackStep picks Block or Counter"]
   MS -->|AttachDon| AD["attachDon<br/>activeDon - 1, attach to Leader or Char"]
   MS -->|"Block / NoBlock / Counter / NoCounter"| E3["Left(NoBattle)"]
   MS -->|"pregame actions"| E5["Left(NotInSetup)"]
@@ -376,11 +377,13 @@ sequenceDiagram
 
   A->>E: Attack(attacker, target)
   E->>E: check turn > 2, attacker active and not new, target is Leader or a rested Char
-  E->>E: rest attacker, open the battle
+  E->>E: rest attacker, open the battle (Attack step), AttackDeclared
+  E->>E: resolve [When Attacking], then [On Your Opponent's Attack] (7-1-1-3, 10-2-16-1)
+  E->>E: endAttackStep: battle ends if a card left the field (7-1-1-4), else Block or Counter
   opt the defender has an active Blocker (not CantBlock, not the attacked card) and the attacker isn't Unblockable
     E-->>D: legalActions = Block(id) per usable Blocker, plus NoBlock
     D->>E: Block(id) or NoBlock
-    E->>E: Block rests the Blocker and makes it the new target (once per battle, 7-1-2-1)
+    E->>E: Block rests the Blocker and makes it the new target (once per battle, 7-1-2-1), then [On Block] resolves
   end
   loop zero or more counters
     E-->>D: legalActions = Counter(id, target) per distinct counter card × own Leader/Char (attacked card first), plus NoCounter
@@ -408,20 +411,26 @@ Power is calculated by `powerOf`: base power + 1000 per attached DON!!, with the
 ```mermaid
 flowchart LR
   act["applyAction"] -->|"Outcome(state, events)"| cd["checkDefeat"]
-  cd --> col["collectTriggers<br/>matching abilities,<br/>turn player's first"]
-  col --> q["state.queue<br/>(first in, first out)"]
-  q --> act2["activate next:<br/>source still in play? condition met?"]
-  act2 -->|yes| res["resolve effect<br/>checkDefeat after each part"]
-  act2 -->|no| q
-  res -->|"new events: new triggers<br/>go to the back"| q
-  q -->|"empty, or game over"| out["stepWithEvents returns<br/>Outcome(state, all events)"]
+  cd --> rt
+  subgraph loop["runUntilDecision"]
+    rt["resolveTriggers<br/>(only this round's new events)"] --> pr{"proceed:<br/>does the game move on<br/>by itself?"}
+    pr -->|"yes, e.g. end of the Attack step"| nx["next rules step,<br/>its new events"] --> rt
+  end
+  pr -->|"no, a player must act,<br/>or the game is over"| out["stepWithEvents returns<br/>Outcome(state, all events)"]
 ```
 
-- **Rule functions return an `Outcome(state, events)`** when they emit events. Today only `placeCharacter` does (`CharacterPlayed`). Handlers that emit nothing yet are lifted with `.noEvents`. `Outcome` is the Writer pattern: `map` changes the state and keeps the events, `flatMap` chains a step and joins the event lists in order. That's enough for `for`-comprehensions.
+Inside `resolveTriggers`:
+1. `collectTriggers` finds the abilities that match the events, turn player's first, and appends them to `state.queue`.
+2. The queue is taken one trigger at a time, first in, first out. A trigger activates only if its source is still in play and all its conditions hold. It then resolves, with defeat checked after each part.
+3. New events from resolving add new triggers at the back of the queue.
+
+- **Rule functions return an `Outcome(state, events)`** when they emit events: `placeCharacter` (`CharacterPlayed`), `attackWith` (`AttackDeclared`), `block` (`Blocked`) and `drawCards` (`CardsDrawn`). Handlers that emit nothing yet are lifted with `.noEvents`. `Outcome` is the Writer pattern: `map` changes the state and keeps the events, `flatMap` chains a step and joins the event lists in order. That's enough for `for`-comprehensions.
 - **Events are returned, never stored.** `stepWithEvents` gives them to the caller (GUI, network, AI), and `step` drops them. They carry no hidden information: `CardsDrawn` says how many cards, not which.
+- **Run until a decision.** Some rules must happen *after* triggers resolve, for example picking the Block or Counter step after [When Attacking] (7-1-1-3). So an attack opens the battle in an internal `BattleStep.Attack`. `runUntilDecision` resolves triggers, then `proceed` takes the next rules step (`endAttackStep`), and repeats until a player has to act. Each round scans only its own new events, so no trigger fires twice. `BattleStep.Attack` is never seen between steps.
 - **The trigger queue is part of `GameState`**, so resolution can pause in 4d. Until then it's always empty between steps.
-- **Order (8-6):** each batch of triggers is queued with the turn player's first. The queue is first in, first out, and triggers caused while resolving go to the back. That matches both 8-6-1 and 8-6-1-1.
-- **Activation (8-4-1):** a trigger whose source card has left the field doesn't activate (8-1-3-1-3).
+- **Order (8-6):** each batch of triggers is queued with the turn player's first. That puts the attacker's [When Attacking] before the defender's [On Your Opponent's Attack], as 10-2-16-1 requires. The queue is first in, first out, and triggers caused while resolving go to the back. That matches both 8-6-1 and 8-6-1-1.
+- **Activation (8-4-1):** a trigger whose source card has left the field doesn't activate (8-1-3-1-3). All its conditions must hold (8-3-2-1): [DON!! xX] counts DON!! given to the source card, and [Your Turn] / [Opponent's Turn] are checked against the controller.
+- **Effects:** `Draw(n)` draws as many as possible. `PowerMod(target, amount, until)` adds modifiers to `This`, `YourLeader` or `AllYourCharacters`; a `ThisBattle` one outside a battle does nothing. `All(effects)` runs them in order.
 - **Rule processing is immediate (9-1-2):** defeat is checked after every part of an effect. Once the game is over, nothing else resolves and the queue is cleared.
 
 ### Legal actions
@@ -570,6 +579,14 @@ flowchart TD
 - The random-playout deck has an [On Play] Draw card, and every state must have an empty queue.
 - Six of seven planted bugs were caught. The seventh (`All` continuing after a deck-out) can't be detected while Draw is the only effect, since drawing from an empty deck does nothing. A Draw-then-PowerMod test in step 3 covers it.
 
+### Phase 4c step 3: attack triggers, PowerMod and conditions (`a1c8e73`)
+**What:** [When Attacking], [On Your Opponent's Attack], [On Block], `PowerMod`, and the [DON!! xX] / [Your Turn] / [Opponent's Turn] conditions. 166 tests.
+**How:**
+- `AttackDeclared` and `Blocked` events trigger the new timings (see [Events and triggered abilities](#events-and-triggered-abilities)).
+- `runUntilDecision` and `proceed` replace the single trigger pass, so the Block/Counter decision happens after the Attack step's triggers. `endAttackStep` also follows 7-1-1-4.
+- `Ability.conditions` is a list, and all must hold.
+- Twelve planted bugs were caught, including rescanning old events (double firing) and the step-2 leftover (`All` after a deck-out).
+
 ---
 
 ## Testing
@@ -590,6 +607,8 @@ flowchart TD
 | `ModifierTest` | 8 | counters as battle-length modifiers, expiry at end of battle and end of turn (both players), owner-only, adding up with DON!!, negative power, dropped when the card leaves |
 | `OutcomeTest` | 4 | `map`, `flatMap` (event order), for-comprehension, `emit` |
 | `TriggerTest` | 13 | [On Play] Draw, returned events, full-board play, `All`, deck-out mid-resolution (9-1-2), source left the field (8-1-3-1-3), turn player first (8-6-1), nothing resolves after game over |
+| `AttackTriggerTest` | 11 | [When Attacking] (wins a battle, resolves before the Block step, Leader version, only the attacker), `AttackDeclared`, [On Your Opponent's Attack] after [When Attacking], [On Block], 7-1-1-4 |
+| `EffectTest` | 10 | PowerMod on This / YourLeader / AllYourCharacters, negative power, this-turn and this-battle durations, conditions, all conditions must hold, Draw-then-PowerMod after a deck-out |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
 | `DeterminismTest` | 5 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list |
 
@@ -599,7 +618,7 @@ For each of 20 random games, `DeterminismTest` starts before setup (`freshGame`)
 - `0 ≤ activeDon ≤ don ≤ maxDon`
 - `legalActions` is empty exactly when the game is over
 - no `ThisBattle` modifier outside a battle, and no modifier on a card that has left the field
-- the trigger queue is empty
+- the trigger queue is empty, and no battle sits in the internal Attack step
 - every action `legalActions` offered was accepted by `step`
 
 A second property test checks the opposite direction: **illegal ⇒ rejected**.
@@ -826,8 +845,8 @@ stateDiagram-v2
 |---|---|---|
 | 1 | **Modifiers:** `Modifier`/`Duration`/`GameState.modifiers` replace `Battle.boosts`. Expiry at the End of the Battle and in the End Phase. Stale modifiers dropped (3-1-6). | ✅ `f9ea842` |
 | 2 | **Machinery + [On Play] Draw:** the `Ability`/`Effect`/`Timing`/`Condition` data, `Outcome`, `GameEvent`, `GameState.queue`, `resolveTriggers`, `stepWithEvents` | ✅ `100a79c` |
-| 3 | **Attack timings + PowerMod:** [When Attacking] → [On Your Opponent's Attack] → Block decision, [On Block], PowerMod on This/YourLeader/AllYourCharacters, [DON!! xX]/[Your Turn] conditions | next |
-| 4 | **[On K.O.]:** snapshot at K.O. time, resolved from the trash, not on a rule trash | |
+| 3 | **Attack timings + PowerMod:** [When Attacking] → [On Your Opponent's Attack] → Block decision, [On Block], PowerMod on This/YourLeader/AllYourCharacters, [DON!! xX]/[Your Turn] conditions | ✅ `a1c8e73` |
+| 4 | **[On K.O.]:** snapshot at K.O. time, resolved from the trash, not on a rule trash | next |
 | 5 | **End of turn:** the End Phase sequence 6-6-1-1 → 6-6-1-3 | |
 | 6 | **Permanent power effects:** "[DON!! x1] [Your Turn] +1000", calculated in `powerOf` | |
 | 7 | **Decks, driver, README:** ability cards in the sample and random-playout decks, `showAbility` text, docs | |
