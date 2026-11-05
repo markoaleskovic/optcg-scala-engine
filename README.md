@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~1120 lines of engine/driver code, ~1540 lines of tests (177 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) and 4b (Blocker, Unblockable, battle steps) done, 4c (triggered abilities) in progress: steps 1–4 of 7 done (modifiers; trigger machinery with [On Play] Draw; attack timings, PowerMod and conditions; [On K.O.]). |
+| Size | ~1140 lines of engine/driver code, ~1610 lines of tests (186 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) and 4b (Blocker, Unblockable, battle steps) done, 4c (triggered abilities) in progress: steps 1–5 of 7 done (modifiers; trigger machinery with [On Play] Draw; attack timings, PowerMod and conditions; [On K.O.]; End of turn). |
 
 ```mermaid
 flowchart LR
@@ -149,7 +149,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `GameEvent.scala` | `GameEvent`: what happened in a step, returned to the caller, never stored |
 | | `Player.scala` | `Player` |
 | `optcg.engine` | `Engine.scala` | `stepWithEvents`, `step`, `runUntilDecision`, `proceed`, `endAttackStep`, `applyAction`, `mainStep`, `battleStep`, `checkDefeat`, `legalActions`, play/attack/DON/counter/battle logic, `placeCharacter`, `powerOf`, `actingPlayer` |
-| | `Phases.scala` | `enterPhase` (turn structure), `updatePlayer`/`updateActive`/`updateOpponent`, `opponent` |
+| | `Phases.scala` | `enterPhase` (turn structure), `finishTurn` (rest of the End Phase), `updatePlayer`/`updateActive`/`updateOpponent`, `opponent` |
 | | `Setup.scala` | `shuffle`, `flip`, `draw`, `Setup.newGame` |
 | | `Outcome.scala` | `Outcome(state, events)` (Writer pattern: `map`, `flatMap`, `emit`) and `.noEvents` |
 | | `Triggers.scala` | `collectTriggers`, `triggersOn`, `abilitiesOf`, `enqueue`, `resolveTriggers`, `activate`, `conditionMet`, `donGivenTo`, `resolve` (Draw, PowerMod, All), `drawCards` |
@@ -361,12 +361,14 @@ stateDiagram-v2
   Don --> Main: add 1 DON on turn 1, 2 after, capped at maxDon
   Main --> Main: PlayCharacter, AttachDon, Attack and battle
   Main --> GameOver: leader hit with no life left
-  Main --> End: EndTurn
-  End --> Refresh: turn passes to the opponent
+  Main --> End: EndTurn (emits EndPhase)
+  End --> End: [End of Your Turn], then [End of Your Opponent's Turn] resolve (6-6-1-1)
+  End --> GameOver: deck-out from an End Phase effect
+  End --> Refresh: finishTurn: "this turn" effects end (6-6-1-3), turn passes to the opponent
   GameOver --> [*]
 ```
 
-`enterPhase` is a recursive function. Refresh → Draw → Don → Main runs **in a single call**, and only Main stops and waits for input. `EndTurn` therefore goes straight to the opponent's Main phase in one `step`.
+`enterPhase` is a recursive function. Refresh → Draw → Don → Main runs **in a single call**, and only Main stops and waits for input. `EndTurn` enters the End phase. Its auto effects resolve in `runUntilDecision`, then `proceed` calls `finishTurn`, so one `step` still ends in the opponent's Main phase.
 
 ### Battle: block and counter steps
 
@@ -427,7 +429,12 @@ Inside `resolveTriggers`:
 
 - **Rule functions return an `Outcome(state, events)`** when they emit events: `placeCharacter` (`CharacterPlayed`), `attackWith` (`AttackDeclared`), `block` (`Blocked`) and `drawCards` (`CardsDrawn`). Handlers that emit nothing yet are lifted with `.noEvents`. `Outcome` is the Writer pattern: `map` changes the state and keeps the events, `flatMap` chains a step and joins the event lists in order. That's enough for `for`-comprehensions.
 - **Events are returned, never stored.** `stepWithEvents` gives them to the caller (GUI, network, AI), and `step` drops them. They carry no hidden information: `CardsDrawn` says how many cards, not which.
-- **Run until a decision.** Some rules must happen *after* triggers resolve: picking the Block or Counter step after [When Attacking] (7-1-1-3), and ending the battle after the Damage Step's [On K.O.] (7-1-4-1-2). So the battle has two internal steps, `Attack` and `EndOfBattle`, that `proceed` moves past by itself. So an attack opens the battle in an internal `BattleStep.Attack`. `runUntilDecision` resolves triggers, then `proceed` takes the next rules step (`endAttackStep`), and repeats until a player has to act. Each round scans only its own new events, so no trigger fires twice. Neither internal step is ever seen between steps. If the game ends, the loop stops and closes any open battle.
+- **Run until a decision.** Some rules must happen *after* auto effects resolve. So the engine has points it moves past by itself, and `proceed` handles them:
+  - `BattleStep.Attack`: after [When Attacking] (7-1-1-3), `endAttackStep` picks the Block or Counter step
+  - `BattleStep.EndOfBattle`: after the Damage Step's [On K.O.] (7-1-4-1-2), `endBattle`
+  - `Phase.End`: after the End Phase's auto effects (6-6-1-1), `finishTurn`
+
+  `runUntilDecision` resolves triggers, then calls `proceed`, and repeats until a player has to act. Each round scans only its own new events, so no trigger fires twice. None of these points is ever seen between steps. If the game ends, the loop stops and closes any open battle.
 - **The trigger queue is part of `GameState`**, so resolution can pause in 4d. Until then it's always empty between steps.
 - **Order (8-6):** each batch of triggers is queued with the turn player's first. That puts the attacker's [When Attacking] before the defender's [On Your Opponent's Attack], as 10-2-16-1 requires. The queue is first in, first out, and triggers caused while resolving go to the back. That matches both 8-6-1 and 8-6-1-1.
 - **Activation (8-4-1):** a trigger whose source card has left the field doesn't activate (8-1-3-1-3). All its conditions must hold (8-3-2-1): [DON!! xX] counts DON!! given to the source card, and [Your Turn] / [Opponent's Turn] are checked against the controller.
@@ -597,6 +604,14 @@ flowchart TD
 - Found along the way: a game won in battle left the battle open in the final state. The new invariant caught it in the random games, and the loop now closes the battle on game over.
 - Eight planted bugs were caught. "PowerMod on cards not in play" can't be seen through `step`, because the end-of-step cleanup hides it, so it's tested directly on `resolve`.
 
+### Phase 4c step 5: End of turn (`a62be7e`)
+**What:** [End of Your Turn] and [End of Your Opponent's Turn] in the End Phase (6-6). 186 tests.
+**How:**
+- `EndTurn` enters the End phase and emits `EndPhase(player)`. Its triggers resolve with the turn player's first (6-6-1-1-2), and `proceed` then calls `finishTurn`: "this turn" effects end (6-6-1-3), and the turn passes (6-6-1-4).
+- `GameState.phase` is now really `End` during a step. That's the first part of C1, and it's still never seen between steps.
+- Six planted bugs were caught. "This-turn effects end before the End-of-turn triggers" gave the same final state, because no End Phase effect reads power yet, so the order is tested directly on `enterPhase(End)` and `finishTurn`.
+- Gap: the Draw phase's draw and the DON!! phase's DON!! still emit no events. Nothing listens for them yet, but a GUI would want them (step 7).
+
 ---
 
 ## Testing
@@ -614,6 +629,7 @@ flowchart TD
 | `BlockerTest` | 14 | when the Block step happens (rested, `CantBlock`, Unblockable, the attacked card), redirecting the attack, Blocker wins or loses, counters on the Blocker, Double Attack/Banish vs a Blocker, one block per battle, step and blocker rejections |
 | `CounterTest` | 13 | counter boosts on any own card, saving the leader, repeated counters, boost ends with the battle, rejection cases |
 | `DeckTest` | 11 | legal deck, size, copies by card number (reported once), colors incl. multicolor cards and leaders, all errors in a stable order, Leader-in-deck and hand-made `ValidDeck` don't compile |
+| `EndOfTurnTest` | 9 | [End of Your Turn] and [End of Your Opponent's Turn], their order (6-6-1-1-2), once per End Phase, this-turn effects end afterwards (also checked directly), DON!! conditions, deck-out before the turn passes |
 | `ModifierTest` | 8 | counters as battle-length modifiers, expiry at end of battle and end of turn (both players), owner-only, adding up with DON!!, negative power, dropped when the card leaves |
 | `OutcomeTest` | 4 | `map`, `flatMap` (event order), for-comprehension, `emit` |
 | `TriggerTest` | 13 | [On Play] Draw, returned events, full-board play, `All`, deck-out mid-resolution (9-1-2), source left the field (8-1-3-1-3), turn player first (8-6-1), nothing resolves after game over |
@@ -630,6 +646,7 @@ For each of 20 random games, `DeterminismTest` starts before setup (`freshGame`)
 - `legalActions` is empty exactly when the game is over
 - no `ThisBattle` modifier outside a battle, and no modifier on a card that has left the field
 - the trigger queue is empty, and no battle sits in an internal step (`Attack`, `EndOfBattle`)
+- a running game is always in the Main phase
 - every action `legalActions` offered was accepted by `step`
 
 A second property test checks the opposite direction: **illegal ⇒ rejected**.
@@ -670,7 +687,7 @@ Fixed in `d816d83`:
 
 | # | Issue | Why it matters |
 |---|---|---|
-| C1 | **`GameState.phase` is effectively always `Main`.** Only the `Main` case of `enterPhase` writes the field, and Refresh/Draw/Don/End all run inside a single call. `WrongPhase` can't be reached through the public API. | The engine can't **pause** inside a phase. Phase 4 needs that for "[End of Your Turn]" effects that ask a question, or triggers during Refresh. |
+| C1 | **`GameState.phase` is almost always `Main` between steps.** Since 4c step 5 the End phase is real *during* a step: its auto effects resolve there before `finishTurn`. Refresh/Draw/Don still run inside a single call, and `WrongPhase` can't be reached through the public API. | The engine can't yet **pause** inside a phase. 4d needs that for End Phase effects that ask a question, and later for triggers during Refresh. The `proceed` loop is where that pause goes. |
 | C2 | ~~`GameState.seed` is stored but never read after setup.~~ **Fixed:** the mulligan reads and advances it, and `withRng` is the single way to use it mid-game. | Any new mid-game randomness (shuffle after a search, random effects) must go through `withRng`. |
 | C3 | ~~Replays depend on `scala.util.Random.shuffle`.~~ **Fixed:** the engine's own SplitMix64 + Fisher–Yates (`Rng`), pinned by golden tests. | Replays now survive Scala/JDK upgrades. Changing `Rng` breaks every old replay, and the golden tests in `RngTest` catch that. |
 | C4 | **Only board cards have identity.** Hand/deck/life/trash hold card definitions, and actions use card ids. | That's fine while copies are identical. It breaks when a card needs identity outside the board ("return this card to hand, then play it again", once-per-turn tracking, face-up life cards). |
@@ -858,8 +875,8 @@ stateDiagram-v2
 | 2 | **Machinery + [On Play] Draw:** the `Ability`/`Effect`/`Timing`/`Condition` data, `Outcome`, `GameEvent`, `GameState.queue`, `resolveTriggers`, `stepWithEvents` | ✅ `100a79c` |
 | 3 | **Attack timings + PowerMod:** [When Attacking] → [On Your Opponent's Attack] → Block decision, [On Block], PowerMod on This/YourLeader/AllYourCharacters, [DON!! xX]/[Your Turn] conditions | ✅ `a1c8e73` |
 | 4 | **[On K.O.]:** snapshot at K.O. time, resolved from the trash, not on a rule trash | ✅ `7720a28` |
-| 5 | **End of turn:** the End Phase sequence 6-6-1-1 → 6-6-1-3 | next |
-| 6 | **Permanent power effects:** "[DON!! x1] [Your Turn] +1000", calculated in `powerOf` | |
+| 5 | **End of turn:** the End Phase sequence 6-6-1-1 → 6-6-1-3 | ✅ `a62be7e` |
+| 6 | **Permanent power effects:** "[DON!! x1] [Your Turn] +1000", calculated in `powerOf` | next |
 | 7 | **Decks, driver, README:** ability cards in the sample and random-playout decks, `showAbility` text, docs | |
 
 ---
