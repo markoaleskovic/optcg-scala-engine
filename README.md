@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~1270 lines of engine/driver code, ~1800 lines of tests (209 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish), 4b (Blocker, Unblockable, battle steps) and 4c (triggered abilities without choices, permanent power effects, events) done. 4d (choices: targets, "may", the general `Pending`) is next. |
+| Size | ~1360 lines of engine/driver code, ~1890 lines of tests (223 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish), 4b (Blocker, Unblockable, battle steps) and 4c (triggered abilities without choices, permanent power effects, events) done. Cards also carry types and attributes (chapter 2). 4d (choices: targets, "may", the general `Pending`) is next. |
 
 ```mermaid
 flowchart LR
@@ -73,7 +73,7 @@ Numbers like `7-1-2-1` in code comments, tests and this README are rule numbers 
 |---|---|
 | Version | **1.2.1**, last updated 8/28/2026 |
 | Source | [official PDF](https://en.onepiece-cardgame.com/pdf/rule_comprehensive.pdf), also mirrored at [onepiece.gg](https://onepiece.gg/rules/comprehensive-rules/) |
-| Checked | all 29 rule numbers cited in `src/` were checked against v1.2.1 on 2026-11-05: each exists and says what its comment claims |
+| Checked | all 95 rule numbers cited in `src/` exist in v1.2.1 (checked mechanically on 2026-11-05). Each one was looked up in the rules when its code was written, and the first 29 were also re-read side by side with their comments. |
 
 **Reading a number.** Each dash goes one level deeper, from chapter down to a single rule:
 
@@ -88,7 +88,7 @@ Numbers like `7-1-2-1` in code comments, tests and this README are rule numbers 
 
 | # | Chapter | Used for |
 |---|---|---|
-| 2 | Card Information | multicolor cards (`2-3-5`) |
+| 2 | Card Information | names (`2-1`), multicolor cards (`2-3-5`), types (`2-4`), attributes (`2-5`) |
 | 3 | Game Areas | the 5-character board limit (`3-7-6-1`) |
 | 5 | Game Setup | deck construction (`5-1-2-x`), turn order, mulligan, life (`5-2-1-x`) |
 | 6 | Game Progression | no attacks on turns 1–2 (`6-5-6-1`) |
@@ -142,9 +142,10 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 
 | Package | File | Contents |
 |---|---|---|
-| `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`), `Keyword`, `DeckCard` (union type), `Deck`, `Status`, `CardInPlay`, `CardRef` |
+| `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`; all have `types`, Leaders and Characters have `attributes`), `Keyword`, `DeckCard` (union type), `Deck`, `Status`, `CardInPlay`, `CardRef` |
 | | `Enums.scala` | `Color`, `Phase`, `PlayerId`, `GameResult` |
 | | `GameState.scala` | `GameState`, `Battle`, `BattleStep`, `Modifier`, `Duration`, `Pregame` |
+| | `CardIdentity.scala` | `CardType` (closed enum with printed labels, `fromLabel`) and `Attribute` (the six of 2-5-2) |
 | | `Ability.scala` | `Timing`, `Effect`, `Target`, `Condition`, `Ability`, `PermanentEffect`, `Permanent`, `TriggerSource`, `Trigger` (abilities as data) |
 | | `GameEvent.scala` | `GameEvent`: what happened in a step, returned to the caller, never stored |
 | | `Player.scala` | `Player` |
@@ -154,6 +155,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `Outcome.scala` | `Outcome(state, events)` (Writer pattern: `map`, `flatMap`, `emit`) and `.noEvents` |
 | | `Triggers.scala` | `collectTriggers`, `triggersOn`, `abilitiesOf`, `targetRefs`, `enqueue`, `resolveTriggers`, `activate`, `conditionMet`, `donGivenTo`, `resolve` (Draw, PowerMod, All), `drawCards` |
 | | `PregameSteps.scala` | `pregameStep`, `pregameActions`, turn-order choice, mulligan, life placement, `startGame` |
+| | `Identity.scala` | how card text refers to cards: `hasName`, `nameContains`, `hasType`, `typeContains`, `attributesOf`, `hasAttribute`, `matchesAnyType` |
 | | `DeckRules.scala` | `DeckError`, `deckErrors`, `ValidDeck` (deck construction, 5-1-2) |
 | | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
 | | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `Attack`, `AttachDon`, `Counter(cardId, target)`, `Block(instanceId)`, `NoBlock`, `NoCounter`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
@@ -232,6 +234,7 @@ classDiagram
     id: String
     name: String
     colors: Set~Color~
+    types: List~CardType~
   }
   class Leader {
     life: Int
@@ -240,6 +243,7 @@ classDiagram
     keywords: Set~Keyword~
     abilities: List~Ability~
     permanents: List~Permanent~
+    attributes: Set~Attribute~
   }
   class Character {
     cost: Int
@@ -248,6 +252,7 @@ classDiagram
     keywords: Set~Keyword~
     abilities: List~Ability~
     permanents: List~Permanent~
+    attributes: Set~Attribute~
   }
   class Ability {
     timing: Timing
@@ -636,6 +641,16 @@ flowchart TD
 - The sample deck has a card for every timing, a Brawler and a leader with permanent effects. Old replays don't reproduce.
 - Four planted bugs in the new events were caught.
 
+### Card identity: types and attributes (`a636ecc`)
+**What:** cards carry types and attributes, and the engine can match names, types and attributes the way card text refers to them (chapter 2). 223 tests. Done before 4d because 4d's effect filters are built on it.
+**How:**
+- `enum CardType(label)` is a **closed list**, so a typo in a card definition is a compile error. Each case carries its exact printed label ("Straw Hat Crew"). `CardType.fromLabel` is the only way to turn text into a type, and it returns `None` for unknown labels, so a future card loader fails loudly. It starts with 6 real types and grows as cards are added, with labels copied from the [official card list](https://en.onepiece-cardgame.com/cardlist/).
+- `enum Attribute(label)` holds the six attributes of 2-5-2.
+- Card names stay `String`s: there are thousands, and many cards share one. Effects should refer to a card definition's `name` instead of retyping it.
+- `Identity.scala` has one function per rule, exact and case-sensitive like printed text: [Name] (2-1-2), "part of a name" (2-1-2-1), {Type} with any of several types counting (2-4-2, 2-4-3), "part of a type" on the label (2-4-3-1), and <Attribute> (2-5-4). Attributes only exist on Leaders and Characters (2-5-5).
+- The driver prints the type line ("Straw Hat Crew/Supernovas <Strike>"), and the sample deck has types and attributes.
+- Four planted bugs were caught, after adding a missing case-sensitivity test for partial names.
+
 ### Phase 4c in summary
 Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Opponent's Attack], [On Block], [On K.O.], [End of Your Turn], [End of Your Opponent's Turn]) with Draw and PowerMod effects, [DON!! xX] / [Your Turn] / [Opponent's Turn] conditions, and permanent power effects. They resolve in rule order through the trigger queue and the run-until-a-decision loop. `stepWithEvents` reports everything that happened. 4c added 81 tests (128 → 209), and every rule was checked by planting a bug. Effects that need a decision ("may", "up to", "choose") are next, in 4d.
 
@@ -667,7 +682,8 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
 | `DeterminismTest` | 6 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change |
 | `EventTest` | 6 | new turn (start, draw, DON!!), DON!! cap, first turn, leader damage with Double Attack, Banish, 1 and 0 life |
-| `CardTextTest` (`optcg.driver`) | 4 | card text for abilities, combined effects, permanent effects, leaders |
+| `CardTextTest` (`optcg.driver`) | 6 | card text for abilities, combined effects, permanent effects, leaders, the type line and attributes |
+| `IdentityTest` | 12 | the six attributes, unique type labels that round-trip, unknown labels rejected, [Name] / partial name / {Type} / partial type / <Attribute> with case-sensitivity, Events and Stages, the typo check |
 
 For each of 20 random games, `DeterminismTest` starts before setup (`freshGame`), so the random agents also choose the turn order and mulligan. It checks the following after **every** step:
 - each player has exactly 50 cards across all zones
@@ -865,7 +881,7 @@ stateDiagram-v2
 | **4f** | **Events**, **Stages**, life **[Trigger]** | `PlayEvent` with [Main] in Main and [Counter] in the counter step. A stage slot on `Player`, where a new stage replaces the old one. When a life card is taken, a `YesNo` pending lets the player activate its [Trigger] instead of adding it to hand. | R7 | each card type end to end, Banish skips Trigger |
 | **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values, validated into `ValidDeck` (R4). Deck-construction text (5-1-2-4) plugs into `maxCopies`. | none | each real card's abilities against its text. Deck validation. |
 
-4a, 4b and 4c are done. **4d (choices) is next.** **4d is the hardest step**, and the design of `Pending` should be settled before writing it.
+4a, 4b and 4c are done, plus card identity (types and attributes). **4d (choices) is next.** **4d is the hardest step**, and the design of `Pending` should be settled before writing it.
 
 ### 4c in detail
 
