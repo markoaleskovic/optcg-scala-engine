@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~1090 lines of engine/driver code, ~1450 lines of tests (166 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) and 4b (Blocker, Unblockable, battle steps) done, 4c (triggered abilities) in progress: steps 1–3 of 7 done (modifiers; trigger machinery with [On Play] Draw; attack timings, PowerMod and conditions). |
+| Size | ~1120 lines of engine/driver code, ~1540 lines of tests (177 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords Rush, Double Attack, Banish) and 4b (Blocker, Unblockable, battle steps) done, 4c (triggered abilities) in progress: steps 1–4 of 7 done (modifiers; trigger machinery with [On Play] Draw; attack timings, PowerMod and conditions; [On K.O.]). |
 
 ```mermaid
 flowchart LR
@@ -201,6 +201,7 @@ classDiagram
     Attack
     Block
     Counter
+    EndOfBattle
   }
   class Modifier {
     owner: PlayerId
@@ -253,7 +254,7 @@ classDiagram
   }
   class Trigger {
     controller: PlayerId
-    source: CardRef
+    source: TriggerSource
     ability: Ability
   }
   class Keyword {
@@ -341,7 +342,7 @@ flowchart TD
   RB -->|"atk < dfn"| N["no effect"]
   RB -->|"attacker or target left the field"| N2["no damage (7-1-3-1-3)"]
   RB -->|"atk >= dfn, target Leader"| DL["damageLeader<br/>attacker wins if life is empty, else<br/>1 life card per damage (2 with Double Attack)<br/>to hand, or to trash with Banish"]
-  RB -->|"atk >= dfn, target Char"| KO["koCharacter<br/>character to trash"]
+  RB -->|"atk >= dfn, target Char"| KO["koCharacter(owner, id)<br/>character to trash,<br/>emits CharacterKOd (snapshot)"]
 ```
 
 Each handler validates with a `for` comprehension over `Either`. The first failing `Either.cond(...)` short-circuits and becomes the returned `GameError`.
@@ -395,7 +396,7 @@ sequenceDiagram
   alt attacker wins and target is the Leader
     E->>E: attacker wins the game if life is empty, else 1 life card per damage (2 with Double Attack) to hand (to trash with Banish)
   else attacker wins and target is a Character
-    E->>E: KO the character into the trash
+    E->>E: KO the character into the trash, then its [On K.O.] resolves from the trash
   else defender wins
     E->>E: nothing happens
   else attacker or target left the field (7-1-3-1-3)
@@ -426,11 +427,12 @@ Inside `resolveTriggers`:
 
 - **Rule functions return an `Outcome(state, events)`** when they emit events: `placeCharacter` (`CharacterPlayed`), `attackWith` (`AttackDeclared`), `block` (`Blocked`) and `drawCards` (`CardsDrawn`). Handlers that emit nothing yet are lifted with `.noEvents`. `Outcome` is the Writer pattern: `map` changes the state and keeps the events, `flatMap` chains a step and joins the event lists in order. That's enough for `for`-comprehensions.
 - **Events are returned, never stored.** `stepWithEvents` gives them to the caller (GUI, network, AI), and `step` drops them. They carry no hidden information: `CardsDrawn` says how many cards, not which.
-- **Run until a decision.** Some rules must happen *after* triggers resolve, for example picking the Block or Counter step after [When Attacking] (7-1-1-3). So an attack opens the battle in an internal `BattleStep.Attack`. `runUntilDecision` resolves triggers, then `proceed` takes the next rules step (`endAttackStep`), and repeats until a player has to act. Each round scans only its own new events, so no trigger fires twice. `BattleStep.Attack` is never seen between steps.
+- **Run until a decision.** Some rules must happen *after* triggers resolve: picking the Block or Counter step after [When Attacking] (7-1-1-3), and ending the battle after the Damage Step's [On K.O.] (7-1-4-1-2). So the battle has two internal steps, `Attack` and `EndOfBattle`, that `proceed` moves past by itself. So an attack opens the battle in an internal `BattleStep.Attack`. `runUntilDecision` resolves triggers, then `proceed` takes the next rules step (`endAttackStep`), and repeats until a player has to act. Each round scans only its own new events, so no trigger fires twice. Neither internal step is ever seen between steps. If the game ends, the loop stops and closes any open battle.
 - **The trigger queue is part of `GameState`**, so resolution can pause in 4d. Until then it's always empty between steps.
 - **Order (8-6):** each batch of triggers is queued with the turn player's first. That puts the attacker's [When Attacking] before the defender's [On Your Opponent's Attack], as 10-2-16-1 requires. The queue is first in, first out, and triggers caused while resolving go to the back. That matches both 8-6-1 and 8-6-1-1.
 - **Activation (8-4-1):** a trigger whose source card has left the field doesn't activate (8-1-3-1-3). All its conditions must hold (8-3-2-1): [DON!! xX] counts DON!! given to the source card, and [Your Turn] / [Opponent's Turn] are checked against the controller.
-- **Effects:** `Draw(n)` draws as many as possible. `PowerMod(target, amount, until)` adds modifiers to `This`, `YourLeader` or `AllYourCharacters`; a `ThisBattle` one outside a battle does nothing. `All(effects)` runs them in order.
+- **[On K.O.] (10-2-17-1):** `koCharacter(state, owner, id)` emits `CharacterKOd` with a snapshot of the card as it was on the field. Conditions are checked at K.O. time against that snapshot, including its DON!!. The trigger's source is `TriggerSource.KOd(snapshot)`, so it resolves from the trash without the "still in play" check. A rule trash (3-7-6-1-1) doesn't go through `koCharacter`, so it never fires [On K.O.] (10-2-1-3).
+- **Effects:** `Draw(n)` draws as many as possible. `PowerMod(target, amount, until)` adds modifiers to `This`, `YourLeader` or `AllYourCharacters`; a `ThisBattle` one outside a battle does nothing, and modifiers are never made for cards that aren't in play. `All(effects)` runs them in order.
 - **Rule processing is immediate (9-1-2):** defeat is checked after every part of an effect. Once the game is over, nothing else resolves and the queue is cleared.
 
 ### Legal actions
@@ -587,6 +589,14 @@ flowchart TD
 - `Ability.conditions` is a list, and all must hold.
 - Twelve planted bugs were caught, including rescanning old events (double firing) and the step-2 leftover (`All` after a deck-out).
 
+### Phase 4c step 4: [On K.O.] (`7720a28`)
+**What:** [On K.O.] with conditions checked on the field and resolution from the trash (10-2-17-1). 177 tests.
+**How:**
+- `CharacterKOd` carries a snapshot of the card, `TriggerSource` tells in-play sources from K.O.'d ones, and `koCharacter` takes an explicit owner (part of C5).
+- The internal `EndOfBattle` step lets [On K.O.] resolve before the battle ends (7-1-4-1-2).
+- Found along the way: a game won in battle left the battle open in the final state. The new invariant caught it in the random games, and the loop now closes the battle on game over.
+- Eight planted bugs were caught. "PowerMod on cards not in play" can't be seen through `step`, because the end-of-step cleanup hides it, so it's tested directly on `resolve`.
+
 ---
 
 ## Testing
@@ -597,7 +607,7 @@ flowchart TD
 | `TurnTest` | 8 | turn passing, refresh, DON!! cap, deck-out at 0 cards (rule processing), both decks empty = draw |
 | `PlayCharacterTest` | 11 | cost payment, instance ids, not-in-hand, too expensive, full board: trash to replace, DON!! on the trashed card, `BoardNotFull`, `placeCharacter` for either owner |
 | `DonTest` | 6 | attaching, +1000 only on owner's turn, DON!! returning after KO |
-| `CombatTest` | 17 | attack legality, rest, battle opening, damage, ties, KO, winning, `powerOf` for missing cards, attacker or target gone mid-battle (7-1-3-1-3) |
+| `CombatTest` | 18 | attack legality, rest, battle opening, damage, ties, KO, winning, `powerOf` for missing cards, attacker or target gone mid-battle (7-1-3-1-3), winning in battle closes the battle |
 | `RushTest` | 5 | attack the turn it's played, not on turns 1–2, only once, `CantAttack` still applies, no Rush still waits |
 | `DoubleAttackTest` | 6 | 2 life cards to hand in order, 1 life doesn't win, 0 life wins, no extra effect on characters, no damage if the defender wins, Leader with Double Attack |
 | `BanishTest` | 4 | life card to trash, with Double Attack trashes 2, 0 life still wins, no change against characters |
@@ -608,7 +618,8 @@ flowchart TD
 | `OutcomeTest` | 4 | `map`, `flatMap` (event order), for-comprehension, `emit` |
 | `TriggerTest` | 13 | [On Play] Draw, returned events, full-board play, `All`, deck-out mid-resolution (9-1-2), source left the field (8-1-3-1-3), turn player first (8-6-1), nothing resolves after game over |
 | `AttackTriggerTest` | 11 | [When Attacking] (wins a battle, resolves before the Block step, Leader version, only the attacker), `AttackDeclared`, [On Your Opponent's Attack] after [When Attacking], [On Block], 7-1-1-4 |
-| `EffectTest` | 10 | PowerMod on This / YourLeader / AllYourCharacters, negative power, this-turn and this-battle durations, conditions, all conditions must hold, Draw-then-PowerMod after a deck-out |
+| `EffectTest` | 11 | PowerMod on This / YourLeader / AllYourCharacters, negative power, this-turn and this-battle durations, conditions, all conditions must hold, Draw-then-PowerMod after a deck-out, no modifiers for cards not in play |
+| `OnKOTest` | 9 | fires for the owner, event snapshot, resolves from the trash, not on a rule trash, [DON!! xX] and turn conditions at K.O. time, a K.O.'d Blocker, `EndOfBattle` order, `koCharacter` with an owner |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
 | `DeterminismTest` | 5 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list |
 
@@ -618,7 +629,7 @@ For each of 20 random games, `DeterminismTest` starts before setup (`freshGame`)
 - `0 ≤ activeDon ≤ don ≤ maxDon`
 - `legalActions` is empty exactly when the game is over
 - no `ThisBattle` modifier outside a battle, and no modifier on a card that has left the field
-- the trigger queue is empty, and no battle sits in the internal Attack step
+- the trigger queue is empty, and no battle sits in an internal step (`Attack`, `EndOfBattle`)
 - every action `legalActions` offered was accepted by `step`
 
 A second property test checks the opposite direction: **illegal ⇒ rejected**.
@@ -663,7 +674,7 @@ Fixed in `d816d83`:
 | C2 | ~~`GameState.seed` is stored but never read after setup.~~ **Fixed:** the mulligan reads and advances it, and `withRng` is the single way to use it mid-game. | Any new mid-game randomness (shuffle after a search, random effects) must go through `withRng`. |
 | C3 | ~~Replays depend on `scala.util.Random.shuffle`.~~ **Fixed:** the engine's own SplitMix64 + Fisher–Yates (`Rng`), pinned by golden tests. | Replays now survive Scala/JDK upgrades. Changing `Rng` breaks every old replay, and the golden tests in `RngTest` catch that. |
 | C4 | **Only board cards have identity.** Hand/deck/life/trash hold card definitions, and actions use card ids. | That's fine while copies are identical. It breaks when a card needs identity outside the board ("return this card to hand, then play it again", once-per-turn tracking, face-up life cards). |
-| C5 | **Point of view is hard-coded.** `koCharacter`, `damageLeader` and `playCounter` always act on `opponent(state.turn)`. (`placeCharacter` already takes an explicit `owner`.) | Effects that KO your *own* characters, or that act during the opponent's turn, need an explicit `owner: PlayerId`. |
+| C5 | **Point of view is partly hard-coded.** `damageLeader` and `playCounter` always act on `opponent(state.turn)`. (`placeCharacter` and, since 4c step 4, `koCharacter` take an explicit `owner`.) | Effects that KO your *own* characters, or that act during the opponent's turn, need an explicit `owner: PlayerId`. |
 | C6 | ~~Silent fallbacks: `powerOf` returns 0 for an unknown instance id, and `showRef` prints the raw id.~~ **Fixed:** `powerOf` returns `Option[Int]`, `resolveBattle` follows 7-1-3-1-3, and the driver shows `<missing …>`. | Internal helpers like `removeFirst` and `koCharacter` still do nothing for an unknown card. That's safe today because every caller checks the card first. Effects in Phase 4 must check their targets the same way. |
 | C7 | **Statuses never expire.** `Status` has 4 cases, only `CantAttack` is read, and nothing ever removes a status. | Phase 4 needs durations ("until end of turn", "during your opponent's next turn"). |
 | C8 | ~~`legalActions` and `step` validate separately, and only *legal ⇒ accepted* is tested.~~ **Fixed:** `DeterminismTest` also checks *illegal ⇒ rejected* over about 291,000 generated actions. | They still validate separately, but any drift now fails a test. New `Action` cases must be added to `candidateActions`. |
@@ -846,8 +857,8 @@ stateDiagram-v2
 | 1 | **Modifiers:** `Modifier`/`Duration`/`GameState.modifiers` replace `Battle.boosts`. Expiry at the End of the Battle and in the End Phase. Stale modifiers dropped (3-1-6). | ✅ `f9ea842` |
 | 2 | **Machinery + [On Play] Draw:** the `Ability`/`Effect`/`Timing`/`Condition` data, `Outcome`, `GameEvent`, `GameState.queue`, `resolveTriggers`, `stepWithEvents` | ✅ `100a79c` |
 | 3 | **Attack timings + PowerMod:** [When Attacking] → [On Your Opponent's Attack] → Block decision, [On Block], PowerMod on This/YourLeader/AllYourCharacters, [DON!! xX]/[Your Turn] conditions | ✅ `a1c8e73` |
-| 4 | **[On K.O.]:** snapshot at K.O. time, resolved from the trash, not on a rule trash | next |
-| 5 | **End of turn:** the End Phase sequence 6-6-1-1 → 6-6-1-3 | |
+| 4 | **[On K.O.]:** snapshot at K.O. time, resolved from the trash, not on a rule trash | ✅ `7720a28` |
+| 5 | **End of turn:** the End Phase sequence 6-6-1-1 → 6-6-1-3 | next |
 | 6 | **Permanent power effects:** "[DON!! x1] [Your Turn] +1000", calculated in `powerOf` | |
 | 7 | **Decks, driver, README:** ability cards in the sample and random-playout decks, `showAbility` text, docs | |
 
