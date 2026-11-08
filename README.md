@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~2330 lines of engine/driver code, ~3170 lines of tests (354 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, once per turn, [Activate: Main], deck and hand effects) in progress: steps 1–4 of 7 done (searching the deck, trashing from the top; choosing cards from a hand or the trash; playing Characters by effect; activation costs). |
+| Size | ~2380 lines of engine/driver code, ~3270 lines of tests (363 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, once per turn, [Activate: Main], deck and hand effects) in progress: steps 1–5 of 7 done (searching the deck, trashing from the top; choosing cards from a hand or the trash; playing Characters by effect; activation costs; [Once Per Turn]). |
 
 ```mermaid
 flowchart LR
@@ -187,6 +187,7 @@ classDiagram
     modifiers: List~Modifier~
     queue: List~TriggerGroup~
     pending: Option~Pending~
+    usedOnce: Set~OnceKey~
   }
   class Player {
     leader: Leader
@@ -266,6 +267,7 @@ classDiagram
     effect: Effect
     conditions: List~Condition~
     cost: List~Cost~
+    oncePerTurn: Boolean
   }
   class Permanent {
     effect: PermanentEffect
@@ -291,6 +293,7 @@ classDiagram
     controller: PlayerId
     source: TriggerSource
     ability: Ability
+    index: Int
   }
   class Keyword {
     <<enum>>
@@ -485,6 +488,7 @@ Inside `resolveTriggers`:
 - **Hand and trash effects (4e):** `Move(from, to, count, upTo, where, whose)` chooses cards in a hand or trash and moves them to the hand, the trash or the bottom of the deck: "Trash 1 card from your hand", "Your opponent trashes 1 card from their hand", "Add up to 1 {Navy} type card from your trash to your hand", "Place 1 card from your hand at the bottom of your deck". The hand is secret, so its **owner** chooses; the trash is open, so the effect's player chooses. As many as possible up to N (8-4-4-1), but choosing from a hand *by a property* allows none, since the opponent can't check it (8-4-4-2). Cards go to the bottom in the order chosen, the last one deepest (3-1-7). There's no question when there's no real choice (one card, or identical copies). `CardsMoved` shows the cards.
 - **Playing by effect (4e):** a `Move` to `Destination.Field(rested)` plays the chosen Character cards ("Play up to 1 Character card with a cost of 3 or less from your hand / trash"). Only Character cards are offered, and no cost is paid. Each goes through `placeCharacter`, so it counts as played this turn and its [On Play] fires (10-2-6-1), after the rest of the effect (8-6-3). On a full board the player first trashes one of their Characters (`Pending.ChooseTrashToPlay`, answered with `Select`, 3-7-6-1). That trash is rule processing, not a K.O. (3-7-6-1-1). The card being played **stays in its zone during that question**, so the 50-card count holds at every step.
 - **Activation costs (4e, 8-3-1):** `Ability.cost` lists `RestThis`, `RestDon(n)` (①, 8-3-1-5: rest n active DON!!), `DonMinus(n)` (DON!! −X, 8-3-1-6) and `TrashFromHand(n, where)`. If any part can't be paid, the ability doesn't activate and nobody is asked (8-3-1-3; `canPay` counts shared resources together). Otherwise an auto ability asks "you may [cost]:" (8-3-1-4) and on Yes runs `May(All(costs.map(Pay) :+ effect))`: the costs in order (8-3-1-1), then the effect. Once a player chooses to pay, they pay in full (exactly n cards for a hand cost). DON!! −X asks one DON!! at a time where it comes from: active or rested in the cost area, or given to a card (`Pending.ReturnDon`). There's no question when only one place has DON!! or all must go.
+- **[Once Per Turn] (4e, 10-2-13):** `OnceKey(owner, card instance, ability position)` goes into `GameState.usedOnce`, which is cleared at the end of every turn. Two copies of a card each get their own use (10-2-13-2), and a card that leaves and comes back is new (10-2-13-4). An ability counts as used when it's actually activated: immediately if it asks nothing, or on **Yes** if it asks ("you may", or a cost). "No" means it wasn't activated (8-1-2); Yes counts even if paying then fails (10-2-13-5). A used ability isn't queued at all, so nobody is asked to order effects that can't happen. It's also checked again at activation, for a copy queued earlier. Comparing triggers for an order question ignores the ability's position, so identical abilities on one card never ask.
 - **Effects:** `Draw(n)` draws as many as possible. `May(effect)` asks its controller yes or no (8-1-2). `PowerMod(target, amount, until)` adds modifiers to `This`, `YourLeader`, `AllYourCharacters`, `AllMatching(filter)` or `Choose(filter, count, upTo)` targets, each modifier belonging to its target's owner; a `ThisBattle` one outside a battle does nothing, and modifiers are never made for cards that aren't in play. `KO(target)` K.O.s Characters through `koCharacter`, so [On K.O.] fires for each card's owner (10-2-1); Leaders can't be K.O.'d. `Rest(target)` rests Leaders or Characters (4-4). `ReturnToHand(target)` puts Characters into their owner's hand as new cards (3-1-6). Their DON!! go back to the cost area rested (6-5-5-4), and their modifiers are dropped. Several targets are processed in the order chosen, skipping any that have left the field. `If(conditions, effect)` is an "if" clause in the middle of an effect. It's checked when the effect reaches it; a failed "if" skips its clause (4-10-1), but what comes after still happens (4-10-2). `All(effects)` runs them in order.
 - **Rule processing is immediate (9-1-2):** defeat is checked after every part of an effect. Once the game is over, nothing else resolves and the queue is cleared.
 
@@ -770,6 +774,14 @@ flowchart TD
 - New `Pending.ReturnDon` / `Action.ReturnDon` for DON!! −X, and new events `DonRested` / `DonReturned`. The DON!! completeness property allows DON!! to go down, and a new invariant says rested DON!! in the cost area is never negative.
 - The random games pay ① 45 times and return 31 DON!! (22 return questions). Seven planted bugs were caught. Two tests were fixed before the commit: one was misnamed, and one didn't check the order it claimed to.
 
+### Phase 4e step 5: [Once Per Turn] (`6a39747`)
+**What:** [Once Per Turn] abilities (10-2-13). 363 tests.
+**How:**
+- `Ability.oncePerTurn`, `OnceKey`, `GameState.usedOnce` (cleared in `finishTurn`), `Trigger.index`. `Pending.YesNo` remembers which ability to mark as used if the answer is Yes.
+- `withCost` decides: skip if already used, skip if the cost can't be paid, ask, or mark and resolve.
+- Found along the way: (1) giving triggers an index made identical abilities on one card look different, which brought back a pointless order question; an existing test caught it. (2) A new test found used abilities still being queued and offered for ordering. (3) The illegal-action generator's fixed `Pick` range ran out on a 23-card trash, so it now comes from the state.
+- Six planted bugs were caught. The check at activation needed a direct test, since no current timing can reach it.
+
 ### Phase 4d in summary
 Effects can now ask questions and wait for the answer: "you may …" (8-1-2), chosen targets on either side, one card at a time (8-4-4), and the order of a player's simultaneous triggers (6-6-1-1-3/4, 8-6-1-1). Resolution stops partway with a `Pending` and a `Continuation`, and the End Phase and battle steps wait for it (C1). New effects: K.O., Rest and Return to hand, `If` clauses, and Leader and count conditions. Forced choices are made automatically. The fixed trigger order from 4c is gone. 4d added 76 tests (223 → 299), and every rule was checked by planting a bug, which led to new tests four times.
 
@@ -810,11 +822,12 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `HandEffectTest` | 10 | discarding (yours, the opponent's), 8-4-4-1 vs 8-4-4-2, no question without a real choice, empty hand, "up to 2", trash to hand, hand to the bottom in order, continuation, rejections |
 | `PlayEffectTest` | 10 | from hand (no cost, Characters only), [On Play] fires, from trash rested, can't attack yet, 8-4-4-2, the full-board question, rule trash vs K.O., "up to 2" filling the board, rejections, the 8-6-3 order |
 | `CostTest` | 14 | the question and No (8-3-1-4), the hand cost, unpayable costs (8-3-1-3), costs with a property, rest this card, ①, DON!! −X with no choice / a choice / from a card / all / too many, order (8-3-1-1), [On K.O.], rejections |
+| `OncePerTurnTest` | 8 | once per turn, control without it, reset next turn, each card separately (10-2-13-2), No vs Yes (8-1-2), Yes to a cost (10-2-13-5), a returning card is new (10-2-13-4), the check at activation |
 | `OnKOTest` | 9 | fires for the owner, event snapshot, resolves from the trash, not on a rule trash, [DON!! xX] and turn conditions at K.O. time, a K.O.'d Blocker, `EndOfBattle` order, `koCharacter` with an owner |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
 | `DeterminismTest` | 7 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change, a board-flooding deck reaches full-board plays and keeps every rule |
 | `EventTest` | 6 | new turn (start, draw, DON!!), DON!! cap, first turn, leader damage with Double Attack, Banish, 1 and 0 life |
-| `RenderTest` (`optcg.driver`) | 10 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text, hand and trash text, play-by-effect text, cost text |
+| `RenderTest` (`optcg.driver`) | 11 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text, hand and trash text, play-by-effect text, cost text, [Once Per Turn] text |
 | `SampleDeckTest` (`optcg.driver`) | 2 | the sample deck is legal; random games with it finish cleanly and reach every kind of decision |
 | `CardTextTest` (`optcg.driver`) | 6 | card text for abilities, combined effects, permanent effects, leaders, the type line and attributes |
 | `IdentityTest` | 12 | the six attributes, unique type labels that round-trip, unknown labels rejected, [Name] / partial name / {Type} / partial type / <Attribute> with case-sensitivity, Events and Stages, the typo check |
@@ -830,7 +843,7 @@ For each of 20 random games, `DeterminismTest` starts before setup (`freshGame`)
 - every action `legalActions` offered was accepted by `step`
 
 A second property test checks the opposite direction: **illegal ⇒ rejected**.
-- `candidateActions(state)` generates every action shape from the ids in the state, plus a `"ghost"` id. That's far more than is legal.
+- `candidateActions(state)` generates every action shape from the ids in the state, plus a `"ghost"` id. That's far more than is legal. Index ranges (such as `Pick`) come from the zone sizes in the state, so a large hand or trash can't outgrow them.
 - In 10 random games (about 1,400 states and 291,000 off-list actions), `step` must return `Left` for every candidate `legalActions` doesn't list.
 - A coverage check fails if `legalActions` ever offers something the generator can't produce. **When you add an `Action` case, add it to `candidateActions` too.** The coverage check fails until you do.
 
@@ -1125,8 +1138,8 @@ stateDiagram-v2
 | 2 | **Choosing from hand:** "trash 1 card from your hand", and other hand choices as effects | ✅ `56fc5fa` |
 | 3 | **Playing a card by effect:** "play up to 1 Character card with a cost of 3 or less from your hand / trash", through `placeCharacter` so [On Play] fires; on a full board, the 3-7-6-1 choice of which Character to trash | ✅ `168abcb` |
 | 4 | **Costs:** a `Cost` ADT (rest this card, ① rest DON!!, DON!! −X, trash from hand, …), "you may [cost]: effect", 8-3-1-3 (all of the cost or nothing) | ✅ `59b24f5` |
-| 5 | **[Once Per Turn]** (10-2-13): per card instance and ability, reset each turn; a card that leaves and returns is new (10-2-13-4) | next |
-| 6 | **[Activate: Main]** (6-5-4, 10-2-2): an `Activate` action, listed only when the cost can be paid, the conditions hold and the once-per-turn use is left | |
+| 5 | **[Once Per Turn]** (10-2-13): per card instance and ability, reset each turn; a card that leaves and returns is new (10-2-13-4) | ✅ `6a39747` |
+| 6 | **[Activate: Main]** (6-5-4, 10-2-2): an `Activate` action, listed only when the cost can be paid, the conditions hold and the once-per-turn use is left | next |
 | 7 | **Decks, driver, README** | |
 
 ## Critical constraints and risks
