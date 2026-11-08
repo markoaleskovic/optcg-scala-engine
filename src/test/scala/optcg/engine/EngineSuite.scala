@@ -28,7 +28,8 @@ abstract class EngineSuite extends munit.FunSuite:
       2  -> List(Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Trash, 1, upTo = false)),
                  Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(1), Effect.PowerMod(Target.This, 1000, Duration.ThisTurn))),
                          List(Condition.YourTurn))),
-      1  -> List(Ability(Timing.OnBlock, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle)))),
+      1  -> List(Ability(Timing.OnBlock, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle)), oncePerTurn = true),
+                 Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle), oncePerTurn = true)),
       3  -> List(Ability(Timing.OnPlay, Effect.Draw(1), Nil, List(Cost.RestThis)),
                  Ability(Timing.WhenAttacking, Effect.PowerMod(
               Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = false), 1000, Duration.ThisBattle))),
@@ -57,7 +58,7 @@ abstract class EngineSuite extends munit.FunSuite:
                  Ability(Timing.WhenAttacking, Effect.All(List(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle),
                                                                   Effect.May(Effect.Draw(1)))))),
       10 -> List(Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 2000, Duration.ThisBattle), Nil,
-                   List(Cost.RestDon(1))),
+                   List(Cost.RestDon(1)), oncePerTurn = true),
                  Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Field(rested = false), 1, upTo = true,
                    List(Predicate.CostAtMost(3)))),
                  Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle)),

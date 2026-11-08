@@ -93,7 +93,9 @@ class DeterminismTest extends EngineSuite:
     List(Action.EndTurn, Action.NoBlock, Action.NoCounter, Action.GoFirst, Action.GoSecond, Action.Mulligan, Action.KeepHand,
          Action.Yes, Action.No, Action.DoneSelecting) ++
       (-1 to 6).toList.map(Action.ResolveFirst(_)) ++
-      (-1 to 20).toList.map(Action.Pick(_)) ++ (-1 to 6).toList.map(Action.PlaceNext(_)) ++ // a hand can hold many cards
+      // Pick indexes into a hand, trash or looked-at cards: up to one past the largest zone in this state
+      (-1 to players.map(p => p.hand.size max p.trash.size max p.deck.size).max).toList.map(Action.Pick(_)) ++
+      (-1 to 6).toList.map(Action.PlaceNext(_)) ++
       (List(DonSource.CostActive, DonSource.CostRested) ++ refs.map(DonSource.Given(_))).map(Action.ReturnDon(_)) ++
       (for owner <- PlayerId.values.toList; r <- refs yield Action.Select(owner, r)) ++
       instIds.map(Action.Block(_)) ++

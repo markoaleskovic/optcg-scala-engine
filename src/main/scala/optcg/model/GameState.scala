@@ -13,7 +13,8 @@ case class GameState (
   modifiers: List[Modifier] = Nil, // continuous power changes (8-1-4-2), in the order they were made
   queue: List[TriggerGroup] = Nil, // triggered abilities waiting to resolve, in groups, first in first out (8-6).
                                    // Only non-empty between steps while a decision is pending.
-  pending: Option[Pending] = None  // Some = an effect is waiting for a player's decision (8-4-4)
+  pending: Option[Pending] = None, // Some = an effect is waiting for a player's decision (8-4-4)
+  usedOnce: Set[OnceKey] = Set.empty // [Once Per Turn] abilities used this turn (10-2-13); cleared each turn
   )
 
 // How long a continuous effect lasts

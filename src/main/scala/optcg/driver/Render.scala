@@ -56,7 +56,7 @@ def describe(state: GameState, action: Action): String =
     case Action.KeepHand          => "Keep hand"
     case Action.Mulligan          => "Mulligan (redraw 5)"
     case Action.Yes               => state.pending match
-      case Some(Pending.YesNo(_, effect, rest)) => s"Yes: ${showEffect(effect, selfName(rest.source))}"
+      case Some(Pending.YesNo(_, effect, rest, _)) => s"Yes: ${showEffect(effect, selfName(rest.source))}"
       case _                                    => "Yes"
     case Action.No                => "No"
     case Action.Select(owner, ref) => state.pending match
@@ -155,7 +155,7 @@ def selfName(source: CardRef): String = source match
   case CardRef.Char(_) => "This Character"
 
 def renderPending(state: GameState, p: Pending): String = p match
-  case Pending.YesNo(chooser, _, rest) =>
+  case Pending.YesNo(chooser, _, rest, _) =>
     s"DECISION for $chooser: an effect of ${showRef(state.players(rest.controller), rest.source)} asks \"you may\""
   case Pending.ChooseTargets(chooser, _, min, max, chosen, effect, rest) =>
     val howMany = if min == max then s"$max" else s"$min to $max"

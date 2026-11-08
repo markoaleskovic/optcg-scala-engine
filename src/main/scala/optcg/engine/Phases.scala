@@ -46,7 +46,8 @@ def enterPhase(phase: Phase, state: GameState): Outcome = phase match
 // The rest of the End Phase, after its auto effects resolved:
 // effects that last "during this turn" end (6-6-1-2, 6-6-1-3), then the turn passes (6-6-1-4)
 def finishTurn(state: GameState): Outcome =
-  val nextPlayerState = expire(state, Duration.ThisTurn).copy(turn = opponent(state.turn))
+  // [Once Per Turn] uses are per turn (10-2-13-1), so they're cleared here too
+  val nextPlayerState = expire(state, Duration.ThisTurn).copy(turn = opponent(state.turn), usedOnce = Set.empty)
   enterPhase(Phase.Refresh, nextPlayerState)
 
 def updatePlayer(state: GameState, id: PlayerId)(f: Player => Player): GameState = 

@@ -90,7 +90,13 @@ enum DonSource:
 
 // `conditions` must all hold (8-3-2-1); none means it always activates. With a `cost`, an auto
 // ability asks "you may [cost]:" and only resolves `effect` once the cost is fully paid.
-case class Ability(timing: Timing, effect: Effect, conditions: List[Condition] = Nil, cost: List[Cost] = Nil)
+// `oncePerTurn`: [Once Per Turn] (10-2-13), once per card each turn.
+case class Ability(timing: Timing, effect: Effect, conditions: List[Condition] = Nil, cost: List[Cost] = Nil,
+                   oncePerTurn: Boolean = false)
+
+// Which [Once Per Turn] ability was used: the card it's on (its instance, so a card that leaves and
+// comes back is new, 10-2-13-4) and the ability's position on that card
+case class OnceKey(owner: PlayerId, source: CardRef, ability: Int)
 
 // Permanent effects (8-1-3-3): no timing, they apply all the time while their conditions hold
 // (8-1-3-3-2) and their card is in play. The engine calculates them when needed; nothing is stored.
@@ -105,8 +111,8 @@ enum TriggerSource:
   case KOd(card: CardInPlay) // [On K.O.]: activated on the field with this snapshot, resolves from the trash (10-2-17-1)
 
 // An auto effect whose timing was met, waiting to be activated and resolved.
-// The source is seen from `controller`'s side.
-case class Trigger(controller: PlayerId, source: TriggerSource, ability: Ability)
+// The source is seen from `controller`'s side; `index` is the ability's position on that card.
+case class Trigger(controller: PlayerId, source: TriggerSource, ability: Ability, index: Int = 0)
 
 // One player's triggers whose timing was met at the same time. That player decides the order
 // they resolve in (6-6-1-1-3, 6-6-1-1-4, 8-6-1-1); triggers caused meanwhile wait behind the group.

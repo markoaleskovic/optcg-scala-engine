@@ -80,8 +80,9 @@ def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = act
 def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError, Outcome] =
   val cleared = state.copy(pending = None)
   (p, action) match
-    case (Pending.YesNo(_, effect, rest), Action.Yes) => Right(resolveList(cleared, rest.copy(remaining = effect :: rest.remaining)))
-    case (Pending.YesNo(_, _, rest), Action.No)       => Right(resolveList(cleared, rest))
+    case (Pending.YesNo(_, effect, rest, once), Action.Yes) =>
+      Right(resolveList(markUsed(cleared, once), rest.copy(remaining = effect :: rest.remaining)))
+    case (Pending.YesNo(_, _, rest, _), Action.No)       => Right(resolveList(cleared, rest))
     case (p: Pending.ChooseTargets, Action.Select(owner, ref)) =>
       val pick = Chosen(owner, ref)
       if !p.candidates.contains(pick) || p.chosen.contains(pick) then Left(GameError.IllegalSelection(owner, ref))
@@ -129,7 +130,7 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
     case _                                            => Left(GameError.DecisionPending)
 
 def pendingActions(p: Pending): List[Action] = p match
-  case Pending.YesNo(_, _, _) => List(Action.Yes, Action.No)
+  case Pending.YesNo(_, _, _, _) => List(Action.Yes, Action.No)
   case p: Pending.ChooseTargets =>
     val more = if p.chosen.size < p.max then p.candidates.filterNot(p.chosen.contains).map(c => Action.Select(c.owner, c.ref)) else Nil
     val done = if p.chosen.size >= p.min then List(Action.DoneSelecting) else Nil

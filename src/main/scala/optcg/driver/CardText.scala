@@ -187,7 +187,8 @@ def showAbility(a: Ability, self: String): String =
   val effect = withIfs(a.conditions, showEffect(a.effect, self))
   // "You may trash 1 card from your hand and rest this Character: Draw 2 cards." (8-3-1-4)
   val text = if a.cost.isEmpty then effect else s"You may ${a.cost.map(showCost(_, self)).mkString(" and ")}: $effect"
-  (brackets :+ showTiming(a.timing)).mkString(" ") + " " + text
+  val once = if a.oncePerTurn then List("[Once Per Turn]") else Nil
+  ((brackets :+ showTiming(a.timing)) ++ once).mkString(" ") + " " + text
 
 // "①" .. "⑩" for resting DON!! (8-3-1-5)
 def donSymbol(n: Int): String = if n >= 1 && n <= 10 then ('\u2460' + n - 1).toChar.toString else s"($n)"

@@ -22,8 +22,8 @@ def cardsInPlay(state: GameState, owner: PlayerId): List[CardRef] = ownCards(sta
 
 // Triggers for `timing` on one card in play
 def triggersOn(state: GameState, owner: PlayerId, ref: CardRef, timing: Timing): List[Trigger] =
-  abilitiesOf(state, owner, ref).getOrElse(Nil).filter(_.timing == timing)
-    .map(Trigger(owner, TriggerSource.InPlay(ref), _))
+  abilitiesOf(state, owner, ref).getOrElse(Nil).zipWithIndex.filter(_._1.timing == timing)
+    .map((a, i) => Trigger(owner, TriggerSource.InPlay(ref), a, i))
 
 // The abilities that a batch of events triggers, turn player's first (8-6-1)
 def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
@@ -41,10 +41,10 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
     case GameEvent.CharacterKOd(owner, card) =>
       // 10-2-17-1: conditions are checked now, against the card as it was on the field;
       // only abilities that pass are activated, and they resolve from the trash
-      card.card.abilities
-        .filter(a => a.timing == Timing.OnKO &&
-                     a.conditions.forall(conditionMet(state, owner, Some(card.attachedDon), _, powerOf(state, _, _))))
-        .map(Trigger(owner, TriggerSource.KOd(card), _))
+      card.card.abilities.zipWithIndex
+        .filter((a, _) => a.timing == Timing.OnKO &&
+                          a.conditions.forall(conditionMet(state, owner, Some(card.attachedDon), _, powerOf(state, _, _))))
+        .map((a, i) => Trigger(owner, TriggerSource.KOd(card), a, i))
     case GameEvent.EndPhase(player) =>
       // 6-6-1-1-2: all of the turn player's [End of Your Turn], then the other player's
       // [End of Your Opponent's Turn]; the turn-player-first sort keeps that order
@@ -58,8 +58,18 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
          GameEvent.PlacedOnDeck(_, _, _) | GameEvent.CardsMoved(_, _, _, _) | GameEvent.DonRested(_, _) |
          GameEvent.DonReturned(_, _) => Nil
   }
-  // sortBy is stable, so each player's triggers keep the order they were found in
-  found.sortBy(t => if t.controller == state.turn then 0 else 1)
+  // a [Once Per Turn] ability already used this turn can't activate (10-2-13-3), so it isn't
+  // queued at all: otherwise a player could be asked to order effects that can't happen.
+  // sortBy is stable, so each player's triggers keep the order they were found in.
+  found.filterNot(t => onceKeyOf(t).exists(state.usedOnce.contains))
+    .sortBy(t => if t.controller == state.turn then 0 else 1)
+
+// The [Once Per Turn] key of a trigger's ability, if it has one
+def onceKeyOf(t: Trigger): Option[OnceKey] =
+  val ref = t.source match
+    case TriggerSource.InPlay(r) => r
+    case TriggerSource.KOd(card) => CardRef.Char(card.instanceId)
+  Option.when(t.ability.oncePerTurn)(OnceKey(t.controller, ref, t.index))
 
 // Add a batch's triggers to the back of the queue, as one group per player, turn player's first
 def enqueue(state: GameState, events: List[GameEvent]): GameState =
@@ -72,8 +82,9 @@ def enqueue(state: GameState, events: List[GameEvent]): GameState =
   if groups.isEmpty then state else state.copy(queue = state.queue ++ groups)
 
 // The order only needs a decision if the group holds different triggers. Identical copies
-// (same ability from the same source) can't be told apart, so they resolve without asking.
-def triggerOrderMatters(triggers: List[Trigger]): Boolean = triggers.distinct.size > 1
+// (same ability from the same source) can't be told apart, so they resolve without asking; their
+// position on the card (`index`) doesn't make them different.
+def triggerOrderMatters(triggers: List[Trigger]): Boolean = triggers.map(_.copy(index = 0)).distinct.size > 1
 
 // Activate `t`, which was taken out of the front group: the rest of that group stays at the
 // front, so it still comes before triggers caused in the meantime (8-6-1-1)
@@ -111,17 +122,37 @@ def activate(state: GameState, t: Trigger): Outcome = t.source match
     val inPlay = abilitiesOf(state, t.controller, ref).isDefined
     val don = donGivenTo(state, t.controller, ref)
     if inPlay && t.ability.conditions.forall(conditionMet(state, t.controller, don, _, powerOf(state, _, _)))
-    then withCost(state, t.controller, ref, Some(ref), t.ability)
+    then withCost(state, t.controller, ref, Some(ref), t.ability, OnceKey(t.controller, ref, t.index))
     else Outcome(state)
   case TriggerSource.KOd(card) =>
     // the card is in the trash, so a cost like "rest this Character" can't be paid
-    withCost(state, t.controller, CardRef.Char(card.instanceId), None, t.ability)
+    val ref = CardRef.Char(card.instanceId)
+    withCost(state, t.controller, ref, None, t.ability, OnceKey(t.controller, ref, t.index))
 
-// "You may [cost]: effect" (8-3-1-4). A cost that can't be paid means the ability doesn't activate.
-def withCost(state: GameState, controller: PlayerId, ref: CardRef, inPlay: Option[CardRef], a: Ability): Outcome =
-  if a.cost.isEmpty then resolve(state, controller, ref, a.effect)
-  else if !canPay(state, controller, inPlay, a.cost) then Outcome(state)
-  else resolve(state, controller, ref, Effect.May(Effect.All(a.cost.map(Effect.Pay(_)) :+ a.effect)))
+// Activate an ability whose timing and conditions are met:
+// - [Once Per Turn] that was already used this turn: it can't activate again (10-2-13-3)
+// - a cost that can't be paid: it doesn't activate (8-3-1-3)
+// - "You may [cost]:" (8-3-1-4) or a "you may" effect: ask; a [Once Per Turn] ability only counts as
+//   used on Yes, since No means it wasn't activated (8-1-2). Yes counts even if the payment then
+//   fails partway (10-2-13-5).
+// - otherwise it resolves now, and a [Once Per Turn] ability counts as used now
+def withCost(state: GameState, controller: PlayerId, ref: CardRef, inPlay: Option[CardRef], a: Ability,
+             key: OnceKey): Outcome =
+  val once = Option.when(a.oncePerTurn)(key)
+  val asked: Option[Effect] =
+    if a.cost.nonEmpty then Some(Effect.All(a.cost.map(Effect.Pay(_)) :+ a.effect))
+    else a.effect match
+      case Effect.May(inner) => Some(inner)
+      case _                 => None
+  if once.exists(state.usedOnce.contains) then Outcome(state)
+  else if a.cost.nonEmpty && !canPay(state, controller, inPlay, a.cost) then Outcome(state)
+  else asked match
+    case Some(effect) =>
+      Outcome(state.copy(pending = Some(Pending.YesNo(controller, effect, Continuation(controller, ref, Nil), once))))
+    case None => resolve(markUsed(state, once), controller, ref, a.effect)
+
+def markUsed(state: GameState, once: Option[OnceKey]): GameState =
+  once.fold(state)(k => state.copy(usedOnce = state.usedOnce + k))
 
 // `givenDon` is the DON!! given to the source card, None if it can't be found. `power` is how
 // filters read power: powerOf, or (inside permanent effects) power before permanent effects.
