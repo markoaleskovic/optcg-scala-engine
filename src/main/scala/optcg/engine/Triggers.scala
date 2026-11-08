@@ -55,7 +55,8 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
     case GameEvent.CardsDrawn(_, _) | GameEvent.TurnStarted(_, _) | GameEvent.DonAdded(_, _) |
          GameEvent.LeaderDamaged(_, _, _) | GameEvent.CardRested(_, _) | GameEvent.ReturnedToHand(_, _) |
          GameEvent.LookedAtTop(_, _) | GameEvent.RevealedToHand(_, _) | GameEvent.TrashedFromDeck(_, _) |
-         GameEvent.PlacedOnDeck(_, _, _) | GameEvent.CardsMoved(_, _, _, _) => Nil
+         GameEvent.PlacedOnDeck(_, _, _) | GameEvent.CardsMoved(_, _, _, _) | GameEvent.DonRested(_, _) |
+         GameEvent.DonReturned(_, _) => Nil
   }
   // sortBy is stable, so each player's triggers keep the order they were found in
   found.sortBy(t => if t.controller == state.turn then 0 else 1)
@@ -102,18 +103,25 @@ def resolveTriggers(o: Outcome): Outcome =
         drain(enqueue(resolved.state, resolved.events), events ++ resolved.events)
   drain(enqueue(o.state, o.events), o.events)
 
-// 8-4-1: an auto effect activates only if its source is still in play (8-1-3-1-3)
-// and all its conditions are met (8-3-2-1, 8-4-1-1); then it resolves.
+// 8-4-1: an auto effect activates only if its source is still in play (8-1-3-1-3), all its
+// conditions are met (8-3-2-1, 8-4-1-1) and its cost can be paid (8-3-1-3); then it resolves.
 // [On K.O.] was already activated on the field (10-2-17-1), so it just resolves.
 def activate(state: GameState, t: Trigger): Outcome = t.source match
   case TriggerSource.InPlay(ref) =>
     val inPlay = abilitiesOf(state, t.controller, ref).isDefined
     val don = donGivenTo(state, t.controller, ref)
     if inPlay && t.ability.conditions.forall(conditionMet(state, t.controller, don, _, powerOf(state, _, _)))
-    then resolve(state, t.controller, ref, t.ability.effect)
+    then withCost(state, t.controller, ref, Some(ref), t.ability)
     else Outcome(state)
   case TriggerSource.KOd(card) =>
-    resolve(state, t.controller, CardRef.Char(card.instanceId), t.ability.effect)
+    // the card is in the trash, so a cost like "rest this Character" can't be paid
+    withCost(state, t.controller, CardRef.Char(card.instanceId), None, t.ability)
+
+// "You may [cost]: effect" (8-3-1-4). A cost that can't be paid means the ability doesn't activate.
+def withCost(state: GameState, controller: PlayerId, ref: CardRef, inPlay: Option[CardRef], a: Ability): Outcome =
+  if a.cost.isEmpty then resolve(state, controller, ref, a.effect)
+  else if !canPay(state, controller, inPlay, a.cost) then Outcome(state)
+  else resolve(state, controller, ref, Effect.May(Effect.All(a.cost.map(Effect.Pay(_)) :+ a.effect)))
 
 // `givenDon` is the DON!! given to the source card, None if it can't be found. `power` is how
 // filters read power: powerOf, or (inside permanent effects) power before permanent effects.
@@ -160,6 +168,7 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
   case Effect.All(effects) => resolveList(state, Continuation(controller, source, effects))
   case Effect.TrashFromTop(n) => trashFromTop(state, controller, n).map(checkDefeat)
   case m: Effect.Move         => startMove(state, controller, m, Continuation(controller, source, Nil))
+  case Effect.Pay(cost)       => payCost(state, controller, source, cost)
   case Effect.LookAtTop(n, take, restTo) =>
     startSearch(state, controller, n, take, restTo, Continuation(controller, source, Nil)).map(checkDefeat)
   case Effect.If(conditions, inner) =>
@@ -227,7 +236,7 @@ def applyTo(state: GameState, effect: Effect, targets: List[Chosen]): Outcome =
         case CardRef.Char(id) => returnToHand(s, c.owner, id)
         case CardRef.Leader   => Outcome(s)) // a Leader stays in the Leader area
     case Effect.Draw(_) | Effect.All(_) | Effect.May(_) | Effect.If(_, _) | Effect.LookAtTop(_, _, _) |
-         Effect.TrashFromTop(_) | Effect.Move(_, _, _, _, _, _) => Outcome(state) // these have no targets in play
+         Effect.TrashFromTop(_) | Effect.Move(_, _, _, _, _, _) | Effect.Pay(_) => Outcome(state) // these have no targets in play
 
 // Move `owner`'s character to their hand (3-1-6: it's a new card from then on). Its DON!! go
 // back to the cost area rested (6-5-5-4): `don` is unchanged and `activeDon` doesn't go up.

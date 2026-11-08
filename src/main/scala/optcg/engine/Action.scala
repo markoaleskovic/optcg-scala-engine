@@ -18,6 +18,7 @@ enum Action:
   case ResolveFirst(index: Int)              // which simultaneous trigger resolves next (index into the options)
   case Pick(index: Int)                      // choose a card in a search, hand or trash (index into those cards)
   case PlaceNext(index: Int)                 // put this remaining card in its spot next (index into the remaining)
+  case ReturnDon(from: DonSource)            // DON!! −X: return one DON!! from here
   // Pregame
   case GoFirst, GoSecond // the flip winner's choice
   case Mulligan, KeepHand

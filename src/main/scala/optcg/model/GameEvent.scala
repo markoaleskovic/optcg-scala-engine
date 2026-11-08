@@ -25,3 +25,5 @@ enum GameEvent:
   // cards chosen from a hand or trash and moved; shown, since they go to or from an open area,
   // or between two secret areas (11-2-1)
   case CardsMoved(owner: PlayerId, cards: List[Card], from: Zone, to: Destination)
+  case DonRested(player: PlayerId, count: Int)                  // ① paid (8-3-1-5)
+  case DonReturned(player: PlayerId, from: DonSource)           // one DON!! back to the DON!! deck (8-3-1-6)

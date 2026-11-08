@@ -74,3 +74,10 @@ class RenderTest extends EngineSuite:
     assertEquals(showEffect(e, "This Character"), "Play up to 1 Character card with a cost of 3 or less from your hand.")
     val t = Effect.Move(Zone.Trash, Destination.Field(rested = true), 1, upTo = true, List(Predicate.HasType(CardType.Navy)))
     assertEquals(showEffect(t, "This Character"), "Play up to 1 {Navy} type Character card from your trash rested.")
+
+  test("cost card text"):
+    val a = Ability(Timing.OnPlay, Effect.Draw(2), Nil, List(Cost.TrashFromHand(1), Cost.RestThis))
+    assertEquals(showAbility(a, "This Character"), "[On Play] You may trash 1 card from your hand and rest this Character: Draw 2 cards.")
+    assertEquals(showAbility(Ability(Timing.WhenAttacking, Effect.Draw(1), Nil, List(Cost.RestDon(2))), "This Leader"),
+      "[When Attacking] You may ②: Draw 1 card.")
+    assertEquals(showCost(Cost.DonMinus(1), "This Character"), "DON!! −1")

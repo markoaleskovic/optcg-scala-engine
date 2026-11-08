@@ -21,6 +21,7 @@ enum GameError:
   case IllegalSelection(owner: PlayerId, ref: CardRef) // not a candidate, or already chosen
   case SelectionIncomplete(min: Int)                   // DoneSelecting before the minimum
   case NoSuchOption(index: Int)                        // ResolveFirst with an index outside the options
+  case NoDonThere(from: DonSource)                     // ReturnDon from a place with no DON!!
   case SetupPending   // a game action before the game has started
   case NotInSetup     // a pregame action after the game has started
   case GameOver // running out of cards and etc.

@@ -149,6 +149,7 @@ def showEffect(e: Effect, self: String): String = e match
   case Effect.ReturnToHand(target)            => s"Return ${lowerFirst(showTarget(target, self))} to the owner's hand."
   case Effect.If(conditions, inner)           => withIfs(conditions, showEffect(inner, self))
   case Effect.TrashFromTop(n)                 => s"Trash $n card${if n == 1 then "" else "s"} from the top of your deck."
+  case Effect.Pay(cost)                       => s"${showCost(cost, self).capitalize}."
   case Effect.Move(from, to, count, upTo, where, whose) =>
     val upToText = if upTo then "up to " else ""
     val what = showDeckCards(where, plural = count != 1)
@@ -183,7 +184,19 @@ def lowerFirst(s: String): String = if s.isEmpty then s else s.head.toLower.toSt
 
 def showAbility(a: Ability, self: String): String =
   val brackets = a.conditions.filter(isBracket).map(showCondition)
-  (brackets :+ showTiming(a.timing)).mkString(" ") + " " + withIfs(a.conditions, showEffect(a.effect, self))
+  val effect = withIfs(a.conditions, showEffect(a.effect, self))
+  // "You may trash 1 card from your hand and rest this Character: Draw 2 cards." (8-3-1-4)
+  val text = if a.cost.isEmpty then effect else s"You may ${a.cost.map(showCost(_, self)).mkString(" and ")}: $effect"
+  (brackets :+ showTiming(a.timing)).mkString(" ") + " " + text
+
+// "①" .. "⑩" for resting DON!! (8-3-1-5)
+def donSymbol(n: Int): String = if n >= 1 && n <= 10 then ('\u2460' + n - 1).toChar.toString else s"($n)"
+
+def showCost(c: Cost, self: String): String = c match
+  case Cost.RestThis              => s"rest ${lowerFirst(self)}"
+  case Cost.RestDon(n)            => donSymbol(n)
+  case Cost.DonMinus(n)           => s"DON!! −$n"
+  case Cost.TrashFromHand(n, where) => s"trash $n ${showDeckCards(where, plural = n != 1)} from your hand"
 
 def showPermanent(p: Permanent, self: String): String =
   val text = p.effect match

@@ -73,7 +73,7 @@ def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = act
   case Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter => Left(GameError.NoBattle)
   case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => Left(GameError.NotInSetup)
   case Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_) |
-       Action.Pick(_) | Action.PlaceNext(_) => Left(GameError.NoDecision)
+       Action.Pick(_) | Action.PlaceNext(_) | Action.ReturnDon(_) => Left(GameError.NoDecision)
 
 // An answer to the pending decision (8-4-4). The decision is cleared, then the rest of the
 // effect runs; runUntilDecision then continues with the queue and the turn.
@@ -114,6 +114,9 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
       Right(playOne(cleared, p.chooser, p.from, p.card, p.rested, Some(id))
         .flatMap(playCards(_, p.chooser, p.from, p.toPlay, p.rested, p.rest)))
     case (p: Pending.ChooseTrashToPlay, Action.Select(owner, ref)) => Left(GameError.IllegalSelection(owner, ref))
+    case (p: Pending.ReturnDon, Action.ReturnDon(from)) =>
+      if !p.options.contains(from) then Left(GameError.NoDonThere(from))
+      else Right(returnOneDon(cleared, p.chooser, from).flatMap(returnDon(_, p.chooser, p.remaining - 1, p.rest)))
     case (p: Pending.PlaceCards, Action.PlaceNext(i)) =>
       if p.remaining.indices.contains(i) then Right(placeNext(cleared, p, i)) else Left(GameError.NoSuchOption(i))
     case (Pending.OrderTriggers(_, options), Action.ResolveFirst(i)) =>
@@ -121,7 +124,7 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
         case (Some(t), group :: rest) => Right(activateFromGroup(cleared, group, t, rest))
         case _                        => Left(GameError.NoSuchOption(i))
     case (_, Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_) |
-             Action.Pick(_) | Action.PlaceNext(_)) =>
+             Action.Pick(_) | Action.PlaceNext(_) | Action.ReturnDon(_)) =>
       Left(GameError.NoDecision)
     case _                                            => Left(GameError.DecisionPending)
 
@@ -137,6 +140,7 @@ def pendingActions(p: Pending): List[Action] = p match
     more :+ Action.DoneSelecting
   case p: Pending.PlaceCards => p.remaining.indices.toList.map(Action.PlaceNext(_))
   case p: Pending.ChooseTrashToPlay => p.candidates.map(id => Action.Select(p.chooser, CardRef.Char(id)))
+  case p: Pending.ReturnDon => p.options.map(Action.ReturnDon(_))
   case p: Pending.ChooseCards =>
     val more = if p.chosen.size < p.max then p.candidates.filterNot(p.chosen.contains).map(Action.Pick(_)) else Nil
     val done = if p.chosen.size >= p.min then List(Action.DoneSelecting) else Nil
@@ -153,7 +157,7 @@ def battleStep(state: GameState, battle: Battle, action: Action): Either[GameErr
       Left(GameError.WrongBattleStep(step))
     case (_, Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand) => Left(GameError.NotInSetup)
     case (_, Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_) |
-             Action.Pick(_) | Action.PlaceNext(_)) => Left(GameError.NoDecision)
+             Action.Pick(_) | Action.PlaceNext(_) | Action.ReturnDon(_)) => Left(GameError.NoDecision)
     case _ => Left(GameError.BattlePending)
 
 // Rule processing (9-2-1): every player who meets a defeat condition loses at once

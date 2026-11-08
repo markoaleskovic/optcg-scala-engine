@@ -30,6 +30,7 @@ enum Effect:
   // them to your hand. Then, place the rest at the bottom of your deck in any order."
   case LookAtTop(n: Int, take: Take, rest: Placement)
   case TrashFromTop(n: Int)       // "Trash n cards from the top of your deck"
+  case Pay(cost: Cost)            // carry out one activation cost; abilities run their costs as these, before the effect
   // Choose cards in a hand or trash and move them: "Trash 1 card from your hand", "Add up to 1
   // {Navy} type card from your trash to your hand", "Place 1 card from your hand at the bottom of
   // your deck". `whose` hand or trash, seen from the controller.
@@ -74,8 +75,22 @@ enum Condition:
   case LeaderMatches(where: List[Predicate])   // "if your Leader is [X]" / "has the {X} type"
   case CountAtLeast(filter: CardFilter, n: Int) // "if you have 2 or more {Navy} type Characters"
 
-// `conditions` must all hold (8-3-2-1); none means it always activates
-case class Ability(timing: Timing, effect: Effect, conditions: List[Condition] = Nil)
+// Activation costs (8-3-1): what must be done before the colon. Paid in order (8-3-1-1); if any
+// part can't be paid, none of it can (8-3-1-3). On an auto ability they're optional (8-3-1-4).
+enum Cost:
+  case RestThis                                            // "rest this Character / Leader"
+  case RestDon(n: Int)                                     // ①: rest n active DON!! in your cost area (8-3-1-5)
+  case DonMinus(n: Int)                                    // DON!! −n: return n DON!! from the field to the DON!! deck (8-3-1-6)
+  case TrashFromHand(n: Int, where: List[Predicate] = Nil) // "trash n cards from your hand"
+
+// Where a DON!! is returned from for DON!! −X: the cost area (active or rested) or a card it was given to
+enum DonSource:
+  case CostActive, CostRested
+  case Given(ref: CardRef)
+
+// `conditions` must all hold (8-3-2-1); none means it always activates. With a `cost`, an auto
+// ability asks "you may [cost]:" and only resolves `effect` once the cost is fully paid.
+case class Ability(timing: Timing, effect: Effect, conditions: List[Condition] = Nil, cost: List[Cost] = Nil)
 
 // Permanent effects (8-1-3-3): no timing, they apply all the time while their conditions hold
 // (8-1-3-3-2) and their card is in play. The engine calculates them when needed; nothing is stored.

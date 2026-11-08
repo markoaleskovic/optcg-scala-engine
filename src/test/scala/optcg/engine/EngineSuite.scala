@@ -29,7 +29,8 @@ abstract class EngineSuite extends munit.FunSuite:
                  Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(1), Effect.PowerMod(Target.This, 1000, Duration.ThisTurn))),
                          List(Condition.YourTurn))),
       1  -> List(Ability(Timing.OnBlock, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle)))),
-      3  -> List(Ability(Timing.WhenAttacking, Effect.PowerMod(
+      3  -> List(Ability(Timing.OnPlay, Effect.Draw(1), Nil, List(Cost.RestThis)),
+                 Ability(Timing.WhenAttacking, Effect.PowerMod(
               Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = false), 1000, Duration.ThisBattle))),
       4  -> List(Ability(Timing.OnPlay, Effect.LookAtTop(5, Take(1, List(Predicate.OfCategory(Category.Character),
                    Predicate.Not(Predicate.Named("Test 4")))), Placement.Bottom)),
@@ -40,7 +41,8 @@ abstract class EngineSuite extends munit.FunSuite:
               Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3))), 2, upTo = true), -2000, Duration.ThisTurn))),
       5  -> List(Ability(Timing.OnKO, Effect.May(Effect.Draw(1))),
                  Ability(Timing.OnKO, Effect.LookAtTop(3, Take(0), Placement.Top))),
-      6  -> List(Ability(Timing.OnPlay, Effect.May(Effect.Draw(1))),
+      6  -> List(Ability(Timing.OnPlay, Effect.Draw(2), Nil, List(Cost.TrashFromHand(1))),
+                 Ability(Timing.OnPlay, Effect.May(Effect.Draw(1))),
                  Ability(Timing.OnPlay, Effect.All(List(
                    Effect.If(List(Condition.LeaderMatches(List(Predicate.HasType(CardType.Navy)))),
                              Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn)),
@@ -51,9 +53,12 @@ abstract class EngineSuite extends munit.FunSuite:
                          List(Condition.OpponentsTurn)),
                  Ability(Timing.OnKO, Effect.Draw(1),
                          List(Condition.CountAtLeast(CardFilter(Side.Opponents), 3)))),
-      7  -> List(Ability(Timing.WhenAttacking, Effect.All(List(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle),
+      7  -> List(Ability(Timing.WhenAttacking, Effect.Draw(1), Nil, List(Cost.DonMinus(1))),
+                 Ability(Timing.WhenAttacking, Effect.All(List(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle),
                                                                   Effect.May(Effect.Draw(1)))))),
-      10 -> List(Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Field(rested = false), 1, upTo = true,
+      10 -> List(Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 2000, Duration.ThisBattle), Nil,
+                   List(Cost.RestDon(1))),
+                 Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Field(rested = false), 1, upTo = true,
                    List(Predicate.CostAtMost(3)))),
                  Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle)),
                  Ability(Timing.OnOpponentsAttack, Effect.ReturnToHand(Target.Choose(

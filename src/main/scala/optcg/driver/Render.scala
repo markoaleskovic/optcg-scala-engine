@@ -71,6 +71,7 @@ def describe(state: GameState, action: Action): String =
       case Some(p: Pending.PlaceCards) =>
         p.remaining.lift(i).fold(s"Place card ${i + 1} next")(c => s"Place ${c.name} [${c.id}] next (${placeWord(p.to)})")
       case _ => s"Place card ${i + 1} next"
+    case Action.ReturnDon(from)    => s"Return a DON!! ${donFromWord(state.players(actingPlayer(state)), from)}"
     case Action.ResolveFirst(i)    => state.pending match
       case Some(Pending.OrderTriggers(_, options)) =>
         options.lift(i).fold(s"Resolve option $i first")(t => s"Resolve first: ${showTrigger(state, t)}")
@@ -121,6 +122,8 @@ def describeEvent(after: GameState, e: GameEvent): String =
         case Destination.DeckBottom => "to the bottom of their deck"
         case Destination.Field(r)   => if r then "to the field, rested" else "to the field"
       s"$p moves ${cs.map(_.name).mkString(", ")} from ${zoneWord(from)} $where"
+    case GameEvent.DonRested(p, n)                => s"$p rests $n DON!!"
+    case GameEvent.DonReturned(p, from)           => s"$p returns a DON!! ${donFromWord(after.players(p), from)} to the DON!! deck"
     case GameEvent.LeaderDamaged(p, 0, _)         => s"$p's Leader takes damage with no life left"
     case GameEvent.LeaderDamaged(p, n, banished)  =>
       s"$p loses ${cards(n)} of life${if banished then " to the trash (Banish)" else " to hand"}"
@@ -131,6 +134,11 @@ def showTrigger(state: GameState, t: Trigger): String =
     case TriggerSource.InPlay(ref) => (showRef(state.players(t.controller), ref), selfName(ref))
     case TriggerSource.KOd(card)   => (s"${card.card.name} [${card.instanceId}] (K.O.'d)", "This Character")
   s"$where: ${showAbility(t.ability, self)}"
+
+def donFromWord(p: Player, from: DonSource): String = from match
+  case DonSource.CostActive  => "from the cost area (active)"
+  case DonSource.CostRested  => "from the cost area (rested)"
+  case DonSource.Given(ref)  => s"given to ${showRef(p, ref)}"
 
 def zoneWord(z: Zone): String = z match
   case Zone.Hand  => "hand"
@@ -162,6 +170,8 @@ def renderPending(state: GameState, p: Pending): String = p match
   case Pending.PlaceCards(chooser, remaining, placed, to, _) =>
     val last = if to == Placement.Bottom then "the last one placed ends at the very bottom" else "the last one placed ends on top"
     s"DECISION for $chooser: choose the order for ${remaining.size} cards going ${placeWord(to)} ($last); placed so far: ${if placed.isEmpty then "none" else placed.map(_.name).mkString(", ")}"
+  case p: Pending.ReturnDon =>
+    s"DECISION for ${p.chooser}: DON!! −${p.remaining}: choose where to return ${if p.remaining == 1 then "a DON!!" else "the next DON!!"} from"
   case p: Pending.ChooseTrashToPlay =>
     s"DECISION for ${p.chooser}: your Character area is full; choose a Character to trash so ${p.card.name} can be played (3-7-6-1, not a K.O.)"
   case p: Pending.ChooseCards =>

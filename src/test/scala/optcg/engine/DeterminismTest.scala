@@ -56,6 +56,7 @@ class DeterminismTest extends EngineSuite:
         assertEquals(cardCount(p), 50, where)
         assert(p.board.size <= 5, where)
         assert(0 <= p.activeDon && p.activeDon <= p.don && p.don <= p.leader.maxDon, where)
+        assert(restedInCost(p) >= 0, s"$where: more DON!! active or given than on the field")
         assertEquals(legalActions(s).isEmpty, isOver(s), where)
       for s <- played.states do
         val where = s"seed $seed, turn ${s.turnCount}"
@@ -93,6 +94,7 @@ class DeterminismTest extends EngineSuite:
          Action.Yes, Action.No, Action.DoneSelecting) ++
       (-1 to 6).toList.map(Action.ResolveFirst(_)) ++
       (-1 to 20).toList.map(Action.Pick(_)) ++ (-1 to 6).toList.map(Action.PlaceNext(_)) ++ // a hand can hold many cards
+      (List(DonSource.CostActive, DonSource.CostRested) ++ refs.map(DonSource.Given(_))).map(Action.ReturnDon(_)) ++
       (for owner <- PlayerId.values.toList; r <- refs yield Action.Select(owner, r)) ++
       instIds.map(Action.Block(_)) ++
       (for id <- cardIds; r <- None :: instIds.map(Some(_)) yield Action.PlayCharacter(id, r)) ++
@@ -135,7 +137,10 @@ class DeterminismTest extends EngineSuite:
               case GameEvent.CardsMoved(`id`, cs, _, Destination.DeckBottom) => -cs.size
             }.sum
             val lifeLost = o.events.collect { case GameEvent.LeaderDamaged(`id`, n, _) => n }.sum
-            val donAdded = o.events.collect { case GameEvent.DonAdded(`id`, n) => n }.sum
+            val donAdded = o.events.collect {
+              case GameEvent.DonAdded(`id`, n)    => n
+              case GameEvent.DonReturned(`id`, _) => -1
+            }.sum
             assertEquals(b.deck.size - a.deck.size, drawn, where)
             assertEquals(b.life.size - a.life.size, lifeLost, where)
             assertEquals(a.don - b.don, donAdded, where)
