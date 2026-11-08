@@ -109,6 +109,11 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
     case (p: Pending.ChooseCards, Action.DoneSelecting) =>
       if p.chosen.size < p.min then Left(GameError.SelectionIncomplete(p.min))
       else Right(finishMove(cleared, p.owner, p.from, p.to, p.cards, p.chosen, p.rest))
+    case (p: Pending.ChooseTrashToPlay, Action.Select(owner, CardRef.Char(id)))
+        if owner == p.chooser && p.candidates.contains(id) =>
+      Right(playOne(cleared, p.chooser, p.from, p.card, p.rested, Some(id))
+        .flatMap(playCards(_, p.chooser, p.from, p.toPlay, p.rested, p.rest)))
+    case (p: Pending.ChooseTrashToPlay, Action.Select(owner, ref)) => Left(GameError.IllegalSelection(owner, ref))
     case (p: Pending.PlaceCards, Action.PlaceNext(i)) =>
       if p.remaining.indices.contains(i) then Right(placeNext(cleared, p, i)) else Left(GameError.NoSuchOption(i))
     case (Pending.OrderTriggers(_, options), Action.ResolveFirst(i)) =>
@@ -131,6 +136,7 @@ def pendingActions(p: Pending): List[Action] = p match
     val more = if p.chosen.size < p.max then p.candidates.filterNot(p.chosen.contains).map(Action.Pick(_)) else Nil
     more :+ Action.DoneSelecting
   case p: Pending.PlaceCards => p.remaining.indices.toList.map(Action.PlaceNext(_))
+  case p: Pending.ChooseTrashToPlay => p.candidates.map(id => Action.Select(p.chooser, CardRef.Char(id)))
   case p: Pending.ChooseCards =>
     val more = if p.chosen.size < p.max then p.candidates.filterNot(p.chosen.contains).map(Action.Pick(_)) else Nil
     val done = if p.chosen.size >= p.min then List(Action.DoneSelecting) else Nil
@@ -181,9 +187,10 @@ def playCharacter(state: GameState, cardId: String, replacing: Option[String]): 
 // No validation and no cost; player actions and (later) effects both use it.
 // The trash is rule processing (3-7-6-1-1), not a K.O.: never route it through koCharacter.
 // Emits CharacterPlayed, which is what [On Play] (10-2-6-1) listens for.
-def placeCharacter(state: GameState, owner: PlayerId, card: Character, replacing: Option[String]): Outcome =
+def placeCharacter(state: GameState, owner: PlayerId, card: Character, replacing: Option[String],
+                   rested: Boolean = false): Outcome =
   val (instanceId, withId) = mintInstanceId(state)
-  val inPlay = CardInPlay(instanceId, card, rested = false, playedThisTurn = true)
+  val inPlay = CardInPlay(instanceId, card, rested = rested, playedThisTurn = true)
   val placed = updatePlayer(withId, owner) { p =>
     val (trashed, kept) = p.board.partition(c => replacing.contains(c.instanceId))
     p.copy(board = kept :+ inPlay, trash = p.trash ++ trashed.map(_.card))

@@ -59,7 +59,9 @@ def describe(state: GameState, action: Action): String =
       case Some(Pending.YesNo(_, effect, rest)) => s"Yes: ${showEffect(effect, selfName(rest.source))}"
       case _                                    => "Yes"
     case Action.No                => "No"
-    case Action.Select(owner, ref) => s"Choose ${showRef(state.players(owner), ref)} ($owner)"
+    case Action.Select(owner, ref) => state.pending match
+      case Some(_: Pending.ChooseTrashToPlay) => s"Trash ${showRef(state.players(owner), ref)} to make room"
+      case _                                  => s"Choose ${showRef(state.players(owner), ref)} ($owner)"
     case Action.DoneSelecting      => "Done choosing"
     case Action.Pick(i)            => state.pending match
       case Some(p: Pending.Search) => p.looked.lift(i).fold(s"Take card ${i + 1}")(c => s"Take ${c.name} [${c.id}] (card ${i + 1} from the top)")
@@ -117,6 +119,7 @@ def describeEvent(after: GameState, e: GameEvent): String =
         case Destination.Hand       => "to hand"
         case Destination.Trash      => "to the trash"
         case Destination.DeckBottom => "to the bottom of their deck"
+        case Destination.Field(r)   => if r then "to the field, rested" else "to the field"
       s"$p moves ${cs.map(_.name).mkString(", ")} from ${zoneWord(from)} $where"
     case GameEvent.LeaderDamaged(p, 0, _)         => s"$p's Leader takes damage with no life left"
     case GameEvent.LeaderDamaged(p, n, banished)  =>
@@ -159,12 +162,15 @@ def renderPending(state: GameState, p: Pending): String = p match
   case Pending.PlaceCards(chooser, remaining, placed, to, _) =>
     val last = if to == Placement.Bottom then "the last one placed ends at the very bottom" else "the last one placed ends on top"
     s"DECISION for $chooser: choose the order for ${remaining.size} cards going ${placeWord(to)} ($last); placed so far: ${if placed.isEmpty then "none" else placed.map(_.name).mkString(", ")}"
+  case p: Pending.ChooseTrashToPlay =>
+    s"DECISION for ${p.chooser}: your Character area is full; choose a Character to trash so ${p.card.name} can be played (3-7-6-1, not a K.O.)"
   case p: Pending.ChooseCards =>
     val howMany = if p.min == p.max then s"${p.max}" else s"${p.min} to ${p.max}"
     val dest = p.to match
       case Destination.Hand       => "to add to hand"
       case Destination.Trash      => "to trash"
       case Destination.DeckBottom => "to place at the bottom of the deck (in the order chosen)"
+      case Destination.Field(_)   => "to play (in the order chosen)"
     val picked = if p.chosen.isEmpty then "none yet" else p.chosen.map(p.cards).map(_.name).mkString(", ")
     s"DECISION for ${p.chooser}: choose $howMany from ${zoneWord(p.from)} $dest (chosen: $picked)"
   case Pending.OrderTriggers(chooser, options) =>

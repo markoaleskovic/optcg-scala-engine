@@ -11,7 +11,7 @@ class DeterminismTest extends EngineSuite:
 
   // Picks uniformly among the legal actions until the game ends. The agent's RNG is
   // test-side (driver) state, separate from the engine's own seed.
-  def randomPlayout(gameSeed: Long, agentSeed: Long, maxSteps: Int = 5000): Playout =
+  def randomPlayout(gameSeed: Long, agentSeed: Long, maxSteps: Int = 5000, deck: Deck = mixedDeck): Playout =
     val rng = scala.util.Random(agentSeed)
 
     @annotation.tailrec
@@ -24,7 +24,7 @@ class DeterminismTest extends EngineSuite:
           case Right(next) => loop(next, states :+ next, actions :+ a)
           case Left(err)   => fail(s"legal action $a was rejected with $err on turn ${s.turnCount}")
 
-    val start = freshGame(gameSeed) // random agents also choose the order and mulligan
+    val start = freshGame(gameSeed, deck) // random agents also choose the order and mulligan
     loop(start, Vector(start), Vector.empty)
 
   def cardCount(p: Player): Int =
@@ -140,3 +140,33 @@ class DeterminismTest extends EngineSuite:
             assertEquals(b.life.size - a.life.size, lifeLost, where)
             assertEquals(a.don - b.don, donAdded, where)
       }
+
+  // A deck that floods the board: cheap characters whose [On Play] plays more characters from the
+  // hand or trash. Random games with it reach full-board plays (3-7-6-1), which the mixed deck
+  // almost never does.
+  val swarmDeck: Deck =
+    def playMore(from: Zone) = Ability(Timing.OnPlay, Effect.Move(from, Destination.Field(rested = from == Zone.Trash), 1,
+      upTo = true, List(Predicate.CostAtMost(2))))
+    val pool = List.tabulate(13) { i =>
+      Character(f"S$i%02d", s"Swarm $i", Set(Color.Red), cost = 1 + i % 2, power = 1000 + 1000 * (i % 3),
+                counter = if i % 3 == 0 then 1000 else 0,
+                abilities = if i % 3 == 0 then Nil else List(playMore(if i % 3 == 1 then Zone.Hand else Zone.Trash)))
+    }
+    Deck(leader, pool.flatMap(c => List.fill(4)(c)).take(50))
+
+  test("a board-flooding deck reaches full-board plays and keeps every rule"):
+    var fullBoardQuestions = 0
+    for seed <- 1L to 10L do
+      val played = randomPlayout(gameSeed = seed, agentSeed = seed * 41, deck = swarmDeck)
+      for s <- played.states do
+        val where = s"swarm seed $seed, turn ${s.turnCount}"
+        for id <- PlayerId.values do
+          assertEquals(cardCount(s.players(id)), 50, where)
+          assert(s.players(id).board.size <= 5, where)
+        assertEquals(legalActions(s).isEmpty, isOver(s), where)
+        if s.pending.exists(_.isInstanceOf[Pending.ChooseTrashToPlay]) then
+          fullBoardQuestions += 1
+          val legal = legalActions(s).toSet
+          for a <- candidateActions(s) if !legal.contains(a) do
+            assert(step(s, a).isLeft, s"$a is not legal but was accepted at $where")
+    assert(fullBoardQuestions > 0, "the swarm deck never reached a full-board play")

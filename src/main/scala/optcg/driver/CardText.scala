@@ -161,6 +161,12 @@ def showEffect(e: Effect, self: String): String = e match
       case (_, Destination.Trash)      => s"Trash $upToText$count $what from $yours $zone."
       case (_, Destination.Hand)       => s"Add $upToText$count $what from $yours $zone to $yours hand."
       case (_, Destination.DeckBottom) => s"Place $upToText$count $what from $yours $zone at the bottom of $yours deck."
+      case (_, Destination.Field(rested)) =>
+        // only Characters can be played, so say "Character card" even when the filter doesn't
+        val withCategory = if where.exists { case Predicate.OfCategory(_) => true; case _ => false } then where
+                           else Predicate.OfCategory(Category.Character) :: where
+        val playWhat = showDeckCards(withCategory, plural = count != 1)
+        s"Play $upToText$count $playWhat from $yours $zone${if rested then " rested" else ""}."
   case Effect.LookAtTop(n, take, restTo)      =>
     val look = s"Look at $n card${if n == 1 then "" else "s"} from the top of your deck"
     val rest = restTo match

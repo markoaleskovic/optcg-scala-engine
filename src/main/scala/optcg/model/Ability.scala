@@ -45,8 +45,11 @@ enum Zone:
   case Hand, Trash
 
 // Where a Move puts the chosen cards. DeckBottom: in the order chosen, each under the previous one.
+// Field: the chosen Character cards are played (without paying their cost), in the order chosen;
+// [On Play] fires, and on a full board the player trashes one first (3-7-6-1).
 enum Destination:
   case Hand, Trash, DeckBottom
+  case Field(rested: Boolean)
 
 // Where the cards that were looked at and not taken go. Bottom and Top: in the order the owner
 // chooses (3-1-7), one card at a time (3-2-3).

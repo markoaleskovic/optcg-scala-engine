@@ -68,3 +68,9 @@ class RenderTest extends EngineSuite:
       "Add up to 1 {Navy} type card from your trash to your hand.")
     assertEquals(showEffect(Effect.Move(Zone.Hand, Destination.DeckBottom, 2, upTo = false), "This Character"),
       "Place 2 cards from your hand at the bottom of your deck.")
+
+  test("play-by-effect card text"):
+    val e = Effect.Move(Zone.Hand, Destination.Field(rested = false), 1, upTo = true, List(Predicate.CostAtMost(3)))
+    assertEquals(showEffect(e, "This Character"), "Play up to 1 Character card with a cost of 3 or less from your hand.")
+    val t = Effect.Move(Zone.Trash, Destination.Field(rested = true), 1, upTo = true, List(Predicate.HasType(CardType.Navy)))
+    assertEquals(showEffect(t, "This Character"), "Play up to 1 {Navy} type Character card from your trash rested.")

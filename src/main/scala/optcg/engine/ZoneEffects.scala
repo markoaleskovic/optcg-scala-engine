@@ -18,7 +18,11 @@ def zoneCards(state: GameState, owner: PlayerId, zone: Zone): List[Card] = zone 
 def startMove(state: GameState, controller: PlayerId, m: Effect.Move, rest: Continuation): Outcome =
   val owner = if m.whose == Side.Opponents then opponent(controller) else controller
   val cards = zoneCards(state, owner, m.from)
-  val candidates = cards.indices.toList.filter(i => m.where.forall(cardHolds(cards(i), _)))
+  // only Character cards can be played to the field (Stages come with 4f)
+  val playable: Card => Boolean = m.to match
+    case Destination.Field(_) => c => cardHolds(c, Predicate.OfCategory(Category.Character))
+    case _                    => _ => true
+  val candidates = cards.indices.toList.filter(i => playable(cards(i)) && m.where.forall(cardHolds(cards(i), _)))
   val max = m.count min candidates.size
   val secretByProperty = m.from == Zone.Hand && m.where.nonEmpty // 8-4-4-2
   val min = if m.upTo || secretByProperty then 0 else max
@@ -39,6 +43,13 @@ def forcedPick(cards: List[Card], candidates: List[Int], min: Int, max: Int): Bo
 // Move the chosen cards (indexes into `cards`, the zone as it was when the choice started)
 def finishMove(state: GameState, owner: PlayerId, from: Zone, to: Destination, cards: List[Card],
                chosen: List[Int], rest: Continuation): Outcome =
+  to match
+    case Destination.Field(rested) =>
+      playCards(state, owner, from, chosen.map(cards).collect { case c: Character => c }, rested, rest)
+    case _ => moveAll(state, owner, from, to, cards, chosen, rest)
+
+def moveAll(state: GameState, owner: PlayerId, from: Zone, to: Destination, cards: List[Card],
+            chosen: List[Int], rest: Continuation): Outcome =
   val moved = chosen.map(cards)
   val left = cards.indices.toList.filterNot(chosen.contains).map(cards)
   val updated = updatePlayer(state, owner) { p =>
@@ -49,6 +60,33 @@ def finishMove(state: GameState, owner: PlayerId, from: Zone, to: Destination, c
       case Destination.Hand       => emptied.copy(hand = emptied.hand ++ moved)
       case Destination.Trash      => emptied.copy(trash = emptied.trash ++ moved)
       case Destination.DeckBottom => emptied.copy(deck = emptied.deck ++ moved)
+      case Destination.Field(_)   => emptied // played one by one by playCards, never here
   }
   val o = if moved.isEmpty then Outcome(updated) else Outcome(updated).emit(GameEvent.CardsMoved(owner, moved, from, to))
   o.map(checkDefeat).flatMap(continueAfter(_, rest))
+
+// Play the chosen Character cards one at a time, in the order chosen, without paying their cost.
+// Each goes through placeCharacter, so [On Play] fires (10-2-6-1). On a full board the player
+// first chooses which Character to trash (3-7-6-1); meanwhile the card stays in its zone, so every
+// card is always in exactly one zone. That trash is rule processing, not a K.O. (3-7-6-1-1).
+def playCards(state: GameState, owner: PlayerId, from: Zone, cards: List[Character], rested: Boolean,
+              rest: Continuation): Outcome =
+  if isOver(state) then Outcome(state)
+  else cards match
+    case Nil => continueAfter(state, rest)
+    case card :: more =>
+      val board = state.players(owner).board
+      if board.size < 5 then playOne(state, owner, from, card, rested, None).flatMap(playCards(_, owner, from, more, rested, rest))
+      else Outcome(state.copy(pending = Some(
+        Pending.ChooseTrashToPlay(owner, card, from, rested, board.map(_.instanceId), more, rest))))
+
+// Take `card` out of its zone and play it, trashing `replacing` first if the board was full
+def playOne(state: GameState, owner: PlayerId, from: Zone, card: Character, rested: Boolean,
+            replacing: Option[String]): Outcome =
+  val taken = updatePlayer(state, owner) { p =>
+    from match
+      case Zone.Hand  => p.copy(hand = removeFirst(p.hand, card))
+      case Zone.Trash => p.copy(trash = removeFirst(p.trash, card))
+  }
+  Outcome(taken).emit(GameEvent.CardsMoved(owner, List(card), from, Destination.Field(rested)))
+    .flatMap(placeCharacter(_, owner, card, replacing, rested))

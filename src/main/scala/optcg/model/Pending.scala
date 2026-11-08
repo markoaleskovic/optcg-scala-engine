@@ -29,6 +29,11 @@ enum Pending:
   // is now), one at a time; then they move to `to` in the order chosen
   case ChooseCards(chooser: PlayerId, owner: PlayerId, from: Zone, cards: List[Card], candidates: List[Int],
                    min: Int, max: Int, chosen: List[Int], to: Destination, rest: Continuation)
+  // the chooser's board is full and they're playing `card` (still in its zone `from`): which of
+  // their Characters (`candidates`, their whole board) to trash first (3-7-6-1). `toPlay` are the
+  // chosen cards still to play after it.
+  case ChooseTrashToPlay(chooser: PlayerId, card: Character, from: Zone, rested: Boolean,
+                         candidates: List[String], toPlay: List[Character], rest: Continuation)
 
   // The player who must answer (any pending kind)
   def decider: PlayerId = this match
@@ -38,6 +43,7 @@ enum Pending:
     case Search(chooser, _, _, _, _, _, _)        => chooser
     case PlaceCards(chooser, _, _, _, _)          => chooser
     case ChooseCards(chooser, _, _, _, _, _, _, _, _, _) => chooser
+    case ChooseTrashToPlay(chooser, _, _, _, _, _, _)   => chooser
 
   // Effects left after the current one finishes (used when an effect inside All pauses)
   def andThen(more: List[Effect]): Pending = this match
@@ -47,3 +53,4 @@ enum Pending:
     case p: Search               => p.copy(rest = p.rest.andThen(more))
     case p: PlaceCards           => p.copy(rest = p.rest.andThen(more))
     case p: ChooseCards          => p.copy(rest = p.rest.andThen(more))
+    case p: ChooseTrashToPlay    => p.copy(rest = p.rest.andThen(more))
