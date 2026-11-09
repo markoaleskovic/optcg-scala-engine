@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | about 2580 lines of engine/driver code, about 3670 lines of tests (403 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) in progress: steps 1–2 of 6 done ([Main] Events, adding DON!! from the DON!! deck; [Counter] Events). |
+| Size | about 2670 lines of engine/driver code, about 3820 lines of tests (414 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) in progress: steps 1–3 of 6 done ([Main] Events, adding DON!! from the DON!! deck; [Counter] Events; Stages). |
 
 ```mermaid
 flowchart LR
@@ -148,7 +148,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 
 | Package | File | Contents |
 |---|---|---|
-| `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`; all have `types`, Leaders and Characters have `attributes`), `Keyword`, `DeckCard` (union type), `Deck`, `Status`, `CardInPlay`, `CardRef` |
+| `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`; all have `types`, Leaders and Characters have `attributes`), `Keyword`, `DeckCard` (union type), `Deck`, `Status`, `CardInPlay`, `StageInPlay`, `CardRef` (`Leader`, `Char`, `Stage`) |
 | | `Enums.scala` | `Color`, `Phase`, `PlayerId`, `GameResult` |
 | | `GameState.scala` | `GameState`, `Battle`, `BattleStep`, `Modifier`, `Duration`, `Pregame` |
 | | `Filter.scala` | `CardFilter` (side, kinds, predicates), `Side`, `Kind`, `Predicate`, `Chosen` (a card in play with its owner) |
@@ -166,13 +166,14 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `Filters.scala` | `matching` / `matchingWith`: the cards a filter matches, in a fixed order; `predicateHolds`, `cardAt` |
 | | `DeckEffects.scala` | searching the deck and trashing from the top: `startSearch`, `finishSearch`, `placeRemaining`, `placeNext`, `relayout`, `trashFromTop` |
 | | `ZoneEffects.scala` | choosing cards in a hand or trash and moving them, or playing them: `startMove`, `forcedPick`, `finishMove`, `moveAll`, `playCards`, `playOne` |
+| | `StageCards.scala` | Stage cards: `stageActions`, `playStage`, `placeStage` |
 | | `EventCards.scala` | Event cards: `eventAbility`, `eventActions(player, timing)`, `activateEvent(state, player, cardId, timing)` |
 | | `Activate.scala` | [Activate: Main]: `activatable`, `usableNow`, `activateAbility`, `activateActions` |
 | | `Costs.scala` | activation costs: `canPay`, `payCost`, `restedInCost`, `donSources`, `returnDon`, `returnOneDon` |
 | | `Identity.scala` | how card text refers to cards: `hasName`, `nameContains`, `hasType`, `typeContains`, `attributesOf`, `hasAttribute`, `matchesAnyType` |
 | | `DeckRules.scala` | `DeckError`, `deckErrors`, `ValidDeck` (deck construction, 5-1-2) |
 | | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
-| | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `Attack`, `AttachDon`, `Activate(ref, index)`, `ActivateEvent(cardId)`, `Counter(cardId, target)`, `Block(instanceId)`, `NoBlock`, `NoCounter`, `Yes`, `No`, `Select(owner, ref)`, `DoneSelecting`, `ResolveFirst(index)`, `Pick(index)`, `PlaceNext(index)`, `ReturnDon(from)`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
+| | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `PlayStage(cardId)`, `Attack`, `AttachDon`, `Activate(ref, index)`, `ActivateEvent(cardId)`, `Counter(cardId, target)`, `Block(instanceId)`, `NoBlock`, `NoCounter`, `Yes`, `No`, `Select(owner, ref)`, `DoneSelecting`, `ResolveFirst(index)`, `Pick(index)`, `PlaceNext(index)`, `ReturnDon(from)`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
 | | `GameError.scala` | `GameError` enum |
 | `optcg.driver` | `Main.scala`, `Render.scala`, `CardText.scala`, `SampleDecks.scala` | text driver with an event log, card text built from ability data, and a legal 50-card red sample deck (18 card numbers: a card for every timing, permanent effects, and a card for each 4e feature) |
 
@@ -208,6 +209,7 @@ classDiagram
     activeDon: Int
     leaderRested: Boolean
     leaderDon: Int
+    stage: Option~StageInPlay~
   }
   class Battle {
     attacker: CardRef
@@ -317,11 +319,19 @@ classDiagram
   }
   class Stage {
     cost: Int
+    abilities: List~Ability~
+    permanents: List~Permanent~
+  }
+  class StageInPlay {
+    instanceId: String
+    card: Stage
+    rested: Boolean
   }
   class CardRef {
     <<enum>>
     Leader
     Char(instanceId)
+    Stage(instanceId)
   }
 
   GameState *-- "2" Player
@@ -337,6 +347,7 @@ classDiagram
   Modifier --> Duration
   Battle --> BattleStep
   Player *-- "0..5" CardInPlay
+  Player *-- "0..1" StageInPlay
   Player --> Leader
   Leader --> Keyword
   Character --> Keyword
@@ -501,6 +512,7 @@ Inside `resolveTriggers`:
 - **[Activate: Main] (4e, 6-5-4-1, 10-2-2-1):** `Timing.ActivateMain` abilities aren't triggered: the turn player uses them with `Action.Activate(ref, index)` in the Main phase, never during a battle or while a decision is pending. `usableNow` checks the conditions, the [Once Per Turn] use and the cost (8-3-1-3); `legalActions` and `step` share it, so they can't disagree. There's no "you may" question, because choosing to activate is choosing to pay: the ability is marked as used, the cost is paid in order and the effect resolves (8-3-1-1). Card text has no "You may" either ("[Activate: Main] [Once Per Turn] ①: Draw 1 card."). A Character played this turn can use it at once; only attacking waits.
 - **[Main] Events (4f, 2-7-3, 8-4-2, 10-2-3-1):** `ActivateEvent(cardId)` in the Main Phase, outside a battle. The Event's DON!! cost is rested, the card goes to the trash, `EventActivated` is emitted (card activation, 8-5), then its [Main] ability goes through `withCost` like an auto ability: an own "You may [cost]:" asks, and an unpayable one means the card is used but the effect doesn't happen (8-3-1-3). The effect's source is a fresh instance id that no board holds, like a K.O.'d card's.
 - **[Counter] Events (4f, 7-1-3-1-2, 10-2-4-1):** the same `ActivateEvent(cardId)`, used by the defender in the Counter Step and paid with their active DON!! (those they didn't use in their own turn). During a battle the action always means the defender's [Counter]; the Block Step rejects it. Its effect resolves with the battle still open, so "during this battle" ends with the battle, and removing the attacker means no damage (7-1-3-1-3). One `activateEvent(state, player, cardId, timing)` serves both kinds, and an Event with both timings uses the one for the moment.
+- **Stages (4f, 2-7-4, 3-8, 2-8-2):** `PlayStage(cardId)` rests DON!! for the cost and puts the Stage in `Player.stage`, active (3-8-4). A new Stage first trashes the old one (3-8-5-1): rule processing, not a K.O. Each Stage gets an instance id and `CardRef.Stage(id)`, so a new one is a new card (3-1-6) and its [Once Per Turn] starts over. Its text only works there (2-8-2): `cardsInPlay` (abilities, permanent effects, triggers) includes the Stage, while `ownCards` stays the cards with power (DON!!, counters, attacks). A Stage has no power (2-6-2), is never given DON!! (6-5-5-1), and can't attack or be attacked. Refresh sets it active (6-2-4). `StagePlayed` drives its [On Play].
 - **Adding DON!! (4f):** `Effect.AddDon(count, rested, upTo)` adds from the DON!! deck (`maxDon − don`), as many as it holds; rested ones become usable at the next refresh. "Up to" asks once per DON!!, so the player can stop at any number. The DON!! Phase uses the same `addDonFromDeck`, and `DonAdded` says whether they were rested.
 - **Effects:** `Draw(n)` draws as many as possible. `May(effect)` asks its controller yes or no (8-1-2). `PowerMod(target, amount, until)` adds modifiers to `This`, `YourLeader`, `AllYourCharacters`, `AllMatching(filter)` or `Choose(filter, count, upTo)` targets, each modifier belonging to its target's owner; a `ThisBattle` one outside a battle does nothing, and modifiers are never made for cards that aren't in play. `KO(target)` K.O.s Characters through `koCharacter`, so [On K.O.] fires for each card's owner (10-2-1); Leaders can't be K.O.'d. `Rest(target)` rests Leaders or Characters (4-4). `ReturnToHand(target)` puts Characters into their owner's hand as new cards (3-1-6). Their DON!! go back to the cost area rested (6-5-5-4), and their modifiers are dropped. Several targets are processed in the order chosen, skipping any that have left the field. `If(conditions, effect)` is an "if" clause in the middle of an effect. It's checked when the effect reaches it; a failed "if" skips its clause (4-10-1), but what comes after still happens (4-10-2). `All(effects)` runs them in order.
 - **Rule processing is immediate (9-1-2):** defeat is checked after every part of an effect. Once the game is over, nothing else resolves and the queue is cleared.
@@ -511,7 +523,7 @@ Inside `resolveTriggers`:
 
 - **Decision pending:** only the answers, for the player who must decide: `Yes` / `No` for "you may"; for a target choice, `Select` for each candidate not chosen yet (while below the maximum) and `DoneSelecting` once the minimum is reached; for simultaneous triggers, one `ResolveFirst(index)` per option; for a search, `Pick` for each matching card not taken yet, and `DoneSelecting` at any time; for placing cards, one `PlaceNext(index)` per remaining card; for a hand or trash choice, `Pick` for each candidate not chosen yet (while below the maximum) and `DoneSelecting` once the minimum is reached; for a full board while playing by effect, one `Select` per own Character; for DON!! −X, one `ReturnDon(from)` per place that has DON!!.
 - **Setup:** `GoFirst`/`GoSecond` for the coin-flip winner, then `KeepHand`/`Mulligan` for each player in turn.
-- **No battle open:** `playActions` (affordable characters in hand, deduplicated; on a full board, one `PlayCharacter(id, Some(instanceId))` per character that could be trashed) ++ `eventActions` (one `ActivateEvent` per affordable [Main] Event in hand, deduplicated) ++ `donActions` (attach to Leader or any own character, if `activeDon > 0`) ++ `activateActions` (one `Activate(ref, index)` per [Activate: Main] ability whose conditions hold, whose [Once Per Turn] use is free and whose cost can be paid) ++ `attackActions` (every attacker × target pair, from turn 3; characters played this turn only with Rush) ++ `EndTurn`.
+- **No battle open:** `playActions` (affordable characters in hand, deduplicated; on a full board, one `PlayCharacter(id, Some(instanceId))` per character that could be trashed) ++ `stageActions` (one `PlayStage` per affordable Stage in hand) ++ `eventActions` (one `ActivateEvent` per affordable [Main] Event in hand, deduplicated) ++ `donActions` (attach to Leader or any own character, if `activeDon > 0`) ++ `activateActions` (one `Activate(ref, index)` per [Activate: Main] ability whose conditions hold, whose [Once Per Turn] use is free and whose cost can be paid) ++ `attackActions` (every attacker × target pair, from turn 3; characters played this turn only with Rush) ++ `EndTurn`.
 - **Battle open, Block step:** `blockActions`, which is one `Block(id)` per usable Blocker (see `blockers`), plus `NoBlock`.
 - **Battle open, Counter step:** `counterActions`, which is one `Counter(id, target)` per distinct character in the defender's hand with counter > 0 and per own Leader/Character, with the attacked card first, then one `ActivateEvent` per affordable [Counter] Event in the defender's hand, plus `NoCounter`.
 - **Game over:** `Nil`.
@@ -624,11 +636,11 @@ flowchart TD
 | 5-2-1-6, 5-2-1-6-1 | draw 5; first player first, each may redraw once (return, reshuffle, draw 5) | `Mulligan` / `KeepHand`; the shuffle goes through the seed |
 | 5-2-1-7 | life = top cards of the deck, so the deck's top card ends at the bottom of life | life order matters for which card is taken first |
 | 6-1 | Refresh → Draw → DON!! → Main → End | one `step` runs from Refresh to Main; the End Phase resolves, then the turn passes |
-| 6-2, 6-2-3, 6-2-4 | given DON!! go back to the cost area; everything rested becomes active | refresh resets DON!! and rested flags |
+| 6-2, 6-2-3, 6-2-4 | given DON!! go back to the cost area; everything rested becomes active | refresh resets DON!! and rested flags, the Stage's too |
 | 6-3-1 | draw 1; the first player skips it on their first turn | — |
 | 6-4, 6-4-1 to 6-4-3 | add 2 DON!! (1 on the first player's first turn), fewer if the DON!! deck runs out | capped at the Leader's `maxDon`; effects that add DON!! use the same rule |
 | 6-5-3-1 | in Main: play Characters and Stages, activate [Main] Events | one action per kind of card |
-| 6-5-5, 6-5-5-1 to 6-5-5-3 | give an active DON!! to your Leader or a Character: +1000 power during your turn, as often as you like | `AttachDon(target)` |
+| 6-5-5, 6-5-5-1 to 6-5-5-3 | give an active DON!! to your Leader or a Character: +1000 power during your turn, as often as you like | `AttachDon(target)`; never to a Stage |
 | 6-5-6-1 | neither player battles on their first turn | no attacks on turns 1 and 2, Rush included |
 | 6-6-1-4 | the turn passes to the other player | also clears [Once Per Turn] uses |
 | 7-1, 7-1-1, 7-1-1-1, 7-1-1-2 | rest an active Leader or Character to attack the opponent's Leader or a rested Character | `Attack(attacker, target)` |
@@ -811,6 +823,17 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest`: the deck is legal, and 15 random games with it finish, accept every listed action, keep all 50 cards and reach all three kinds of decision.
 - A scripted driver session played a full game, including a player returning their own character.
 
+### Phase 4f step 3: Stages (`6197434`)
+**What:** Stages can be played to the Stage area, and their text works there. 414 tests.
+**How:**
+- `Stage(…, abilities, permanents)`, `StageInPlay`, `Player.stage`, `CardRef.Stage(instanceId)`, `Action.PlayStage`, `GameError.NotAStage`, `GameEvent.StagePlayed(owner, id, replaced)`, and `engine/StageCards.scala`.
+- Adding `CardRef.Stage` made the compiler list 22 matches; each got the rule-correct answer (no power, no keywords, no DON!!, not K.O.'d or returned, read from the Stage area for lookups and abilities).
+- `cardsInPlay` now includes the Stage; `ownCards` stays the cards with power.
+- **A real bug found by the property tests:** `matchingWith` decided the kind with `if ref == CardRef.Leader then Kind.Leader else Kind.Character`, so a Stage counted as a Character and was offered as a "Leader or Character" target. The invariant "modifiers only point at Leaders or Characters on the board" caught a +1000 on a Stage. It's now an exhaustive match (`kindOf`), and no other `if`/`else` or wildcard over `CardRef` was found.
+- The test deck has two Stages × 2 (rest-this-Stage [Activate: Main]; [On Play], [End of Your Turn], [Once Per Turn] and a [Your Turn] permanent). In 20 random games 65 Stages are played (28 replacing one), with 132 Stage activations. The 50-card count includes the Stage area, and `candidateActions` aims attacks, DON!!, counters and selections at Stages too.
+- Eleven planted bugs were caught: the old Stage vanishing, entering rested, the same id on replacement, the list ignoring the cost, the cost not paid, refresh skipping the Stage, Stage text ignored, no [On Play], a Stage counting as a Character, a Stage given DON!!, resting a Stage doing nothing.
+- Not yet: effects that target Stages, and playing a Stage by effect.
+
 ### Phase 4f step 2: [Counter] Events (`fbdf5d8`)
 **What:** the defender can use [Counter] Events in the Counter Step. 403 tests.
 **How:**
@@ -927,7 +950,7 @@ Effects can now ask questions and wait for the answer: "you may …" (8-1-2), ch
 | Rule | Says | What it means for the engine |
 |---|---|---|
 | 2-2, 2-2-3-1, 2-2-4-1 | five card categories; "Leader" / "Character" in text means that card in its area | cards in play are matched by `Kind`, cards elsewhere by `Category` |
-| 2-6-2 | only Leaders and Characters have power | power filters never match Events or Stages |
+| 2-6-2 | only Leaders and Characters have power | power filters never match Events or Stages; a Stage in play has no power and isn't a "Leader or Character" |
 | 3-1-6 | a card that leaves the Character or Stage area is a new card; effects on it don't carry over | new instance id if it comes back; its modifiers, DON!! and [Once Per Turn] use are gone |
 | 4-4-1, 4-4-1-2 | cards in play are active or rested | "rested" only exists in play, so it never matches a card in hand or trash |
 | 4-10, 4-10-1 | if an "if" clause fails, what follows it in that text fails too | `Effect.If(conditions, effect)` |
@@ -1004,6 +1027,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `AttackTriggerTest` | 11 | [When Attacking] (wins a battle, resolves before the Block step, Leader version, only the attacker), `AttackDeclared`, [On Your Opponent's Attack] after [When Attacking], [On Block], 7-1-1-4 |
 | `EffectTest` | 11 | PowerMod on This / YourLeader / AllYourCharacters, negative power, this-turn and this-battle durations, conditions, all conditions must hold, Draw-then-PowerMod after a deck-out, no modifiers for cards not in play |
 | `PermanentTest` | 12 | [Your Turn], [DON!! x1] with the DON!! bonus, [Opponent's Turn], all conditions, YourLeader, the bonus leaving with its card, AllYourCharacters, Leader permanents, adding up, negative power, hand/trash ignored, deciding a battle |
+| `StageTest` | 10 | playing (2-7-4, 3-8-4), [On Play], replacing (3-8-5-1), a copy is a new card (3-1-6), rejections, no power / DON!! / attacks / targets (2-6-2, 6-5-5-1), permanent effects only in the Stage area (2-8-2), rest-this-Stage and refresh (6-2-4), [Once Per Turn] starts over (10-2-13-4), [End of Your Turn] and [On Your Opponent's Attack] |
 | `CounterEventTest` | 8 | use and order (7-1-3-1-2), lasts this battle (7-1-5-4), several plus counter cards, the defender's DON!! only, only in the Counter Step (10-2-4-1), both timings on one card, removing the attacker (7-1-3-1-3), own cost asked to the defender |
 | `MainEventTest` | 10 | order and events (2-7-3), in the trash while asking (8-4-2), effects afterwards (8-6-3), deck-out (9-1-2), own cost Yes/No (8-3-1-4), unpayable own cost (8-3-1-3, 8-5), ① after the card cost, too expensive, not a [Main] Event, only in the Main Phase (in a battle the action is the defender's [Counter]) (10-2-3-1) |
 | `AddDonTest` | 7 | rested, active, refresh, up to 1 (8-4-4-1), up to 2, the DON!! deck limit, the DON!! Phase |
@@ -1023,13 +1047,13 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
 | `DeterminismTest` | 7 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change, a board-flooding deck reaches full-board plays and keeps every rule |
 | `EventTest` | 6 | new turn (start, draw, DON!!), DON!! cap, first turn, leader damage with Double Attack, Banish, 1 and 0 life |
-| `RenderTest` (`optcg.driver`) | 14 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text, hand and trash text, play-by-effect text, cost text, [Once Per Turn] text, [Activate: Main] text and action, Event and add-DON!! text, [Counter] text and the defender's action |
+| `RenderTest` (`optcg.driver`) | 15 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text, hand and trash text, play-by-effect text, cost text, [Once Per Turn] text, [Activate: Main] text and action, Event and add-DON!! text, [Counter] text and the defender's action, Stage text, action, board line and log |
 | `SampleDeckTest` (`optcg.driver`) | 2 | the sample deck is legal; random games with it finish cleanly and reach all eight kinds of decision |
 | `CardTextTest` (`optcg.driver`) | 6 | card text for abilities, combined effects, permanent effects, leaders, the type line and attributes |
 | `IdentityTest` | 12 | the six attributes, unique type labels that round-trip, unknown labels rejected, [Name] / partial name / {Type} / partial type / `<Attribute>` with case-sensitivity, Events and Stages, the typo check |
 
 For each of 20 random games, `DeterminismTest` starts before setup (`freshGame`), so the random agents also choose the turn order and mulligan. It checks the following after **every** step:
-- each player has exactly 50 cards across all zones
+- each player has exactly 50 cards across hand, deck, life, board, trash and the Stage area
 - board ≤ 5
 - `0 ≤ activeDon ≤ don ≤ maxDon`, and rested DON!! in the cost area is never negative
 - `legalActions` is empty exactly when the game is over
@@ -1355,9 +1379,9 @@ stateDiagram-v2
 |---|---|---|
 | 2-2-5, 2-7-3 | Event: reveal it, rest DON!! equal to its cost, trash it, then resolve its effect | the Event is already in the trash while its effect asks questions |
 | 2-7-4 | Stage: reveal it, rest DON!! equal to its cost, play it | paid like a Character |
-| 2-8-2 | text on a Leader, Character or Stage only works in its own area | abilities only come from cards in play ([On K.O.] is the stated exception) |
+| 2-8-2 | text on a Leader, Character or Stage only works in its own area | abilities and permanent effects only come from cards in play ([On K.O.] is the stated exception) |
 | 2-11 | [Trigger] can be activated instead of adding the life card to hand | a `trigger` on Characters, Events and Stages |
-| 3-8-3 to 3-8-5-1 | one Stage area; a Stage enters active; a new Stage trashes the old one first | `Player.stage`; replacing a Stage is a rule trash |
+| 3-8-3 to 3-8-5-1 | one Stage area; a Stage enters active; a new Stage trashes the old one first | `Player.stage`; replacing a Stage is a rule trash, not a K.O. |
 | 4-6-3, 4-6-3-1 | a life card with [Trigger] taken by damage may activate it, unless it can't go to the hand | a question for each such life card |
 | 6-5-3-1 | in Main: play Characters and Stages, activate [Main] Events | one action per kind of card |
 | 6-5-4-1 | the turn player activates [Main] and [Activate: Main] effects | `Activate(ref, index)` and `ActivateEvent(cardId)` in the Main Phase |
@@ -1383,8 +1407,8 @@ stateDiagram-v2
 |---|---|---|
 | 1 | **[Main] Events:** model, `ActivateEvent` in the Main Phase, the 2-7-3 order, `EventActivated`, extra costs, effects that ask questions | ✅ `e9bd4bf` (with `AddDon`) |
 | 2 | **[Counter] Events:** the same action in the Counter Step, the defender's active DON!!, "+2000 during this battle" with a chosen target, alongside counter cards | ✅ `fbdf5d8` |
-| 3 | **Stages:** the Stage area, `PlayStage`, replacing (3-8-5-1), `CardRef.Stage`, refresh, Stage abilities and permanent effects | next |
-| 4 | **Life [Trigger]:** damage one card at a time, the question, the card outside every zone, Banish, Double Attack asking twice in order, 8-6-2 | |
+| 3 | **Stages:** the Stage area, `PlayStage`, replacing (3-8-5-1), `CardRef.Stage`, refresh, Stage abilities and permanent effects | ✅ `6197434` |
+| 4 | **Life [Trigger]:** damage one card at a time, the question, the card outside every zone, Banish, Double Attack asking twice in order, 8-6-2 | next |
 | 5 | **[Trigger] effects that use the card:** "Play this card", "activate this card's [Main]" | |
 | 6 | **Decks, driver, README:** Events, a Stage and [Trigger] cards in the sample and random-playout decks, `candidateActions`, prompts and card text | |
 
@@ -1434,9 +1458,9 @@ Every rule the engine follows, plans to follow, or knows it doesn't follow yet, 
 
 | Mark | Meaning | Rows |
 |---|---|---:|
-| ✅ | implemented | 107 |
-| ⚠️ | partly implemented or simplified (the cell says what's missing) | 10 |
-| ⏳ 4f | planned for 4f (the cell says which step) | 7 |
+| ✅ | implemented | 111 |
+| ⚠️ | partly implemented or simplified (the cell says what's missing) | 8 |
+| ⏳ 4f | planned for 4f (the cell says which step) | 5 |
 | ❌ | not implemented and not planned yet | 5 |
 
 Tests name the rule they check in most cases (`grep -rn "7-1-2-1" src/test` finds them); the basic setup, turn and combat rules are covered by `SetupTest`, `TurnTest`, `DonTest`, `CombatTest` and `DeckTest` without always citing the number.
@@ -1461,11 +1485,11 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 2-4, 2-4-2, 2-4-3 | a card can have several types, split by "/"; `{Type}` in text means a card with that type | types are a closed `CardType` enum, so a typo can't compile | ✅ `CardType.fromLabel`, `Predicate.HasType` |
 | 2-4-3-1 | a type part in quotes means a type containing it | substring match on the printed type label | ✅ `Predicate.TypeContains` |
 | 2-5, 2-5-2 to 2-5-6 | six attributes; a card can have several and counts as all of them; only Leaders and Characters have them; `<Attribute>` in text | `Attribute` enum, `attributes` only on `Leader` and `Character` | ✅ `Predicate.HasAttribute`, `attributesOf` |
-| 2-6-2 | only Leaders and Characters have power | power filters never match Events or Stages | ✅ `Filters.cardHolds` |
+| 2-6-2 | only Leaders and Characters have power | power filters never match Events or Stages; a Stage in play has no power and isn't a "Leader or Character" | ✅ `Filters.cardHolds`, `kindOf`, `powerOf` gives None for a Stage |
 | 2-6-3 | effects can change power | power = printed + DON!! + modifiers + permanent effects | ✅ `powerOf` |
 | 2-2-5, 2-7-3 | Event: reveal it, rest DON!! equal to its cost, trash it, then resolve its effect | the Event is already in the trash while its effect asks questions | ✅ `activateEvent` (4f step 1) |
-| 2-7-4 | Stage: reveal it, rest DON!! equal to its cost, play it | paid like a Character | ⏳ 4f step 3 |
-| 2-8-2 | text on a Leader, Character or Stage only works in its own area | abilities only come from cards in play ([On K.O.] is the stated exception) | ⚠️ done for Leaders and Characters; Stages in 4f step 3 |
+| 2-7-4 | Stage: reveal it, rest DON!! equal to its cost, play it | paid like a Character | ✅ `playStage` (4f step 3) |
+| 2-8-2 | text on a Leader, Character or Stage only works in its own area | abilities and permanent effects only come from cards in play ([On K.O.] is the stated exception) | ✅ `cardsInPlay` (Leader, Characters, the Stage) |
 | 2-11 | [Trigger] can be activated instead of adding the life card to hand | a `trigger` on Characters, Events and Stages | ⏳ 4f step 4 |
 | 2-14-2 | at most 4 cards with the same card number | `Card.id` must stay the card number (alternate arts share it) | ✅ counted by `Card.id` in `DeckRules.scala` |
 
@@ -1483,7 +1507,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 3-5 | the trash is open | the effect's player chooses from either trash | ✅ `ZoneEffects.startMove` |
 | 3-7-6, 3-7-6-1 | at most 5 Characters; to play a 6th, trash one of yours first | `PlayCharacter(id, replacing)`; playing by effect asks which to trash | ✅ `playCharacter`, `placeCharacter`, `playOne` |
 | 3-7-6-1-1 | that trash is rule processing, so no effect applies | it isn't a K.O.: no [On K.O.] | ✅ trashed directly, no `CharacterKOd` event |
-| 3-8-3 to 3-8-5-1 | one Stage area; a Stage enters active; a new Stage trashes the old one first | `Player.stage`; replacing a Stage is a rule trash | ⏳ 4f step 3 |
+| 3-8-3 to 3-8-5-1 | one Stage area; a Stage enters active; a new Stage trashes the old one first | `Player.stage`; replacing a Stage is a rule trash, not a K.O. | ✅ `placeStage` (4f step 3) |
 
 ### Chapter 4: Basic game terms
 
@@ -1514,12 +1538,12 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 6-1 | Refresh → Draw → DON!! → Main → End | one `step` runs from Refresh to Main; the End Phase resolves, then the turn passes | ✅ `enterPhase`, `finishTurn` |
 | 6-2-1 | effects "until the start of your next turn" end | needs a new duration | ❌ no such duration yet |
 | 6-2-2 | "at the start of your turn" effects activate | would listen to `TurnStarted` | ❌ no such timing yet |
-| 6-2, 6-2-3, 6-2-4 | given DON!! go back to the cost area; everything rested becomes active | refresh resets DON!! and rested flags | ✅ `enterPhase(Refresh)`; the Stage joins in 4f |
+| 6-2, 6-2-3, 6-2-4 | given DON!! go back to the cost area; everything rested becomes active | refresh resets DON!! and rested flags, the Stage's too | ✅ `enterPhase(Refresh)` |
 | 6-3-1 | draw 1; the first player skips it on their first turn | — | ✅ `enterPhase(Draw)` |
 | 6-4, 6-4-1 to 6-4-3 | add 2 DON!! (1 on the first player's first turn), fewer if the DON!! deck runs out | capped at the Leader's `maxDon`; effects that add DON!! use the same rule | ✅ `addDonFromDeck`, `DonAdded` |
-| 6-5-3-1 | in Main: play Characters and Stages, activate [Main] Events | one action per kind of card | ⚠️ Characters (`PlayCharacter`) and [Main] Events (`ActivateEvent`) done; Stages in 4f step 3 |
+| 6-5-3-1 | in Main: play Characters and Stages, activate [Main] Events | one action per kind of card | ✅ `PlayCharacter`, `PlayStage`, `ActivateEvent` |
 | 6-5-4-1 | the turn player activates [Main] and [Activate: Main] effects | `Activate(ref, index)` and `ActivateEvent(cardId)` in the Main Phase | ✅ `Activate.scala`, `EventCards.scala` |
-| 6-5-5, 6-5-5-1 to 6-5-5-3 | give an active DON!! to your Leader or a Character: +1000 power during your turn, as often as you like | `AttachDon(target)` | ✅ `attachDon`, `powerOf` |
+| 6-5-5, 6-5-5-1 to 6-5-5-3 | give an active DON!! to your Leader or a Character: +1000 power during your turn, as often as you like | `AttachDon(target)`; never to a Stage | ✅ `attachDon`, `powerOf` |
 | 6-5-5-4 | DON!! on a card that leaves play go back to the cost area rested | — | ✅ on K.O., return to hand and the full-board trash |
 | 6-5-6-1 | neither player battles on their first turn | no attacks on turns 1 and 2, Rush included | ✅ `canAttackThisTurn` |
 | 6-6, 6-6-1-1 | End Phase: [End of Your Turn] and [End of Your Opponent's Turn] activate | `EndPhase` event | ✅ `collectTriggers` |
