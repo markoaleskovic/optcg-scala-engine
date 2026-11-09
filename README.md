@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | ~2460 lines of engine/driver code, ~3380 lines of tests (376 tests) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, once per turn, [Activate: Main], deck and hand effects) in progress: steps 1–6 of 7 done (searching the deck, trashing from the top; choosing cards from a hand or the trash; playing Characters by effect; activation costs; [Once Per Turn]; [Activate: Main]). |
+| Size | ~2480 lines of engine/driver code, ~3390 lines of tests (376 tests) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. Next: 4f (Events, Stages, life [Trigger]). |
 
 ```mermaid
 flowchart LR
@@ -167,7 +167,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
 | | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `Attack`, `AttachDon`, `Activate(ref, index)`, `Counter(cardId, target)`, `Block(instanceId)`, `NoBlock`, `NoCounter`, `Yes`, `No`, `Select(owner, ref)`, `DoneSelecting`, `ResolveFirst(index)`, `Pick(index)`, `PlaceNext(index)`, `ReturnDon(from)`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
 | | `GameError.scala` | `GameError` enum |
-| `optcg.driver` | `Main.scala`, `Render.scala`, `CardText.scala`, `SampleDecks.scala` | text driver with an event log, card text built from ability data, and a legal 50-card red sample deck (13 card numbers, a card for every timing, permanent effects) |
+| `optcg.driver` | `Main.scala`, `Render.scala`, `CardText.scala`, `SampleDecks.scala` | text driver with an event log, card text built from ability data, and a legal 50-card red sample deck (18 card numbers: a card for every timing, permanent effects, and a card for each 4e feature) |
 
 ---
 
@@ -792,6 +792,18 @@ flowchart TD
 - The random-playout deck has three [Activate: Main] abilities (①, rest this card, DON!! −1), activated 115 times in 20 random games. `candidateActions` tries `Activate` on every card at positions −1 to 3.
 - Ten planted bugs were caught: cost never paid, effect before cost, [Once Per Turn] never marked or never checked, cost or conditions not checked, any timing activatable, the list ignoring usability, not offered at all, and an extra "you may" question.
 
+### Phase 4e step 7: 4e cards in the sample deck (`01deb10`)
+**What:** the driver's sample deck uses every 4e feature, so they can be played by hand. 376 tests. **This completes 4e.**
+**How:**
+- The leader gets "[Activate: Main] [Once Per Turn] ①: Up to 1 of your Characters gains +1000 power during this turn."
+- New cards: Quartermaster (search the top 5 for a Straw Hat other than itself, the rest to the bottom in any order), Shipwright (you may trash 1 card from your hand: draw 2), Doctor (play a cost-2-or-less Character from the trash rested), Sniper ([Activate: Main] [Once Per Turn] DON!! −1 and rest this: K.O. a cost-2-or-less Character), Lookout Bird ([On K.O.] trash 2 from the top).
+- 18 card numbers: First Mate, Admiral, Doctor and Sniper × 2, the rest × 3, still 50 cards. Old replays don't reproduce.
+- `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
+- The driver needed no change: card text, prompts and the event log already covered the new abilities.
+
+### Phase 4e in summary
+Abilities can now cost something: rest this card, ① (rest DON!!), DON!! −X (the player picks where each DON!! comes from) and trashing from hand (8-3-1). An unpayable cost means the ability doesn't activate, and a cost is always paid in full, in order, before the effect. [Once Per Turn] is tracked per card instance and ability, and only counts once the ability is really activated (10-2-13). [Activate: Main] abilities are Main phase actions, listed only when they can be used. Effects can work on the deck and hand: search the top cards (looked-at cards stay in the deck until the effect is done, and the owner orders what goes to the bottom one card at a time), trash from the top, choose cards from a hand or the trash, and play Characters from the hand or trash, including on a full board. 4e added 77 tests (299 → 376). 45 planted bugs were all caught; two of them only after a new test was written (the swarm property in step 3, the direct activation check in step 5).
+
 ### Phase 4d in summary
 Effects can now ask questions and wait for the answer: "you may …" (8-1-2), chosen targets on either side, one card at a time (8-4-4), and the order of a player's simultaneous triggers (6-6-1-1-3/4, 8-6-1-1). Resolution stops partway with a `Pending` and a `Continuation`, and the End Phase and battle steps wait for it (C1). New effects: K.O., Rest and Return to hand, `If` clauses, and Leader and count conditions. Forced choices are made automatically. The fixed trigger order from 4c is gone. 4d added 76 tests (223 → 299), and every rule was checked by planting a bug, which led to new tests four times.
 
@@ -839,7 +851,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `DeterminismTest` | 7 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change, a board-flooding deck reaches full-board plays and keeps every rule |
 | `EventTest` | 6 | new turn (start, draw, DON!!), DON!! cap, first turn, leader damage with Double Attack, Banish, 1 and 0 life |
 | `RenderTest` (`optcg.driver`) | 12 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text, hand and trash text, play-by-effect text, cost text, [Once Per Turn] text, [Activate: Main] text and action |
-| `SampleDeckTest` (`optcg.driver`) | 2 | the sample deck is legal; random games with it finish cleanly and reach every kind of decision |
+| `SampleDeckTest` (`optcg.driver`) | 2 | the sample deck is legal; random games with it finish cleanly and reach all eight kinds of decision |
 | `CardTextTest` (`optcg.driver`) | 6 | card text for abilities, combined effects, permanent effects, leaders, the type line and attributes |
 | `IdentityTest` | 12 | the six attributes, unique type labels that round-trip, unknown labels rejected, [Name] / partial name / {Type} / partial type / <Attribute> with case-sensitivity, Events and Stages, the typo check |
 
@@ -1037,11 +1049,11 @@ stateDiagram-v2
 | **4b** ✅ | **Blocker** and battle steps (`035c6e8`), plus **Unblockable** | `Battle` gets a `step` field (Block → Counter). In the Block step the defender may rest an active Blocker to become the new target. New actions are `Block(instanceId)` and `NoBlock`. | `actingPlayer`/`legalActions` switch on the battle step | blocker redirects the attack, rested blockers can't block, `CantBlock` status |
 | **4c** ✅ | Triggered abilities with **no choices** ([On Play] draw, [When Attacking] +1000), plus permanent power effects | see [4c in detail](#4c-in-detail) | Modifiers with durations (done: step 1). Pausable phases (C1) are **not** needed yet and move to 4d. | see the plan |
 | **4d** ✅ | **Choices**: "you may …", "K.O. up to 1 …", chosen targets on either side, the order of simultaneous triggers | see [4d in detail](#4d-in-detail) | `Pending` with a continuation; pausable phases and battle steps (C1); owner-aware helpers (C5) | see the plan |
-| **4e** ⏳ | **Costs, once per turn, [Activate: Main], deck and hand effects** | see [4e in detail](#4e-in-detail) | Instance ids outside the board (C4) only if a cost needs them | see the plan |
+| **4e** ✅ | **Costs, once per turn, [Activate: Main], deck and hand effects** | see [4e in detail](#4e-in-detail) | Instance ids outside the board (C4) only if a cost needs them | see the plan |
 | **4f** | **Events**, **Stages**, life **[Trigger]** | `PlayEvent` with [Main] in Main and [Counter] in the counter step. A stage slot on `Player`, where a new stage replaces the old one. When a life card is taken, a `YesNo` pending lets the player activate its [Trigger] instead of adding it to hand. | R7 | each card type end to end, Banish skips Trigger |
 | **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values, validated into `ValidDeck` (R4). Deck-construction text (5-1-2-4) plugs into `maxCopies`. | none | each real card's abilities against its text. Deck validation. |
 
-4a–4d are done, plus card identity (types and attributes). **4e is next.**
+4a–4e are done, plus card identity (types and attributes). **4f is next.**
 
 ### 4c in detail
 
@@ -1151,7 +1163,7 @@ stateDiagram-v2
 | 4 | **Costs:** a `Cost` ADT (rest this card, ① rest DON!!, DON!! −X, trash from hand, …), "you may [cost]: effect", 8-3-1-3 (all of the cost or nothing) | ✅ `59b24f5` |
 | 5 | **[Once Per Turn]** (10-2-13): per card instance and ability, reset each turn; a card that leaves and returns is new (10-2-13-4) | ✅ `6a39747` |
 | 6 | **[Activate: Main]** (6-5-4, 10-2-2): an `Activate` action, listed only when the cost can be paid, the conditions hold and the once-per-turn use is left | ✅ `a456593` |
-| 7 | **Decks, driver, README** | next |
+| 7 | **Decks, driver, README:** 4e cards in the sample deck, every decision kind required by `SampleDeckTest` | ✅ `01deb10` |
 
 ## Critical constraints and risks
 
