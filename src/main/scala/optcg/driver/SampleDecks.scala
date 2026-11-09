@@ -7,6 +7,9 @@ import Attribute.*
 object SampleDecks:
   val leader = Leader("LDR-R", "Red Captain", Set(Color.Red), life = 5, power = 5000,
     permanents = List(Permanent(PermanentEffect.Power(Target.This, 1000), List(Condition.DonAtLeast(1), Condition.YourTurn))),
+    abilities = List(Ability(Timing.ActivateMain,
+      Effect.PowerMod(Target.Choose(CardFilter(Side.Yours, Set(Kind.Character)), 1, upTo = true), 1000, Duration.ThisTurn),
+      cost = List(Cost.RestDon(1)), oncePerTurn = true)),
     types = List(StrawHatCrew, Supernovas), attributes = Set(Strike))
 
   private def redChar(id: String, name: String, cost: Int, power: Int, counter: Int = 0,
@@ -55,10 +58,28 @@ object SampleDecks:
     redChar("R-12", "Captain",    5, 6000, keywords = Set(Keyword.DoubleAttack),
             abilities = List(Ability(Timing.OnKO, Effect.Draw(1), List(Condition.LeaderMatches(List(Predicate.HasType(StrawHatCrew)))))))
       .is(WhitebeardPirates)(Strike),
+    // 4e: searching the deck, costs, playing from the trash, [Activate: Main]
+    redChar("R-14", "Quartermaster", 1, 2000, 1000, abilities = List(Ability(Timing.OnPlay,
+              Effect.LookAtTop(5, Take(1, List(Predicate.HasType(StrawHatCrew), Predicate.Not(Predicate.Named("Quartermaster")))),
+                               Placement.Bottom))))
+      .is(StrawHatCrew)(Wisdom),
+    redChar("R-15", "Shipwright", 2, 3000, 1000, abilities = List(Ability(Timing.OnPlay, Effect.Draw(2),
+              cost = List(Cost.TrashFromHand(1)))))
+      .is(StrawHatCrew)(Strike),
+    redChar("R-16", "Doctor",     3, 3000, 1000, abilities = List(Ability(Timing.OnPlay,
+              Effect.Move(Zone.Trash, Destination.Field(rested = true), 1, upTo = true, where = List(Predicate.CostAtMost(2))))))
+      .is(StrawHatCrew)(Wisdom),
+    redChar("R-17", "Sniper",     3, 4000, abilities = List(Ability(Timing.ActivateMain,
+              Effect.KO(upTo1(Side.Opponents, where = List(Predicate.CostAtMost(2)))),
+              cost = List(Cost.DonMinus(1), Cost.RestThis), oncePerTurn = true)))
+      .is(Supernovas)(Ranged),
+    redChar("R-18", "Lookout Bird", 1, 1000, abilities = List(Ability(Timing.OnKO, Effect.TrashFromTop(2))))
+      .is(AnimalKingdomPirates)(Wisdom),
     redChar("R-13", "Admiral",    7, 9000, keywords = Set(Keyword.Unblockable),
             abilities = List(Ability(Timing.OnPlay, Effect.ReturnToHand(upTo1(Side.Either, where = List(Predicate.CostAtMost(3)))))))
       .is(Navy)(Special, Wisdom)
   )
 
-  // 12 cards × 4 + Admiral × 2 = 50
-  val red: Deck = Deck(leader, pool.flatMap(c => List.fill(4)(c)).take(50))
+  // The expensive and the strongest cards × 2, the other 14 × 3: 4 × 2 + 14 × 3 = 50
+  private val twoCopies = Set("R-11", "R-13", "R-16", "R-17")
+  val red: Deck = Deck(leader, pool.flatMap(c => List.fill(if twoCopies(c.id) then 2 else 3)(c)))

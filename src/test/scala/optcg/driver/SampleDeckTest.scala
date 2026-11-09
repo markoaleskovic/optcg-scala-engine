@@ -30,4 +30,5 @@ class SampleDeckTest extends EngineSuite:
       val end = loop(freshGame(seed, SampleDecks.red), 0)
       assert(isOver(end), s"seed $seed did not finish")
     // the deck exercises every kind of decision
-    assertEquals(decisions.toSet, Set("YesNo", "ChooseTargets", "OrderTriggers"))
+    assertEquals(decisions.toSet, Set("YesNo", "ChooseTargets", "OrderTriggers", "Search", "PlaceCards",
+                                      "ChooseCards", "ChooseTrashToPlay", "ReturnDon"))
