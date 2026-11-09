@@ -24,7 +24,8 @@ enum GameError:
   case NoDonThere(from: DonSource)                     // ReturnDon from a place with no DON!!
   case NoSuchAbility(ref: CardRef, index: Int)         // no [Activate: Main] ability there
   case AbilityUnusable(ref: CardRef, index: Int)       // its conditions, [Once Per Turn] or cost don't allow it now
-  case NotAMainEvent(cardId: String)                   // ActivateEvent with a card that isn't an Event with [Main]
+  case NotAMainEvent(cardId: String)                   // ActivateEvent in the Main Phase with a card that isn't an Event with [Main]
+  case NotACounterEvent(cardId: String)                // ActivateEvent in the Counter Step with a card that isn't an Event with [Counter]
   case SetupPending   // a game action before the game has started
   case NotInSetup     // a pregame action after the game has started
   case GameOver // running out of cards and etc.

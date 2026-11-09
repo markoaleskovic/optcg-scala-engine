@@ -15,6 +15,7 @@ enum Timing:
   case EndOfOpponentsTurn // 10-2-8-1: in the End Phase of your opponent's turn, after [End of Your Turn] (6-6-1-1-2)
   case ActivateMain       // [Activate: Main] (10-2-2-1): not triggered; the turn player activates it as a Main Phase action
   case Main               // [Main] on an Event (10-2-3-1): resolves when the Event is activated in the Main Phase
+  case Counter            // [Counter] on an Event (10-2-4-1): resolves when the Event is activated in the opponent's Counter Step
 
 // What an effect does. Only effects that need no player decision (no "may", "up to", "choose").
 enum Effect:

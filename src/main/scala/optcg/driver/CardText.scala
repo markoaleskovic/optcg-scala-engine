@@ -83,6 +83,7 @@ def showTiming(t: Timing): String = t match
   case Timing.EndOfOpponentsTurn => "[End of Your Opponent's Turn]"
   case Timing.ActivateMain       => "[Activate: Main]"
   case Timing.Main               => "[Main]"
+  case Timing.Counter            => "[Counter]"
 
 // "your opponent's {Navy} type Characters with a cost of 3 or less"
 def showFilter(f: CardFilter, plural: Boolean = true): String =

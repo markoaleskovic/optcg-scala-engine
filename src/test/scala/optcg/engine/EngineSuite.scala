@@ -91,8 +91,8 @@ abstract class EngineSuite extends munit.FunSuite:
               keywords = poolKeywords.getOrElse(i, Set.empty), abilities = poolAbilities.getOrElse(i, Nil),
               permanents = poolPermanents.getOrElse(i, Nil))
   }
-  // [Main] Events (4f): a draw then a DON!! choice, an optional hand cost, a ① cost on a 0-cost Event,
-  // and "up to 2" DON!! (two questions)
+  // Events (4f): [Main] a draw then a DON!! choice, an optional hand cost, a ① cost on a 0-cost Event;
+  // E3 has both [Main] ("up to 2" DON!!, two questions) and [Counter]; E4 is a [Counter] with a target
   val poolEvents: List[Event] = List(
     Event("E0", "Test Event 0", Set(Color.Red), cost = 1, abilities = List(Ability(Timing.Main,
       Effect.All(List(Effect.Draw(1), Effect.AddDon(1, rested = true)))))),
@@ -103,14 +103,19 @@ abstract class EngineSuite extends munit.FunSuite:
       Effect.PowerMod(Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = true), 2000,
                       Duration.ThisTurn),
       cost = List(Cost.RestDon(1))))),
-    Event("E3", "Test Event 3", Set(Color.Red), cost = 3, abilities = List(Ability(Timing.Main,
-      Effect.AddDon(2, rested = true))))
+    Event("E3", "Test Event 3", Set(Color.Red), cost = 3, abilities = List(
+      Ability(Timing.Main, Effect.AddDon(2, rested = true)),
+      Ability(Timing.Counter, Effect.All(List(Effect.PowerMod(Target.YourLeader, 2000, Duration.ThisBattle),
+                                              Effect.AddDon(1, rested = true)))))),
+    Event("E4", "Test Counter", Set(Color.Red), cost = 1, abilities = List(Ability(Timing.Counter,
+      Effect.PowerMod(Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = true), 3000,
+                      Duration.ThisBattle))))
   )
-  // T00 × 4, the other characters × 3, the Events × 3, 3, 2, 2: 4 + 36 + 10 = 50. The first card
-  // has 4 copies and the last only 2, which DeckTest relies on.
+  // T00 × 4, the other characters × 3, the five Events × 2: 4 + 36 + 10 = 50. The first card has
+  // 4 copies and the last only 2, which DeckTest relies on.
   val mixedDeck: Deck = Deck(leader,
     List.fill(4)(deckPool.head) ++ deckPool.tail.flatMap(c => List.fill(3)(c)) ++
-    poolEvents.zip(List(3, 3, 2, 2)).flatMap((e, n) => List.fill(n)(e)))
+    poolEvents.flatMap(e => List.fill(2)(e)))
 
   // Validates a fixture deck, failing the test loudly if it's illegal
   def valid(deck: Deck): ValidDeck =

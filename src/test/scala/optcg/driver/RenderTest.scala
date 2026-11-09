@@ -104,3 +104,11 @@ class RenderTest extends EngineSuite:
     assert(describe(s, Action.ActivateEvent("EV")).startsWith("Activate the Event Big Event: [Main] You may trash"))
     assertEquals(describeEvent(s, GameEvent.EventActivated(PlayerId.P1, ev)), "P1 activates the Event Big Event")
     assertEquals(describeEvent(s, GameEvent.DonAdded(PlayerId.P1, 1, rested = true)), "P1 adds 1 DON!!, rested")
+
+  test("[Counter] Event text, and the action shows the defender's Event"):
+    val ev = Event("CE", "Guard Up", Set(Color.Red), cost = 1, abilities = List(Ability(Timing.Counter,
+      Effect.PowerMod(Target.YourLeader, 2000, Duration.ThisBattle))))
+    assertEquals(cardText(ev), List("[Counter] Your Leader gains +2000 power during this battle."))
+    val s = run(midGame(p2 = player(hand = List(ev))), Action.Attack(CardRef.Leader, CardRef.Leader))
+    assertEquals(describe(s, Action.ActivateEvent("CE")),
+                 "Activate the Event Guard Up: [Counter] Your Leader gains +2000 power during this battle.")

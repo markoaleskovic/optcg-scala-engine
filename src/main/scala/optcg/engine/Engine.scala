@@ -71,7 +71,7 @@ def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = act
   case Action.Attack(a, t)                     => attackWith(state, a, t)
   case Action.AttachDon(target)                => attachDon(state, target).noEvents
   case Action.Activate(ref, index)             => activateAbility(state, ref, index)
-  case Action.ActivateEvent(cardId)            => activateEvent(state, cardId)
+  case Action.ActivateEvent(cardId)            => activateEvent(state, state.turn, cardId, Timing.Main)
   case Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter => Left(GameError.NoBattle)
   case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => Left(GameError.NotInSetup)
   case Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_) |
@@ -156,7 +156,8 @@ def battleStep(state: GameState, battle: Battle, action: Action): Either[GameErr
     case (BattleStep.Block, Action.NoBlock)               => Right(Outcome(state.copy(battle = Some(battle.copy(step = BattleStep.Counter)))))
     case (BattleStep.Counter, Action.Counter(id, target)) => playCounter(state, battle, id, target).noEvents
     case (BattleStep.Counter, Action.NoCounter)           => Right(resolveBattle(state, battle))
-    case (step, Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter) =>
+    case (BattleStep.Counter, Action.ActivateEvent(id))   => activateEvent(state, opponent(state.turn), id, Timing.Counter)
+    case (step, Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter | Action.ActivateEvent(_)) =>
       Left(GameError.WrongBattleStep(step))
     case (_, Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand) => Left(GameError.NotInSetup)
     case (_, Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_) |
@@ -227,7 +228,7 @@ def legalActions(state: GameState): List[Action] =
         case BattleStep.Counter => counterActions(state.players(opponent(state.turn)), b)
       case None =>
         val active = state.players(state.turn)
-        playActions(active) ++ eventActions(active) ++ donActions(active) ++ activateActions(state) ++
+        playActions(active) ++ eventActions(active, Timing.Main) ++ donActions(active) ++ activateActions(state) ++
           attackActions(state, active) ++ List(Action.EndTurn)
 
 def playActions(active: Player): List[Action] =
@@ -264,11 +265,12 @@ def block(state: GameState, battle: Battle, instanceId: String): Either[GameErro
       .copy(battle = Some(battle.copy(target = ref, step = BattleStep.Counter)))
     Outcome(blocked).emit(GameEvent.Blocked(opponent(state.turn), instanceId))
 
-// The attacked card is listed first, since it's the usual counter target
+// Counter cards (7-1-3-1-1), the attacked card listed first since it's the usual target, then
+// affordable [Counter] Events (7-1-3-1-2), then stopping
 def counterActions(defender: Player, battle: Battle): List[Action] =
   val cards   = defender.hand.collect { case c: Character if c.counter > 0 => c.id }.distinct
   val targets = battle.target :: ownCards(defender).filterNot(_ == battle.target)
-  (for id <- cards; t <- targets yield Action.Counter(id, t)) :+ Action.NoCounter
+  (for id <- cards; t <- targets yield Action.Counter(id, t)) ++ eventActions(defender, Timing.Counter) :+ Action.NoCounter
 
 def actingPlayer(state: GameState): PlayerId = state.pregame match
   case Some(Pregame.ChooseOrder(chooser)) => chooser

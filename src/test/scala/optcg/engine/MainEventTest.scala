@@ -90,8 +90,11 @@ class MainEventTest extends EngineSuite:
   test("only from your own hand, in the Main Phase, outside a battle (10-2-3-1), and not while a decision is pending"):
     val ev = event(Effect.Draw(1))
     assertEquals(rejected(midGame(p2 = player(hand = List(ev))), act), GameError.CardNotInHand("EV"))
-    val inBattle = run(withHand(List(ev)), Action.Attack(CardRef.Leader, CardRef.Leader))
-    assertEquals(rejected(inBattle, act), GameError.BattlePending)
+    // in a battle ActivateEvent is the defender's [Counter]: the attacker's Event isn't theirs to use,
+    // and a [Main]-only Event in the defender's hand isn't a [Counter] Event
+    val inBattle = run(midGame(p1 = player(hand = List(ev)), p2 = player(hand = List(ev))), Action.Attack(CardRef.Leader, CardRef.Leader))
+    assert(!legalActions(inBattle).contains(act))
+    assertEquals(rejected(inBattle, act), GameError.NotACounterEvent("EV"))
     val may = event(Effect.May(Effect.Draw(1)), id = "MAY")
     val asking = run(withHand(List(may, ev)), Action.ActivateEvent("MAY"))
     assertEquals(rejected(asking, act), GameError.DecisionPending)

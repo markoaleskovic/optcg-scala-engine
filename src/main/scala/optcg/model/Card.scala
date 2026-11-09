@@ -26,8 +26,8 @@ case class Character(id: String, name: String, colors: Set[Color], cost: Int, po
                      permanents: List[Permanent] = Nil,
                      types: List[CardType] = Nil, attributes: Set[Attribute] = Set.empty) extends Card
 
-// An Event's effects are activated by trashing it from the hand (2-2-5). Abilities use the timing
-// [Main] (and [Counter] later); an Event has at most one ability per timing, as printed cards do.
+// An Event's effects are activated by trashing it from the hand (2-2-5). Abilities use the timings
+// [Main] and [Counter]; an Event has at most one ability per timing, as printed cards do.
 case class Event(id: String, name: String, colors: Set[Color], cost: Int, types: List[CardType] = Nil,
                  abilities: List[Ability] = Nil) extends Card
 

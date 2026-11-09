@@ -49,8 +49,11 @@ def describe(state: GameState, action: Action): String =
     case Action.PlayCharacter(id, Some(old)) => s"Play ${nameIn(me.hand, id)}, trashing ${showRef(me, CardRef.Char(old))}"
     case Action.AttachDon(t)      => s"Attach DON!! to ${showRef(me, t)}"
     case Action.ActivateEvent(id) =>
-      me.hand.collectFirst { case e: Event if e.id == id => e }.fold(s"Activate ${missing(id)}") { e =>
-        val text = mainAbility(e).fold("")(a => ": " + showAbility(a, "This Event"))
+      // [Main] for the turn player outside a battle, [Counter] for the defender in one
+      val user   = state.players(actingPlayer(state))
+      val timing = if state.battle.isDefined then Timing.Counter else Timing.Main
+      user.hand.collectFirst { case e: Event if e.id == id => e }.fold(s"Activate ${missing(id)}") { e =>
+        val text = eventAbility(e, timing).fold("")(a => ": " + showAbility(a, "This Event"))
         s"Activate the Event ${e.name}$text"
       }
     case Action.Activate(ref, i)  =>
