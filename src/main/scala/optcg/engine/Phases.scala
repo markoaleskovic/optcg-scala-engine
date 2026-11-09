@@ -12,7 +12,8 @@ def enterPhase(phase: Phase, state: GameState): Outcome = phase match
         board = p.board.map(c => c.copy(rested = false, playedThisTurn = false, attachedDon = 0)),
         activeDon = p.don,
         leaderRested = false,
-        leaderDon = 0
+        leaderDon = 0,
+        stage = p.stage.map(_.copy(rested = false)) // 6-2-4: the Stage area too
       )
     }
     Outcome(refreshed).emit(GameEvent.TurnStarted(refreshed.turn, refreshed.turnCount))

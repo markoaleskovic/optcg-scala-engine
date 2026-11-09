@@ -16,9 +16,14 @@ def abilitiesOf(state: GameState, owner: PlayerId, ref: CardRef): Option[List[Ab
   ref match
     case CardRef.Leader   => Some(p.leader.abilities)
     case CardRef.Char(id) => p.board.find(_.instanceId == id).map(_.card.abilities)
+    case CardRef.Stage(id) => p.stage.filter(_.instanceId == id).map(_.card.abilities)
 
-// Every card a player has in play: leader first, then characters in board order
-def cardsInPlay(state: GameState, owner: PlayerId): List[CardRef] = ownCards(state.players(owner))
+// Every card a player has in play, for abilities and permanent effects: leader first, then
+// characters in board order, then the Stage. (`ownCards` is the narrower list of cards with power:
+// DON!!, counters and attacks only use those.)
+def cardsInPlay(state: GameState, owner: PlayerId): List[CardRef] =
+  val p = state.players(owner)
+  ownCards(p) ++ p.stage.map(s => CardRef.Stage(s.instanceId))
 
 // Triggers for `timing` on one card in play
 def triggersOn(state: GameState, owner: PlayerId, ref: CardRef, timing: Timing): List[Trigger] =
@@ -30,6 +35,8 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
   val found = events.flatMap {
     case GameEvent.CharacterPlayed(owner, id) =>
       triggersOn(state, owner, CardRef.Char(id), Timing.OnPlay)
+    case GameEvent.StagePlayed(owner, id, _) =>
+      triggersOn(state, owner, CardRef.Stage(id), Timing.OnPlay)
     case GameEvent.AttackDeclared(player, attacker, _) =>
       // the attacker's [When Attacking], then every defender card's [On Your Opponent's Attack]
       // (10-2-16-1); the turn-player-first sort below keeps that order
@@ -174,6 +181,7 @@ def donGivenTo(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
   ref match
     case CardRef.Leader   => Some(p.leaderDon)
     case CardRef.Char(id) => p.board.find(_.instanceId == id).map(_.attachedDon)
+    case CardRef.Stage(id) => p.stage.filter(_.instanceId == id).map(_ => 0) // a Stage is never given DON!!
 
 // Run effects in order (8-3-1-1). Rule processing is immediate (9-1-2): once the game is over
 // the rest doesn't happen. If an effect waits for a decision, the effects after it are added to
@@ -267,7 +275,7 @@ def applyTo(state: GameState, effect: Effect, targets: List[Chosen]): Outcome =
     case Effect.KO(_) =>
       each((s, c) => c.ref match
         case CardRef.Char(id) => koCharacter(s, c.owner, id) // [On K.O.] fires for the card's owner
-        case CardRef.Leader   => Outcome(s))                 // a Leader can't be K.O.'d (10-2-1-2)
+        case CardRef.Leader | CardRef.Stage(_) => Outcome(s)) // only Characters are K.O.'d (10-2-1-2)
     case Effect.Rest(_) =>
       each((s, c) =>
         if isRested(s, c) then Outcome(s)
@@ -275,7 +283,7 @@ def applyTo(state: GameState, effect: Effect, targets: List[Chosen]): Outcome =
     case Effect.ReturnToHand(_) =>
       each((s, c) => c.ref match
         case CardRef.Char(id) => returnToHand(s, c.owner, id)
-        case CardRef.Leader   => Outcome(s)) // a Leader stays in the Leader area
+        case CardRef.Leader | CardRef.Stage(_) => Outcome(s)) // a Leader stays; Stages aren't returned yet
     case Effect.Draw(_) | Effect.All(_) | Effect.May(_) | Effect.If(_, _) | Effect.LookAtTop(_, _, _) |
          Effect.TrashFromTop(_) | Effect.Move(_, _, _, _, _, _) | Effect.Pay(_) | Effect.AddDon(_, _, _) => Outcome(state) // these have no targets in play
 

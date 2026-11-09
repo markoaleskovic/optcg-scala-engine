@@ -68,6 +68,7 @@ def applyAction(state: GameState, action: Action): Either[GameError, Outcome] =
 def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = action match
   case Action.EndTurn                          => Right(enterPhase(Phase.End, state))
   case Action.PlayCharacter(cardId, replacing) => playCharacter(state, cardId, replacing)
+  case Action.PlayStage(cardId)                => playStage(state, cardId)
   case Action.Attack(a, t)                     => attackWith(state, a, t)
   case Action.AttachDon(target)                => attachDon(state, target).noEvents
   case Action.Activate(ref, index)             => activateAbility(state, ref, index)
@@ -228,7 +229,7 @@ def legalActions(state: GameState): List[Action] =
         case BattleStep.Counter => counterActions(state.players(opponent(state.turn)), b)
       case None =>
         val active = state.players(state.turn)
-        playActions(active) ++ eventActions(active, Timing.Main) ++ donActions(active) ++ activateActions(state) ++
+        playActions(active) ++ stageActions(active) ++ eventActions(active, Timing.Main) ++ donActions(active) ++ activateActions(state) ++
           attackActions(state, active) ++ List(Action.EndTurn)
 
 def playActions(active: Player): List[Action] =
@@ -333,20 +334,18 @@ def attachDon(state: GameState, target: CardRef): Either[GameError, GameState] =
     val attached = target match
       case CardRef.Leader => p.copy(leaderDon = p.leaderDon + 1)
       case CardRef.Char(id) => updateChar(p, id)(c => c.copy(attachedDon = c.attachedDon + 1))
+      case CardRef.Stage(_) => p // never reached: donTargets has no Stage (6-5-5-1)
     attached.copy(activeDon = p.activeDon - 1)
   }
 
 def rest(p: Player, ref: CardRef): Player = ref match
   case CardRef.Leader => p.copy(leaderRested = true)
   case CardRef.Char(id) => updateChar(p, id)(_.copy(rested = true))
+  case CardRef.Stage(id) => p.copy(stage = p.stage.map(s => if s.instanceId == id then s.copy(rested = true) else s))
 
 // None if `ref` doesn't point at one of `owner`'s cards in play (e.g. it left the field).
 // Never a made-up 0: a missing card is a real game situation (7-1-3-1-3), not a weak card.
 def powerOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
-  val p = state.players(owner)
-  val found: Option[(Int, Int)] = ref match
-    case CardRef.Leader   => Some((p.leader.power, p.leaderDon))
-    case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => (c.card.power, c.attachedDon))
   powerBeforePermanents(state, owner, ref).map(_ + permanentPower(state, owner, ref))
 
 // Base power, the DON!! bonus and modifiers, without permanent effects
@@ -355,6 +354,7 @@ def powerBeforePermanents(state: GameState, owner: PlayerId, ref: CardRef): Opti
   val found: Option[(Int, Int)] = ref match
     case CardRef.Leader   => Some((p.leader.power, p.leaderDon))
     case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => (c.card.power, c.attachedDon))
+    case CardRef.Stage(_) => None // only Leaders and Characters have power (2-6-2)
   found.map { (base, don) =>
     val donBonus = if owner == state.turn then don * 1000 else 0
     base + donBonus + modifierTotal(state, owner, ref)
@@ -375,6 +375,7 @@ def permanentPower(state: GameState, owner: PlayerId, ref: CardRef): Int =
     source match
       case CardRef.Leader   => p.leader.permanents
       case CardRef.Char(id) => p.board.find(_.instanceId == id).toList.flatMap(_.card.permanents)
+      case CardRef.Stage(id) => p.stage.filter(_.instanceId == id).toList.flatMap(_.card.permanents)
   val bonuses = for
     controller <- PlayerId.values.toList
     source     <- cardsInPlay(state, controller)
@@ -392,6 +393,7 @@ def keywordsOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Set[Keyw
   ref match
     case CardRef.Leader   => Some(p.leader.keywords)
     case CardRef.Char(id) => p.board.find(_.instanceId == id).map(_.card.keywords)
+    case CardRef.Stage(_) => None // a Stage never battles
 
 // --- Modifiers: continuous power changes with a duration ---
 
@@ -417,6 +419,7 @@ def dropStaleModifiers(state: GameState): GameState =
     m.target match
       case CardRef.Leader   => true
       case CardRef.Char(id) => state.players(m.owner).board.exists(_.instanceId == id)
+      case CardRef.Stage(id) => state.players(m.owner).stage.exists(_.instanceId == id)
   }
   if kept.size == state.modifiers.size then state else state.copy(modifiers = kept)
 
@@ -435,6 +438,7 @@ def resolveBattle(state: GameState, battle: Battle): Outcome =
         val damage = if keywords.contains(Keyword.DoubleAttack) then 2 else 1
         damageLeader(damageDone, damage, banish = keywords.contains(Keyword.Banish))
       case CardRef.Char(id) => koCharacter(damageDone, opponent(state.turn), id)
+      case CardRef.Stage(_) => Outcome(damageDone) // never reached: a Stage can't be attacked
     case Some((false, _)) => Outcome(damageDone) // the defender wins: nothing happens
     case None             => Outcome(damageDone) // 7-1-3-1-3: the attacker or target left the field, so no Damage Step
 

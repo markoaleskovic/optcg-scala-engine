@@ -5,6 +5,7 @@ import optcg.model.*
 enum Action:
   case EndTurn
   case PlayCharacter(cardId: String, replacing: Option[String] = None)
+  case PlayStage(cardId: String) // to the Stage area, trashing the Stage already there (3-8-5-1)
   case Attack(attacker: CardRef, target: CardRef)
   case AttachDon(target: CardRef)
   case Activate(ref: CardRef, index: Int) // [Activate: Main]: the ability at `index` on one of your cards in play

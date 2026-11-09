@@ -10,7 +10,8 @@ case class Player(
   activeDon: Int,
   leaderRested: Boolean = false,
   leaderDon: Int = 0,
-  trash: List[Card] = Nil
+  trash: List[Card] = Nil,
+  stage: Option[StageInPlay] = None // the Stage area holds at most 1 Stage (3-8-5)
   )
 
 

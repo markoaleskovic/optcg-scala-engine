@@ -18,12 +18,14 @@ def cardAt(state: GameState, c: Chosen): Option[Card] =
   c.ref match
     case CardRef.Leader   => Some(p.leader)
     case CardRef.Char(id) => p.board.find(_.instanceId == id).map(_.card)
+    case CardRef.Stage(id) => p.stage.filter(_.instanceId == id).map(_.card)
 
 def isRested(state: GameState, c: Chosen): Boolean =
   val p = state.players(c.owner)
   c.ref match
     case CardRef.Leader   => p.leaderRested
     case CardRef.Char(id) => p.board.exists(ch => ch.instanceId == id && ch.rested)
+    case CardRef.Stage(id) => p.stage.exists(s => s.instanceId == id && s.rested)
 
 // A predicate on a card in play: power and rested/active come from the field, the rest from the card
 def predicateHolds(state: GameState, c: Chosen, card: Card, pred: Predicate, power: PowerLookup): Boolean =
@@ -66,6 +68,14 @@ def categoryOf(card: Card): Option[Category] = card match
 
 // Every card in play that matches, in a fixed order: the controller's side first, then the
 // opponent's; on each side the Leader, then characters in board order
+// What "Leader" / "Character" in card text can match (2-2-3-1, 2-2-4-1). A match, not an if/else, so a
+// new kind of card in play can't silently count as a Character: a Stage is neither, and no filter
+// picks it (it was once wrongly offered as a "Leader or Character" target this way).
+def kindOf(ref: CardRef): Option[Kind] = ref match
+  case CardRef.Leader   => Some(Kind.Leader)
+  case CardRef.Char(_)  => Some(Kind.Character)
+  case CardRef.Stage(_) => None
+
 def matching(state: GameState, controller: PlayerId, filter: CardFilter): List[Chosen] =
   matchingWith(state, controller, filter, (owner, ref) => powerOf(state, owner, ref))
 
@@ -73,7 +83,7 @@ def matchingWith(state: GameState, controller: PlayerId, filter: CardFilter, pow
   for
     owner <- sidesFor(controller, filter.side)
     ref   <- cardsInPlay(state, owner)
-    kind = if ref == CardRef.Leader then Kind.Leader else Kind.Character
+    kind  <- kindOf(ref).toList
     if filter.kinds.contains(kind)
     c = Chosen(owner, ref)
     card <- cardAt(state, c).toList

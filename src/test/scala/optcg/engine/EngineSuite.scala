@@ -111,11 +111,24 @@ abstract class EngineSuite extends munit.FunSuite:
       Effect.PowerMod(Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = true), 3000,
                       Duration.ThisBattle))))
   )
-  // T00 × 4, the other characters × 3, the five Events × 2: 4 + 36 + 10 = 50. The first card has
-  // 4 copies and the last only 2, which DeckTest relies on.
+  // Stages (4f): S0 "rest this Stage" [Activate: Main] with a target; S1 a [Your Turn] permanent,
+  // [On Play] and [End of Your Turn], [Once Per Turn] on [Activate: Main]
+  val poolStages: List[Stage] = List(
+    Stage("S0", "Test Stage 0", Set(Color.Red), cost = 1, abilities = List(Ability(Timing.ActivateMain,
+      Effect.PowerMod(Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = true), 1000,
+                      Duration.ThisTurn), Nil, List(Cost.RestThis)))),
+    Stage("S1", "Test Stage 1", Set(Color.Red), cost = 2,
+      abilities = List(Ability(Timing.OnPlay, Effect.Draw(1)),
+                       Ability(Timing.EndOfYourTurn, Effect.AddDon(1, rested = true)),
+                       Ability(Timing.ActivateMain, Effect.Draw(1), Nil, List(Cost.RestDon(1)), oncePerTurn = true)),
+      permanents = List(Permanent(PermanentEffect.Power(Target.YourLeader, 1000), List(Condition.YourTurn))))
+  )
+  // T00 × 4, T01–T08 × 3, T09–T12 × 2, the five Events × 2, the two Stages × 2: 4 + 24 + 8 + 10 + 4 = 50.
+  // The first card has 4 copies and the last only 2, which DeckTest relies on.
   val mixedDeck: Deck = Deck(leader,
-    List.fill(4)(deckPool.head) ++ deckPool.tail.flatMap(c => List.fill(3)(c)) ++
-    poolEvents.flatMap(e => List.fill(2)(e)))
+    List.fill[DeckCard](4)(deckPool.head) ++ deckPool.slice(1, 9).flatMap(c => List.fill(3)(c)) ++
+    deckPool.drop(9).flatMap(c => List.fill(2)(c)) ++ poolEvents.flatMap(e => List.fill(2)(e)) ++
+    poolStages.flatMap(s => List.fill(2)(s)))
 
   // Validates a fixture deck, failing the test loudly if it's illegal
   def valid(deck: Deck): ValidDeck =
@@ -141,7 +154,8 @@ abstract class EngineSuite extends munit.FunSuite:
     don: Int = 10,
     activeDon: Int = 10,
     leaderRested: Boolean = false,
-    leaderDon: Int = 0
+    leaderDon: Int = 0,
+    stage: Option[StageInPlay] = None
   ): Player =
     Player(
       leader = leader,
@@ -152,7 +166,8 @@ abstract class EngineSuite extends munit.FunSuite:
       don = don,
       activeDon = activeDon,
       leaderRested = leaderRested,
-      leaderDon = leaderDon
+      leaderDon = leaderDon,
+      stage = stage
     )
 
   def inPlay(

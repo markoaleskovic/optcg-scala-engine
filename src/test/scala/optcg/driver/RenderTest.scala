@@ -112,3 +112,16 @@ class RenderTest extends EngineSuite:
     val s = run(midGame(p2 = player(hand = List(ev))), Action.Attack(CardRef.Leader, CardRef.Leader))
     assertEquals(describe(s, Action.ActivateEvent("CE")),
                  "Activate the Event Guard Up: [Counter] Your Leader gains +2000 power during this battle.")
+
+  test("Stage text, the play action, the board line and the log"):
+    val st = Stage("ST", "Big Ship", Set(Color.Red), cost = 1,
+      abilities = List(Ability(Timing.ActivateMain, Effect.Draw(1), Nil, List(Cost.RestThis))),
+      permanents = List(Permanent(PermanentEffect.Power(Target.YourLeader, 1000), List(Condition.YourTurn))))
+    assertEquals(cardText(st), List("[Activate: Main] Rest this Stage: Draw 1 card.", "[Your Turn] Your Leader gains +1000 power."))
+    assertEquals(showCard(st), "Big Ship [ST] Stage, cost 1")
+    val s0 = midGame(p1 = player(hand = List(st, st)))
+    assertEquals(describe(s0, Action.PlayStage("ST")), "Play the Stage Big Ship")
+    val s = run(s0, Action.PlayStage("ST"))
+    assertEquals(describe(s, Action.PlayStage("ST")), "Play the Stage Big Ship, trashing Big Ship")
+    assert(render(s).contains("Stage [c100] Big Ship"))
+    assertEquals(describeEvent(s, GameEvent.StagePlayed(PlayerId.P1, "c100", None)), "P1 plays Stage Big Ship [c100]")

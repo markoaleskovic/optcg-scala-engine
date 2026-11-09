@@ -24,7 +24,7 @@ class SampleDeckTest extends EngineSuite:
             case Right(next) =>
               for id <- PlayerId.values do
                 val p = next.players(id)
-                assertEquals(p.hand.size + p.deck.size + p.life.size + p.board.size + p.trash.size, 50, s"seed $seed")
+                assertEquals(p.hand.size + p.deck.size + p.life.size + p.board.size + p.trash.size + p.stage.size, 50, s"seed $seed")
               loop(next, steps + 1)
             case Left(err) => fail(s"seed $seed: legal action $a was rejected with $err")
       val end = loop(freshGame(seed, SampleDecks.red), 0)

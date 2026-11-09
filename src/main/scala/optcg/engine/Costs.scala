@@ -69,6 +69,7 @@ def returnOneDon(state: GameState, player: PlayerId, from: DonSource): Outcome =
       case DonSource.CostRested               => fewer
       case DonSource.Given(CardRef.Leader)    => fewer.copy(leaderDon = p.leaderDon - 1)
       case DonSource.Given(CardRef.Char(id))  => updateChar(fewer, id)(c => c.copy(attachedDon = c.attachedDon - 1))
+      case DonSource.Given(CardRef.Stage(_))  => p // never offered: a Stage can't be given DON!! (6-5-5-1)
   }
   Outcome(updated).emit(GameEvent.DonReturned(player, from))
 

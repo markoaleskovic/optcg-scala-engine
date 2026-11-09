@@ -31,7 +31,9 @@ case class Character(id: String, name: String, colors: Set[Color], cost: Int, po
 case class Event(id: String, name: String, colors: Set[Color], cost: Int, types: List[CardType] = Nil,
                  abilities: List[Ability] = Nil) extends Card
 
-case class Stage(id: String, name: String, colors: Set[Color], cost: Int, types: List[CardType] = Nil) extends Card
+// A Stage is played to the Stage area (2-2-6, 3-8); its text only works there (2-8-2). No power (2-6-2).
+case class Stage(id: String, name: String, colors: Set[Color], cost: Int, types: List[CardType] = Nil,
+                 abilities: List[Ability] = Nil, permanents: List[Permanent] = Nil) extends Card
 
 // What may go in the 50-card deck (5-1-2-1). Leaders can't: Deck(leader, List(leader)) won't compile.
 type DeckCard = Character | Event | Stage
@@ -51,6 +53,10 @@ case class CardInPlay(
     statuses: Set[Status] = Set.empty
   )
 
+// A Stage in the Stage area (3-8), with its own instance id: a new Stage is a new card (3-1-6)
+case class StageInPlay(instanceId: String, card: Stage, rested: Boolean = false)
+
 enum CardRef:
   case Leader
   case Char(instanceId: String)
+  case Stage(instanceId: String) // the card in the Stage area; it has no power and can't attack or be attacked

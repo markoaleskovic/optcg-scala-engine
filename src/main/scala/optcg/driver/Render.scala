@@ -22,6 +22,8 @@ def showCard(c: Card): String =
       s"${ch.name} [${ch.id}] cost ${ch.cost}, power ${ch.power}, counter ${ch.counter}${showKeywords(ch.keywords)}$identity"
     case e: Event =>
       s"${e.name} [${e.id}] Event, cost ${e.cost}$identity"
+    case s: Stage =>
+      s"${s.name} [${s.id}] Stage, cost ${s.cost}$identity"
     case other => s"${other.name} [${other.id}]$identity"
 
 // A card's text, one indented line per ability, under its summary line
@@ -34,6 +36,7 @@ def missing(id: String): String = s"<missing $id>"
 def showRef(p: Player, ref: CardRef): String = ref match
   case CardRef.Leader => s"Leader ${p.leader.name}"
   case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => s"${c.card.name} [$id]").getOrElse(missing(id))
+  case CardRef.Stage(id) => p.stage.filter(_.instanceId == id).map(s => s"Stage ${s.card.name} [$id]").getOrElse(missing(id))
 
 def showPower(state: GameState, owner: PlayerId, ref: CardRef): String =
   powerOf(state, owner, ref).fold(missing("power"))(_.toString)
@@ -46,6 +49,8 @@ def describe(state: GameState, action: Action): String =
   action match
     case Action.EndTurn           => "End turn"
     case Action.PlayCharacter(id, None)      => s"Play ${nameIn(me.hand, id)}"
+    case Action.PlayStage(id)     =>
+      s"Play the Stage ${nameIn(me.hand, id)}" + me.stage.fold("")(old => s", trashing ${old.card.name}")
     case Action.PlayCharacter(id, Some(old)) => s"Play ${nameIn(me.hand, id)}, trashing ${showRef(me, CardRef.Char(old))}"
     case Action.AttachDon(t)      => s"Attach DON!! to ${showRef(me, t)}"
     case Action.ActivateEvent(id) =>
@@ -60,6 +65,7 @@ def describe(state: GameState, action: Action): String =
       val text = (ref match
         case CardRef.Leader   => me.leader.abilities.lift(i)
         case CardRef.Char(id) => me.board.find(_.instanceId == id).flatMap(_.card.abilities.lift(i))
+        case CardRef.Stage(id) => me.stage.filter(_.instanceId == id).flatMap(_.card.abilities.lift(i))
       ).fold(s"ability ${i + 1}")(showAbility(_, selfName(ref)))
       s"Activate ${showRef(me, ref)}: $text"
     case Action.Attack(a,t)       => s"Attack ${showRef(foe, t)} with ${showRef(me, a)}"
@@ -109,7 +115,10 @@ def renderPlayer(state: GameState, id: PlayerId): String =
     s"  [${c.instanceId}] ${c.card.name} ${showPower(state, id, CardRef.Char(c.instanceId))}${showKeywords(c.card.keywords)} $flags" ::
       textLines(c.card, "  ")
   }.flatten
-  (leaderLine :: leaderText ++ (stats :: board)).mkString("\n")
+  val stage = p.stage.toList.flatMap { s =>
+    s"  Stage [${s.instanceId}] ${s.card.name}${if s.rested then " (rested)" else ""}" :: textLines(s.card, "  ")
+  }
+  (leaderLine :: leaderText ++ (stats :: board) ++ stage).mkString("\n")
 
 
 // One log line per event, read against the state after the step (the K.O. carries its own snapshot)
@@ -126,6 +135,8 @@ def describeEvent(after: GameState, e: GameEvent): String =
     case GameEvent.TurnStarted(p, n)              => s"Turn $n starts: $p"
     case GameEvent.DonAdded(p, n, rested)         => s"$p adds $n DON!!${if rested then ", rested" else ""}"
     case GameEvent.EventActivated(p, e)           => s"$p activates the Event ${e.name}"
+    case GameEvent.StagePlayed(p, id, replaced)   =>
+      s"$p plays ${name(p, CardRef.Stage(id))}" + replaced.fold("")(old => s", trashing ${old.name}")
     case GameEvent.CardRested(owner, ref)         => s"$owner's ${name(owner, ref)} is rested"
     case GameEvent.ReturnedToHand(owner, card)    => s"$owner's ${card.card.name} [${card.instanceId}] returns to hand"
     case GameEvent.LookedAtTop(p, n)              => s"$p looks at the top ${cards(n)} of their deck"
@@ -170,6 +181,7 @@ def placeWord(to: Placement): String = to match
 def selfName(source: CardRef): String = source match
   case CardRef.Leader  => "This Leader"
   case CardRef.Char(_) => "This Character"
+  case CardRef.Stage(_) => "This Stage"
 
 def renderPending(state: GameState, p: Pending): String = p match
   case Pending.YesNo(chooser, _, rest, _) =>

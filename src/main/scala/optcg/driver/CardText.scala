@@ -228,4 +228,4 @@ def cardText(c: Card): List[String] = c match
   case ch: Character => ch.abilities.map(showAbility(_, "This Character")) ++ ch.permanents.map(showPermanent(_, "This Character"))
   case l: Leader     => l.abilities.map(showAbility(_, "This Leader")) ++ l.permanents.map(showPermanent(_, "This Leader"))
   case e: Event      => e.abilities.map(showAbility(_, "This Event"))
-  case _             => Nil
+  case s: Stage      => s.abilities.map(showAbility(_, "This Stage")) ++ s.permanents.map(showPermanent(_, "This Stage"))

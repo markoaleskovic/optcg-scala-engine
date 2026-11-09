@@ -28,7 +28,7 @@ class DeterminismTest extends EngineSuite:
     loop(start, Vector(start), Vector.empty)
 
   def cardCount(p: Player): Int =
-    p.hand.size + p.deck.size + p.life.size + p.board.size + p.trash.size
+    p.hand.size + p.deck.size + p.life.size + p.board.size + p.trash.size + p.stage.size
 
   test("same seeds and same choices give the same game"):
     val a = randomPlayout(gameSeed = 1L, agentSeed = 99L)
@@ -89,7 +89,9 @@ class DeterminismTest extends EngineSuite:
     val cardIds  = players.flatMap(p => p.hand ++ p.deck ++ p.life ++ p.trash).map(_.id).distinct :+ ghost
     val handIds  = players.flatMap(_.hand).map(_.id).distinct :+ ghost
     val instIds  = players.flatMap(_.board).map(_.instanceId) :+ ghost
-    val refs     = CardRef.Leader :: instIds.map(CardRef.Char(_))
+    // Stage refs too, so attacks, DON!!, counters and selections aimed at a Stage are tried (and must be refused)
+    val stageIds = players.flatMap(_.stage).map(_.instanceId) :+ ghost
+    val refs     = CardRef.Leader :: instIds.map(CardRef.Char(_)) ++ stageIds.map(CardRef.Stage(_))
     List(Action.EndTurn, Action.NoBlock, Action.NoCounter, Action.GoFirst, Action.GoSecond, Action.Mulligan, Action.KeepHand,
          Action.Yes, Action.No, Action.DoneSelecting) ++
       (-1 to 6).toList.map(Action.ResolveFirst(_)) ++
@@ -104,7 +106,7 @@ class DeterminismTest extends EngineSuite:
       (for a <- refs; t <- refs yield Action.Attack(a, t)) ++
       refs.map(Action.AttachDon(_)) ++
       (for id <- handIds; t <- refs yield Action.Counter(id, t)) ++
-      cardIds.map(Action.ActivateEvent(_))
+      cardIds.map(Action.ActivateEvent(_)) ++ cardIds.map(Action.PlayStage(_))
 
   test("step rejects every action legalActions doesn't list"):
     for seed <- 1L to 10L do

@@ -31,3 +31,5 @@ enum GameEvent:
   // an Event was used: it's in the trash and its cost is paid; its effect comes next (2-7-3).
   // "Card activation", which "when you activate an Event" refers to (8-5-2, 8-5-4)
   case EventActivated(player: PlayerId, card: Event)
+  // a Stage was played to the Stage area ([On Play], 10-2-6-1); `replaced` is the Stage it trashed (3-8-5-1)
+  case StagePlayed(owner: PlayerId, instanceId: String, replaced: Option[Stage])

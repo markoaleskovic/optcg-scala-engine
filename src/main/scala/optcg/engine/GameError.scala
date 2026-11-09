@@ -25,6 +25,7 @@ enum GameError:
   case NoSuchAbility(ref: CardRef, index: Int)         // no [Activate: Main] ability there
   case AbilityUnusable(ref: CardRef, index: Int)       // its conditions, [Once Per Turn] or cost don't allow it now
   case NotAMainEvent(cardId: String)                   // ActivateEvent in the Main Phase with a card that isn't an Event with [Main]
+  case NotAStage(cardId: String)                       // PlayStage with a card that isn't a Stage
   case NotACounterEvent(cardId: String)                // ActivateEvent in the Counter Step with a card that isn't an Event with [Counter]
   case SetupPending   // a game action before the game has started
   case NotInSetup     // a pregame action after the game has started
