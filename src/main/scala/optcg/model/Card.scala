@@ -21,19 +21,22 @@ case class Leader(id: String, name: String, colors: Set[Color], life: Int, power
                   permanents: List[Permanent] = Nil,
                   types: List[CardType] = Nil, attributes: Set[Attribute] = Set.empty) extends Card
 
+// `trigger`: the card's [Trigger] (2-11, 10-1-5), activated instead of taking it as a life card
 case class Character(id: String, name: String, colors: Set[Color], cost: Int, power: Int, counter: Int = 0,
                      keywords: Set[Keyword] = Set.empty, abilities: List[Ability] = Nil,
                      permanents: List[Permanent] = Nil,
-                     types: List[CardType] = Nil, attributes: Set[Attribute] = Set.empty) extends Card
+                     types: List[CardType] = Nil, attributes: Set[Attribute] = Set.empty,
+                     trigger: Option[Effect] = None) extends Card
 
 // An Event's effects are activated by trashing it from the hand (2-2-5). Abilities use the timings
 // [Main] and [Counter]; an Event has at most one ability per timing, as printed cards do.
 case class Event(id: String, name: String, colors: Set[Color], cost: Int, types: List[CardType] = Nil,
-                 abilities: List[Ability] = Nil) extends Card
+                 abilities: List[Ability] = Nil, trigger: Option[Effect] = None) extends Card
 
 // A Stage is played to the Stage area (2-2-6, 3-8); its text only works there (2-8-2). No power (2-6-2).
 case class Stage(id: String, name: String, colors: Set[Color], cost: Int, types: List[CardType] = Nil,
-                 abilities: List[Ability] = Nil, permanents: List[Permanent] = Nil) extends Card
+                 abilities: List[Ability] = Nil, permanents: List[Permanent] = Nil,
+                 trigger: Option[Effect] = None) extends Card
 
 // What may go in the 50-card deck (5-1-2-1). Leaders can't: Deck(leader, List(leader)) won't compile.
 type DeckCard = Character | Event | Stage

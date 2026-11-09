@@ -79,8 +79,12 @@ def describe(state: GameState, action: Action): String =
     case Action.Mulligan          => "Mulligan (redraw 5)"
     case Action.Yes               => state.pending match
       case Some(Pending.YesNo(_, effect, rest, _)) => s"Yes: ${showEffect(effect, selfName(rest.source))}"
+      case Some(Pending.LifeTrigger(_, card, effect, _, _)) =>
+        s"Yes: reveal ${card.name} and activate its [Trigger]: ${showEffect(effect, "This card")}"
       case _                                    => "Yes"
-    case Action.No                => "No"
+    case Action.No                => state.pending match
+      case Some(Pending.LifeTrigger(_, card, _, _, _)) => s"No: add ${card.name} to your hand"
+      case _                                           => "No"
     case Action.Select(owner, ref) => state.pending match
       case Some(_: Pending.ChooseTrashToPlay) => s"Trash ${showRef(state.players(owner), ref)} to make room"
       case _                                  => s"Choose ${showRef(state.players(owner), ref)} ($owner)"
@@ -135,6 +139,8 @@ def describeEvent(after: GameState, e: GameEvent): String =
     case GameEvent.TurnStarted(p, n)              => s"Turn $n starts: $p"
     case GameEvent.DonAdded(p, n, rested)         => s"$p adds $n DON!!${if rested then ", rested" else ""}"
     case GameEvent.EventActivated(p, e)           => s"$p activates the Event ${e.name}"
+    case GameEvent.TriggerRevealed(p, c)          => s"$p reveals ${c.name} from their life and activates its [Trigger]"
+    case GameEvent.TriggerCardTrashed(p, c)       => s"$p's ${c.name} goes to the trash after its [Trigger]"
     case GameEvent.StagePlayed(p, id, replaced)   =>
       s"$p plays ${name(p, CardRef.Stage(id))}" + replaced.fold("")(old => s", trashing ${old.name}")
     case GameEvent.CardRested(owner, ref)         => s"$owner's ${name(owner, ref)} is rested"
@@ -184,6 +190,10 @@ def selfName(source: CardRef): String = source match
   case CardRef.Stage(_) => "This Stage"
 
 def renderPending(state: GameState, p: Pending): String = p match
+  case Pending.LifeTrigger(chooser, card, effect, remaining, _) =>
+    val more = if remaining > 0 then s" (${remaining} more damage after this)" else ""
+    s"DECISION for $chooser: your life card ${card.name} has [Trigger] ${showEffect(effect, "This card")} " +
+      s"Activate it instead of adding the card to your hand?$more"
   case Pending.YesNo(chooser, _, rest, _) =>
     s"DECISION for $chooser: an effect of ${showRef(state.players(rest.controller), rest.source)} asks \"you may\""
   case Pending.ChooseTargets(chooser, _, min, max, chosen, effect, rest) =>

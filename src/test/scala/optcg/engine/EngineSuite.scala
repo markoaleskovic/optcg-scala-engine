@@ -85,11 +85,19 @@ abstract class EngineSuite extends munit.FunSuite:
   val poolKeywords: Map[Int, Set[Keyword]] =
     Map(1 -> Set(Keyword.Blocker), 3 -> Set(Keyword.Rush), 6 -> Set(Keyword.DoubleAttack),
         9 -> Set(Keyword.Banish), 11 -> Set(Keyword.Blocker), 12 -> Set(Keyword.Unblockable))
+  // [Trigger]s (4f): a K.O. with a choice, draws, "+1000 during this battle", and a DON!! (T06 also has
+  // Double Attack, so its hits can reach a second [Trigger])
+  val poolTriggers: Map[Int, Effect] =
+    Map(2 -> Effect.KO(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3))), 1, upTo = true)),
+        5 -> Effect.Draw(1),
+        7 -> Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle),
+        0 -> Effect.Draw(1),
+        6 -> Effect.AddDon(1, rested = true))
   val deckPool: List[Character] = List.tabulate(13) { i =>
     Character(f"T$i%02d", s"Test $i", Set(Color.Red),
               cost = i % 5 + 1, power = 2000 + 1000 * (i % 5), counter = if i % 2 == 0 then 1000 else 0,
               keywords = poolKeywords.getOrElse(i, Set.empty), abilities = poolAbilities.getOrElse(i, Nil),
-              permanents = poolPermanents.getOrElse(i, Nil))
+              permanents = poolPermanents.getOrElse(i, Nil), trigger = poolTriggers.get(i))
   }
   // Events (4f): [Main] a draw then a DON!! choice, an optional hand cost, a ① cost on a 0-cost Event;
   // E3 has both [Main] ("up to 2" DON!!, two questions) and [Counter]; E4 is a [Counter] with a target
@@ -109,7 +117,8 @@ abstract class EngineSuite extends munit.FunSuite:
                                               Effect.AddDon(1, rested = true)))))),
     Event("E4", "Test Counter", Set(Color.Red), cost = 1, abilities = List(Ability(Timing.Counter,
       Effect.PowerMod(Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = true), 3000,
-                      Duration.ThisBattle))))
+                      Duration.ThisBattle))),
+      trigger = Some(Effect.AddDon(1, rested = true)))
   )
   // Stages (4f): S0 "rest this Stage" [Activate: Main] with a target; S1 a [Your Turn] permanent,
   // [On Play] and [End of Your Turn], [Once Per Turn] on [Activate: Main]

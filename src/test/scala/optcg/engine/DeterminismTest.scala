@@ -28,7 +28,7 @@ class DeterminismTest extends EngineSuite:
     loop(start, Vector(start), Vector.empty)
 
   def cardCount(p: Player): Int =
-    p.hand.size + p.deck.size + p.life.size + p.board.size + p.trash.size + p.stage.size
+    p.hand.size + p.deck.size + p.life.size + p.board.size + p.trash.size + p.stage.size + p.resolving.size
 
   test("same seeds and same choices give the same game"):
     val a = randomPlayout(gameSeed = 1L, agentSeed = 99L)
@@ -66,6 +66,8 @@ class DeterminismTest extends EngineSuite:
           assert(isOver(s) || s.pregame.isDefined || s.phase == Phase.Main, where)
           assertEquals(s.queue, Nil, where)
           assert(!s.battle.exists(b => b.step == BattleStep.Attack || b.step == BattleStep.EndOfBattle), where)
+          // a [Trigger] card is only in no area while its [Trigger] waits for a decision (10-1-5-3)
+          assert(isOver(s) || s.players.values.forall(_.resolving.isEmpty), where)
         else
           // a pending decision belongs to the player who must act, and only answers are legal
           assertEquals(s.pending.map(_.decider), Some(actingPlayer(s)), where)
@@ -142,7 +144,10 @@ class DeterminismTest extends EngineSuite:
               case GameEvent.TrashedFromDeck(`id`, cs) => cs.size
               case GameEvent.CardsMoved(`id`, cs, _, Destination.DeckBottom) => -cs.size
             }.sum
-            val lifeLost = o.events.collect { case GameEvent.LeaderDamaged(`id`, n, _) => n }.sum
+            val lifeLost = o.events.collect {
+              case GameEvent.LeaderDamaged(`id`, n, _) => n
+              case GameEvent.TriggerRevealed(`id`, _)  => 1 // leaves the life area for no area
+            }.sum
             val donAdded = o.events.collect {
               case GameEvent.DonAdded(`id`, n, _) => n
               case GameEvent.DonReturned(`id`, _) => -1
@@ -181,3 +186,33 @@ class DeterminismTest extends EngineSuite:
           for a <- candidateActions(s) if !legal.contains(a) do
             assert(step(s, a).isLeft, s"$a is not legal but was accepted at $where")
     assert(fullBoardQuestions > 0, "the swarm deck never reached a full-board play")
+
+  // Every card has a [Trigger] (one with a choice, so a question can come up while a card is in no
+  // area) and every Character has [Double Attack] and high power. Random games with it reach a
+  // second life card after a [Trigger] (8-6-2-1), which the mixed deck almost never does.
+  val triggerDeck: Deck =
+    val pool = List.tabulate(13) { i =>
+      Character(f"D$i%02d", s"Double $i", Set(Color.Red), cost = 1 + i % 3, power = 5000 + 1000 * (i % 3),
+                keywords = Set(Keyword.DoubleAttack),
+                trigger = Some(if i % 2 == 0 then Effect.Draw(1)
+                               else Effect.KO(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true))))
+    }
+    Deck(leader, pool.flatMap(c => List.fill(4)(c)).take(50))
+
+  test("a deck of [Trigger]s and [Double Attack] reaches paused damage and keeps every rule"):
+    var resumed = 0
+    for seed <- 1L to 10L do
+      val played = randomPlayout(gameSeed = seed, agentSeed = seed * 43, deck = triggerDeck)
+      for s <- played.states do
+        val where = s"trigger seed $seed, turn ${s.turnCount}"
+        for id <- PlayerId.values do assertEquals(cardCount(s.players(id)), 50, where)
+        assertEquals(legalActions(s).isEmpty, isOver(s), where)
+        if s.pending.isEmpty then assert(isOver(s) || s.players.values.forall(_.resolving.isEmpty), where)
+        s.pending match
+          case Some(Pending.LifeTrigger(_, _, _, more, _)) if more > 0 =>
+            resumed += 1
+            val legal = legalActions(s).toSet
+            for a <- candidateActions(s) if !legal.contains(a) do
+              assert(step(s, a).isLeft, s"$a is not legal but was accepted at $where")
+          case _ =>
+    assert(resumed > 0, "the trigger deck never paused damage with more to come")

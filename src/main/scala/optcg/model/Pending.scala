@@ -37,6 +37,11 @@ enum Pending:
                          candidates: List[String], toPlay: List[Character], rest: Continuation)
   // DON!! −X: `remaining` DON!! still to return; `options` are where the chooser has DON!! (8-3-1-6)
   case ReturnDon(chooser: PlayerId, remaining: Int, options: List[DonSource], rest: Continuation)
+  // damage reached `card`, the chooser's top life card, which has a [Trigger] (`effect`). Yes:
+  // reveal it and activate the [Trigger] instead of taking it (10-1-5-1); No: add it to the hand
+  // unrevealed (10-1-5-2). Damage processing is paused (8-6-2-1): `remaining` more life cards
+  // follow. The card stays on top of life until the answer.
+  case LifeTrigger(chooser: PlayerId, card: Card, effect: Effect, remaining: Int, rest: Continuation)
 
   // The player who must answer (any pending kind)
   def decider: PlayerId = this match
@@ -48,6 +53,7 @@ enum Pending:
     case ChooseCards(chooser, _, _, _, _, _, _, _, _, _) => chooser
     case ChooseTrashToPlay(chooser, _, _, _, _, _, _)   => chooser
     case ReturnDon(chooser, _, _, _)                    => chooser
+    case LifeTrigger(chooser, _, _, _, _)               => chooser
 
   // Effects left after the current one finishes (used when an effect inside All pauses)
   def andThen(more: List[Effect]): Pending = this match
@@ -59,3 +65,4 @@ enum Pending:
     case p: ChooseCards          => p.copy(rest = p.rest.andThen(more))
     case p: ChooseTrashToPlay    => p.copy(rest = p.rest.andThen(more))
     case p: ReturnDon            => p.copy(rest = p.rest.andThen(more))
+    case p: LifeTrigger          => p.copy(rest = p.rest.andThen(more))

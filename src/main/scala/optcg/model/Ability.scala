@@ -37,6 +37,10 @@ enum Effect:
   // "Add (up to) n DON!! cards from your DON!! deck and rest them / set them as active". As many as the
   // DON!! deck still holds. "Up to" asks once per DON!! (8-4-4-1: 0 is allowed); No stops.
   case AddDon(count: Int, rested: Boolean, upTo: Boolean = true)
+  // Internal steps of damage processing, never printed on a card. After a [Trigger] resolves, its
+  // card goes to the trash (10-1-5-3), then the remaining damage continues (8-6-2-1).
+  case TrashTriggerCard
+  case ContinueDamage(lifeCards: Int)
   // Choose cards in a hand or trash and move them: "Trash 1 card from your hand", "Add up to 1
   // {Navy} type card from your trash to your hand", "Place 1 card from your hand at the bottom of
   // your deck". `whose` hand or trash, seen from the controller.

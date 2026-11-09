@@ -33,3 +33,7 @@ enum GameEvent:
   case EventActivated(player: PlayerId, card: Event)
   // a Stage was played to the Stage area ([On Play], 10-2-6-1); `replaced` is the Stage it trashed (3-8-5-1)
   case StagePlayed(owner: PlayerId, instanceId: String, replaced: Option[Stage])
+  // damage: a life card revealed for its [Trigger] instead of going to the hand (10-1-5-1); it
+  // leaves the life area but goes nowhere until its [Trigger] is done (10-1-5-3)
+  case TriggerRevealed(player: PlayerId, card: Card)
+  case TriggerCardTrashed(player: PlayerId, card: Card) // after its [Trigger] (10-1-5-3)

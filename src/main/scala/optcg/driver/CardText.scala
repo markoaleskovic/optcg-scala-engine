@@ -1,7 +1,7 @@
 package optcg.driver
 
 import optcg.model.*
-import optcg.engine.attributesOf
+import optcg.engine.{attributesOf, triggerOf}
 
 // Card text from ability data, in the style of printed cards:
 //   "[DON!! x1] [When Attacking] This Character gains +1000 power during this battle."
@@ -153,6 +153,9 @@ def showEffect(e: Effect, self: String): String = e match
   case Effect.If(conditions, inner)           => withIfs(conditions, showEffect(inner, self))
   case Effect.TrashFromTop(n)                 => s"Trash $n card${if n == 1 then "" else "s"} from the top of your deck."
   case Effect.Pay(cost)                       => s"${showCost(cost, self).capitalize}."
+  // internal steps of damage processing, shown only if a log or prompt ever prints them
+  case Effect.TrashTriggerCard                => "Trash the [Trigger] card."
+  case Effect.ContinueDamage(n)               => s"Take the remaining damage ($n)."
   case Effect.AddDon(n, rested, upTo)         =>
     val many = if n == 1 then "card" else "cards"
     val it   = if n == 1 then "it" else "them"
@@ -224,8 +227,10 @@ def showIdentity(c: Card): String =
   List(types, attrs).filter(_.nonEmpty).mkString(" ")
 
 // Every line of text on a card, triggered abilities first
-def cardText(c: Card): List[String] = c match
-  case ch: Character => ch.abilities.map(showAbility(_, "This Character")) ++ ch.permanents.map(showPermanent(_, "This Character"))
-  case l: Leader     => l.abilities.map(showAbility(_, "This Leader")) ++ l.permanents.map(showPermanent(_, "This Leader"))
-  case e: Event      => e.abilities.map(showAbility(_, "This Event"))
-  case s: Stage      => s.abilities.map(showAbility(_, "This Stage")) ++ s.permanents.map(showPermanent(_, "This Stage"))
+def cardText(c: Card): List[String] =
+  val trigger = triggerOf(c).toList.map(e => s"[Trigger] ${showEffect(e, "This card")}")
+  c match
+    case ch: Character => ch.abilities.map(showAbility(_, "This Character")) ++ ch.permanents.map(showPermanent(_, "This Character")) ++ trigger
+    case l: Leader     => l.abilities.map(showAbility(_, "This Leader")) ++ l.permanents.map(showPermanent(_, "This Leader"))
+    case e: Event      => e.abilities.map(showAbility(_, "This Event")) ++ trigger
+    case s: Stage      => s.abilities.map(showAbility(_, "This Stage")) ++ s.permanents.map(showPermanent(_, "This Stage")) ++ trigger

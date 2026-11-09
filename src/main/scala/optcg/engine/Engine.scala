@@ -121,6 +121,8 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
     case (p: Pending.ReturnDon, Action.ReturnDon(from)) =>
       if !p.options.contains(from) then Left(GameError.NoDonThere(from))
       else Right(returnOneDon(cleared, p.chooser, from).flatMap(returnDon(_, p.chooser, p.remaining - 1, p.rest)))
+    case (p: Pending.LifeTrigger, Action.Yes) => Right(activateLifeTrigger(cleared, p))
+    case (p: Pending.LifeTrigger, Action.No)  => Right(declineLifeTrigger(cleared, p))
     case (p: Pending.PlaceCards, Action.PlaceNext(i)) =>
       if p.remaining.indices.contains(i) then Right(placeNext(cleared, p, i)) else Left(GameError.NoSuchOption(i))
     case (Pending.OrderTriggers(_, options), Action.ResolveFirst(i)) =>
@@ -133,7 +135,7 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
     case _                                            => Left(GameError.DecisionPending)
 
 def pendingActions(p: Pending): List[Action] = p match
-  case Pending.YesNo(_, _, _, _) => List(Action.Yes, Action.No)
+  case Pending.YesNo(_, _, _, _) | Pending.LifeTrigger(_, _, _, _, _) => List(Action.Yes, Action.No)
   case p: Pending.ChooseTargets =>
     val more = if p.chosen.size < p.max then p.candidates.filterNot(p.chosen.contains).map(c => Action.Select(c.owner, c.ref)) else Nil
     val done = if p.chosen.size >= p.min then List(Action.DoneSelecting) else Nil
@@ -448,19 +450,14 @@ def resolveBattle(state: GameState, battle: Battle): Outcome =
 //   A point with no Life card left moves nothing, so Double Attack against 1 Life takes that card
 //   but doesn't win the game.
 // - Banish (10-1-3-1) sends the cards to the trash instead of the hand, so no [Trigger]
+// - a life card with a [Trigger] pauses the damage with a question (takeLife, LifeTriggers.scala)
 def damageLeader(state: GameState, damage: Int = 1, banish: Boolean = false): Outcome =
   val defenderId = opponent(state.turn)
   val defender = state.players(defenderId)
   if defender.life.isEmpty then
     Outcome(state.copy(result = Some(GameResult.Winner(state.turn))))
       .emit(GameEvent.LeaderDamaged(defenderId, 0, banish))
-  else
-    val (taken, rest) = defender.life.splitAt(damage) // top card first
-    val damaged = updateOpponent(state) { p =>
-      if banish then p.copy(life = rest, trash = p.trash ++ taken)
-      else p.copy(life = rest, hand = p.hand ++ taken)
-    }
-    Outcome(damaged).emit(GameEvent.LeaderDamaged(defenderId, taken.size, banish))
+  else takeLife(state, defenderId, damage, banish, Continuation(defenderId, CardRef.Leader, Nil))
 
 // K.O. (10-2-1-2): move `owner`'s character to their trash. Emits CharacterKOd with the card as
 // it was on the field, which [On K.O.] needs (10-2-17-1). Only for battles and effects: a rule
