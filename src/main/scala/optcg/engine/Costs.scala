@@ -71,3 +71,16 @@ def returnOneDon(state: GameState, player: PlayerId, from: DonSource): Outcome =
       case DonSource.Given(CardRef.Char(id))  => updateChar(fewer, id)(c => c.copy(attachedDon = c.attachedDon - 1))
   }
   Outcome(updated).emit(GameEvent.DonReturned(player, from))
+
+// DON!! cards still in the DON!! deck (5-1-2: 10 in all, `maxDon` on the Leader)
+def donDeck(p: Player): Int = p.leader.maxDon - p.don
+
+// Add up to `n` DON!! from the DON!! deck to the cost area, as many as it still holds (6-4-1 to 6-4-3
+// in the DON!! Phase, or an effect). Active ones can be used at once; rested ones from the next refresh.
+def addDonFromDeck(state: GameState, player: PlayerId, n: Int, rested: Boolean): Outcome =
+  val added = math.min(n, donDeck(state.players(player))) max 0
+  if added == 0 then Outcome(state)
+  else
+    val withDon = updatePlayer(state, player)(p =>
+      p.copy(don = p.don + added, activeDon = if rested then p.activeDon else p.activeDon + added))
+    Outcome(withDon).emit(GameEvent.DonAdded(player, added, rested))

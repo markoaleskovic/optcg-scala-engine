@@ -103,7 +103,8 @@ class DeterminismTest extends EngineSuite:
       (for id <- cardIds; r <- None :: instIds.map(Some(_)) yield Action.PlayCharacter(id, r)) ++
       (for a <- refs; t <- refs yield Action.Attack(a, t)) ++
       refs.map(Action.AttachDon(_)) ++
-      (for id <- handIds; t <- refs yield Action.Counter(id, t))
+      (for id <- handIds; t <- refs yield Action.Counter(id, t)) ++
+      cardIds.map(Action.ActivateEvent(_))
 
   test("step rejects every action legalActions doesn't list"):
     for seed <- 1L to 10L do
@@ -141,7 +142,7 @@ class DeterminismTest extends EngineSuite:
             }.sum
             val lifeLost = o.events.collect { case GameEvent.LeaderDamaged(`id`, n, _) => n }.sum
             val donAdded = o.events.collect {
-              case GameEvent.DonAdded(`id`, n)    => n
+              case GameEvent.DonAdded(`id`, n, _) => n
               case GameEvent.DonReturned(`id`, _) => -1
             }.sum
             assertEquals(b.deck.size - a.deck.size, drawn, where)

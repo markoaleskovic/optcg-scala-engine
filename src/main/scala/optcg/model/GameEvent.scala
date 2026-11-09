@@ -12,7 +12,8 @@ enum GameEvent:
   case CharacterKOd(owner: PlayerId, card: CardInPlay) // the card as it was on the field (10-2-17-1)
   case EndPhase(player: PlayerId)                      // `player`'s End Phase has started (6-6)
   case TurnStarted(player: PlayerId, turnCount: Int)   // Refresh Phase of a new turn (6-2)
-  case DonAdded(player: PlayerId, count: Int)          // DON!! Phase (6-4), only if any were added
+  // DON!! from the DON!! deck: in the DON!! Phase (6-4, active) or by an effect, only if any were added
+  case DonAdded(player: PlayerId, count: Int, rested: Boolean = false)
   // damage to a Leader (7-1-4-1-1): `lifeCards` moved from life (0 at 0 life, which wins the game),
   // to the trash with [Banish], otherwise to the hand
   case LeaderDamaged(player: PlayerId, lifeCards: Int, banished: Boolean)
@@ -27,3 +28,6 @@ enum GameEvent:
   case CardsMoved(owner: PlayerId, cards: List[Card], from: Zone, to: Destination)
   case DonRested(player: PlayerId, count: Int)                  // ① paid (8-3-1-5)
   case DonReturned(player: PlayerId, from: DonSource)           // one DON!! back to the DON!! deck (8-3-1-6)
+  // an Event was used: it's in the trash and its cost is paid; its effect comes next (2-7-3).
+  // "Card activation", which "when you activate an Event" refers to (8-5-2, 8-5-4)
+  case EventActivated(player: PlayerId, card: Event)

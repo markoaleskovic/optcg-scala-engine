@@ -12,7 +12,7 @@ abstract class EngineSuite extends munit.FunSuite:
   val counter2k = Character("K2", "Counter 2000", Set(Color.Red), cost = 3, power = 4000, counter = 2000)
   val big       = Character("BIG", "Big", Set(Color.Red), cost = 5, power = 7000)
 
-  // A legal 50-card deck: 13 card numbers, 4 copies each except the last (2 copies).
+  // A legal 50-card deck (see mixedDeck): 13 Characters and 4 Events.
   // A few carry keywords or abilities, so the random playouts exercise them too.
   val poolAbilities: Map[Int, List[Ability]] =
     Map(
@@ -69,7 +69,8 @@ abstract class EngineSuite extends munit.FunSuite:
                  Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle)),
                  Ability(Timing.OnOpponentsAttack, Effect.ReturnToHand(Target.Choose(
                    CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true)))),
-      11 -> List(Ability(Timing.OnBlock, Effect.PowerMod(Target.This, 2000, Duration.ThisBattle),
+      11 -> List(Ability(Timing.OnPlay, Effect.AddDon(1, rested = false, upTo = false)),
+                 Ability(Timing.OnBlock, Effect.PowerMod(Target.This, 2000, Duration.ThisBattle),
                          List(Condition.DonAtLeast(0))),
                  Ability(Timing.OnBlock, Effect.All(List(Effect.TrashFromTop(1),
                    Effect.LookAtTop(2, Take(1, List(Predicate.CostAtMost(2))), Placement.Trash)))))
@@ -90,7 +91,26 @@ abstract class EngineSuite extends munit.FunSuite:
               keywords = poolKeywords.getOrElse(i, Set.empty), abilities = poolAbilities.getOrElse(i, Nil),
               permanents = poolPermanents.getOrElse(i, Nil))
   }
-  val mixedDeck: Deck = Deck(leader, deckPool.flatMap(c => List.fill(4)(c)).take(50))
+  // [Main] Events (4f): a draw then a DON!! choice, an optional hand cost, a ① cost on a 0-cost Event,
+  // and "up to 2" DON!! (two questions)
+  val poolEvents: List[Event] = List(
+    Event("E0", "Test Event 0", Set(Color.Red), cost = 1, abilities = List(Ability(Timing.Main,
+      Effect.All(List(Effect.Draw(1), Effect.AddDon(1, rested = true)))))),
+    Event("E1", "Test Event 1", Set(Color.Red), cost = 2, abilities = List(Ability(Timing.Main,
+      Effect.KO(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3))), 1, upTo = true)),
+      cost = List(Cost.TrashFromHand(1))))),
+    Event("E2", "Test Event 2", Set(Color.Red), cost = 0, abilities = List(Ability(Timing.Main,
+      Effect.PowerMod(Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = true), 2000,
+                      Duration.ThisTurn),
+      cost = List(Cost.RestDon(1))))),
+    Event("E3", "Test Event 3", Set(Color.Red), cost = 3, abilities = List(Ability(Timing.Main,
+      Effect.AddDon(2, rested = true))))
+  )
+  // T00 × 4, the other characters × 3, the Events × 3, 3, 2, 2: 4 + 36 + 10 = 50. The first card
+  // has 4 copies and the last only 2, which DeckTest relies on.
+  val mixedDeck: Deck = Deck(leader,
+    List.fill(4)(deckPool.head) ++ deckPool.tail.flatMap(c => List.fill(3)(c)) ++
+    poolEvents.zip(List(3, 3, 2, 2)).flatMap((e, n) => List.fill(n)(e)))
 
   // Validates a fixture deck, failing the test loudly if it's illegal
   def valid(deck: Deck): ValidDeck =

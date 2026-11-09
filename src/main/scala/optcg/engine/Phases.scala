@@ -26,13 +26,7 @@ def enterPhase(phase: Phase, state: GameState): Outcome = phase match
 
   case Phase.Don =>
     val amount = if isFirstTurn(state) then 1 else 2
-    val before = state.players(state.turn).don
-    val withDon = updateActive(state) { p =>
-      val newDon = math.min(p.don + amount, p.leader.maxDon)
-      p.copy(don = newDon, activeDon = newDon)
-    }
-    val added = withDon.players(state.turn).don - before
-    val o = if added > 0 then Outcome(withDon).emit(GameEvent.DonAdded(state.turn, added)) else Outcome(withDon)
+    val o = addDonFromDeck(state, state.turn, amount, rested = false)
     o.flatMap(enterPhase(Phase.Main, _))
 
   case Phase.Main =>

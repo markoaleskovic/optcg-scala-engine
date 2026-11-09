@@ -14,6 +14,7 @@ enum Timing:
   case EndOfYourTurn      // 10-2-7-1: in the End Phase of your turn (6-6-1-1)
   case EndOfOpponentsTurn // 10-2-8-1: in the End Phase of your opponent's turn, after [End of Your Turn] (6-6-1-1-2)
   case ActivateMain       // [Activate: Main] (10-2-2-1): not triggered; the turn player activates it as a Main Phase action
+  case Main               // [Main] on an Event (10-2-3-1): resolves when the Event is activated in the Main Phase
 
 // What an effect does. Only effects that need no player decision (no "may", "up to", "choose").
 enum Effect:
@@ -32,6 +33,9 @@ enum Effect:
   case LookAtTop(n: Int, take: Take, rest: Placement)
   case TrashFromTop(n: Int)       // "Trash n cards from the top of your deck"
   case Pay(cost: Cost)            // carry out one activation cost; abilities run their costs as these, before the effect
+  // "Add (up to) n DON!! cards from your DON!! deck and rest them / set them as active". As many as the
+  // DON!! deck still holds. "Up to" asks once per DON!! (8-4-4-1: 0 is allowed); No stops.
+  case AddDon(count: Int, rested: Boolean, upTo: Boolean = true)
   // Choose cards in a hand or trash and move them: "Trash 1 card from your hand", "Add up to 1
   // {Navy} type card from your trash to your hand", "Place 1 card from your hand at the bottom of
   // your deck". `whose` hand or trash, seen from the controller.

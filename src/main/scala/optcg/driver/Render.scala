@@ -20,6 +20,8 @@ def showCard(c: Card): String =
   c match
     case ch: Character =>
       s"${ch.name} [${ch.id}] cost ${ch.cost}, power ${ch.power}, counter ${ch.counter}${showKeywords(ch.keywords)}$identity"
+    case e: Event =>
+      s"${e.name} [${e.id}] Event, cost ${e.cost}$identity"
     case other => s"${other.name} [${other.id}]$identity"
 
 // A card's text, one indented line per ability, under its summary line
@@ -46,6 +48,11 @@ def describe(state: GameState, action: Action): String =
     case Action.PlayCharacter(id, None)      => s"Play ${nameIn(me.hand, id)}"
     case Action.PlayCharacter(id, Some(old)) => s"Play ${nameIn(me.hand, id)}, trashing ${showRef(me, CardRef.Char(old))}"
     case Action.AttachDon(t)      => s"Attach DON!! to ${showRef(me, t)}"
+    case Action.ActivateEvent(id) =>
+      me.hand.collectFirst { case e: Event if e.id == id => e }.fold(s"Activate ${missing(id)}") { e =>
+        val text = mainAbility(e).fold("")(a => ": " + showAbility(a, "This Event"))
+        s"Activate the Event ${e.name}$text"
+      }
     case Action.Activate(ref, i)  =>
       val text = (ref match
         case CardRef.Leader   => me.leader.abilities.lift(i)
@@ -114,7 +121,8 @@ def describeEvent(after: GameState, e: GameEvent): String =
     case GameEvent.CharacterKOd(owner, card)      => s"$owner's ${card.card.name} [${card.instanceId}] is K.O.'d"
     case GameEvent.EndPhase(p)                    => s"$p's End Phase"
     case GameEvent.TurnStarted(p, n)              => s"Turn $n starts: $p"
-    case GameEvent.DonAdded(p, n)                 => s"$p adds $n DON!!"
+    case GameEvent.DonAdded(p, n, rested)         => s"$p adds $n DON!!${if rested then ", rested" else ""}"
+    case GameEvent.EventActivated(p, e)           => s"$p activates the Event ${e.name}"
     case GameEvent.CardRested(owner, ref)         => s"$owner's ${name(owner, ref)} is rested"
     case GameEvent.ReturnedToHand(owner, card)    => s"$owner's ${card.card.name} [${card.instanceId}] returns to hand"
     case GameEvent.LookedAtTop(p, n)              => s"$p looks at the top ${cards(n)} of their deck"

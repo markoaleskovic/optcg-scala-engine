@@ -8,6 +8,7 @@ enum Action:
   case Attack(attacker: CardRef, target: CardRef)
   case AttachDon(target: CardRef)
   case Activate(ref: CardRef, index: Int) // [Activate: Main]: the ability at `index` on one of your cards in play
+  case ActivateEvent(cardId: String)      // use an Event from your hand: [Main] in the Main Phase
   case Counter(cardId: String, target: CardRef)
   case Block(instanceId: String) // defender rests a [Blocker] to make it the new target
   case NoBlock                    // defender doesn't block
@@ -23,4 +24,3 @@ enum Action:
   // Pregame
   case GoFirst, GoSecond // the flip winner's choice
   case Mulligan, KeepHand
-  //PlayEffect, PlayStage, PlayEvent, LeaderEffect etc..

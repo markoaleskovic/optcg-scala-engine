@@ -82,6 +82,7 @@ def showTiming(t: Timing): String = t match
   case Timing.EndOfYourTurn      => "[End of Your Turn]"
   case Timing.EndOfOpponentsTurn => "[End of Your Opponent's Turn]"
   case Timing.ActivateMain       => "[Activate: Main]"
+  case Timing.Main               => "[Main]"
 
 // "your opponent's {Navy} type Characters with a cost of 3 or less"
 def showFilter(f: CardFilter, plural: Boolean = true): String =
@@ -151,6 +152,10 @@ def showEffect(e: Effect, self: String): String = e match
   case Effect.If(conditions, inner)           => withIfs(conditions, showEffect(inner, self))
   case Effect.TrashFromTop(n)                 => s"Trash $n card${if n == 1 then "" else "s"} from the top of your deck."
   case Effect.Pay(cost)                       => s"${showCost(cost, self).capitalize}."
+  case Effect.AddDon(n, rested, upTo)         =>
+    val many = if n == 1 then "card" else "cards"
+    val it   = if n == 1 then "it" else "them"
+    s"Add ${if upTo then "up to " else ""}$n DON!! $many from your DON!! deck and ${if rested then s"rest $it" else s"set $it as active"}."
   case Effect.Move(from, to, count, upTo, where, whose) =>
     val upToText = if upTo then "up to " else ""
     val what = showDeckCards(where, plural = count != 1)
@@ -221,4 +226,5 @@ def showIdentity(c: Card): String =
 def cardText(c: Card): List[String] = c match
   case ch: Character => ch.abilities.map(showAbility(_, "This Character")) ++ ch.permanents.map(showPermanent(_, "This Character"))
   case l: Leader     => l.abilities.map(showAbility(_, "This Leader")) ++ l.permanents.map(showPermanent(_, "This Leader"))
+  case e: Event      => e.abilities.map(showAbility(_, "This Event"))
   case _             => Nil

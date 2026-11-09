@@ -91,3 +91,16 @@ class RenderTest extends EngineSuite:
     assertEquals(showAbility(a, "This Leader"), "[Activate: Main] [Once Per Turn] ①: Draw 1 card.")
     val s = midGame(p1 = player().copy(leader = leader.copy(abilities = List(a))))
     assertEquals(describe(s, Action.Activate(CardRef.Leader, 0)), "Activate Leader Test Leader: [Activate: Main] [Once Per Turn] ①: Draw 1 card.")
+
+  test("[Main] Event and add-DON!! text, the action and the log"):
+    val ev = Event("EV", "Big Event", Set(Color.Red), cost = 2, abilities = List(Ability(Timing.Main,
+      Effect.All(List(Effect.Draw(1), Effect.AddDon(1, rested = true))), Nil, List(Cost.TrashFromHand(1)))))
+    assertEquals(cardText(ev), List(
+      "[Main] You may trash 1 card from your hand: Draw 1 card. Then, add up to 1 DON!! card from your DON!! deck and rest it."))
+    assertEquals(showEffect(Effect.AddDon(2, rested = false, upTo = false), "This Character"),
+                 "Add 2 DON!! cards from your DON!! deck and set them as active.")
+    assertEquals(showCard(ev), "Big Event [EV] Event, cost 2")
+    val s = midGame(p1 = player(hand = List(ev)))
+    assert(describe(s, Action.ActivateEvent("EV")).startsWith("Activate the Event Big Event: [Main] You may trash"))
+    assertEquals(describeEvent(s, GameEvent.EventActivated(PlayerId.P1, ev)), "P1 activates the Event Big Event")
+    assertEquals(describeEvent(s, GameEvent.DonAdded(PlayerId.P1, 1, rested = true)), "P1 adds 1 DON!!, rested")
