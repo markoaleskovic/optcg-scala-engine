@@ -1080,6 +1080,11 @@ Fixed in `d816d83`:
 | C10 | **Perfect information.** `GameState` holds everything, including hands and deck order, and the driver shows both boards plus the acting player's hand. | That's fine for hot seat. A bot, a network client or a UI needs a per-player *view* that hides secret information. |
 | C11 | **Replay log is `toString` output.** | It's readable but not parseable. A real replay file needs a serializer. |
 | C12 | An empty `project/` directory is left over in the root. | Harmless (git ignores empty directories). It can be deleted. |
+| C13 | **Repeated "pick a few" logic.** `ChooseTargets`, `Search` and `ChooseCards` each check candidates, the chosen list, the minimum and the maximum, once in `pendingStep` and again in `pendingActions`: six copies of one rule. | A generic `Selection[A](candidates, chosen, min, max)` with `options`, `pick`, `canStop` and `full` would hold that rule once, for targets (`A = Chosen`) and card positions (`A = Int`) alike. |
+| C14 | **Legality written twice.** `pendingActions` lists the allowed answers, then `pendingStep` re-checks them with its own `if`s. | Checking "is the action in `pendingActions`?" once would leave the cases to do only the work. `DeterminismTest` keeps the two in sync until then. Costs less specific error messages. |
+| C15 | **`Engine.scala` is about 500 lines** and mixes dispatch, battles, playing characters and power. | Split it by topic (battle, play, power), as was done for `Costs`, `DeckEffects`, `ZoneEffects`, `Activate` and `EventCards`. |
+
+**Cleanup step (planned between 4f and 4g).** C13–C15 were noticed while reading `pendingStep`. The whole project hasn't been reviewed for this kind of cleanup, so there's more to find. The plan is one step that doesn't change behaviour: fix C13–C15, review the rest of the code for similar repetition, and rely on the property tests (every listed action accepted, every other one rejected, determinism) and planted bugs to show nothing changed. It waits until 4f is done, because 4f adds no new pick-style question.
 
 ---
 
@@ -1214,6 +1219,7 @@ stateDiagram-v2
 | **4d** ✅ | **Choices**: "you may …", "K.O. up to 1 …", chosen targets on either side, the order of simultaneous triggers | see [4d in detail](#4d-in-detail) | `Pending` with a continuation; pausable phases and battle steps (C1); owner-aware helpers (C5) | see the plan |
 | **4e** ✅ | **Costs, once per turn, [Activate: Main], deck and hand effects** | see [4e in detail](#4e-in-detail) | Instance ids outside the board (C4) only if a cost needs them | see the plan |
 | **4f** ⏳ | **Events**, **Stages**, life **[Trigger]** | see [4f in detail](#4f-in-detail) | a place for a card that's in no area (10-1-5-3); damage that can pause | see the plan |
+| **Cleanup** | **No new behaviour:** C13–C15 and a review of the rest of the code | see [Code-level issues](#code-level-issues) | none | the existing property tests and planted bugs |
 | **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values, validated into `ValidDeck` (R4). Deck-construction text (5-1-2-4) plugs into `maxCopies`. | none | each real card's abilities against its text. Deck validation. |
 
 4a–4e are done, plus card identity (types and attributes). **4f is next.**
