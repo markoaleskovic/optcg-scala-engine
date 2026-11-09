@@ -81,6 +81,7 @@ def showTiming(t: Timing): String = t match
   case Timing.OnKO               => "[On K.O.]"
   case Timing.EndOfYourTurn      => "[End of Your Turn]"
   case Timing.EndOfOpponentsTurn => "[End of Your Opponent's Turn]"
+  case Timing.ActivateMain       => "[Activate: Main]"
 
 // "your opponent's {Navy} type Characters with a cost of 3 or less"
 def showFilter(f: CardFilter, plural: Boolean = true): String =
@@ -186,7 +187,12 @@ def showAbility(a: Ability, self: String): String =
   val brackets = a.conditions.filter(isBracket).map(showCondition)
   val effect = withIfs(a.conditions, showEffect(a.effect, self))
   // "You may trash 1 card from your hand and rest this Character: Draw 2 cards." (8-3-1-4)
-  val text = if a.cost.isEmpty then effect else s"You may ${a.cost.map(showCost(_, self)).mkString(" and ")}: $effect"
+  // an [Activate: Main] cost is part of choosing to activate, so no "You may"
+  val costText = a.cost.map(showCost(_, self)).mkString(" and ")
+  val text =
+    if a.cost.isEmpty then effect
+    else if a.timing == Timing.ActivateMain then s"${costText.capitalize}: $effect"
+    else s"You may $costText: $effect"
   val once = if a.oncePerTurn then List("[Once Per Turn]") else Nil
   ((brackets :+ showTiming(a.timing)) ++ once).mkString(" ") + " " + text
 

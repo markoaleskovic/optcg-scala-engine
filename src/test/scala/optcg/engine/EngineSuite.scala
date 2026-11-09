@@ -16,12 +16,15 @@ abstract class EngineSuite extends munit.FunSuite:
   // A few carry keywords or abilities, so the random playouts exercise them too.
   val poolAbilities: Map[Int, List[Ability]] =
     Map(
-      0  -> List(Ability(Timing.EndOfYourTurn, Effect.Draw(1), List(Condition.DonAtLeast(1))),
+      0  -> List(Ability(Timing.ActivateMain, Effect.Draw(1), Nil, List(Cost.RestDon(1)), oncePerTurn = true),
+                 Ability(Timing.EndOfYourTurn, Effect.Draw(1), List(Condition.DonAtLeast(1))),
                  Ability(Timing.EndOfYourTurn, Effect.Rest(Target.Choose(
                    CardFilter(Side.Opponents, Set(Kind.Leader, Kind.Character)), 1, upTo = true))),
                  Ability(Timing.EndOfYourTurn, Effect.May(Effect.KO(Target.Choose(
                    CardFilter(Side.Yours, Set(Kind.Character)), 1, upTo = false))))),
-      12 -> List(Ability(Timing.EndOfOpponentsTurn, Effect.May(Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn))),
+      12 -> List(Ability(Timing.ActivateMain, Effect.Move(Zone.Trash, Destination.Hand, 1, upTo = true), Nil,
+                   List(Cost.DonMinus(1))),
+                 Ability(Timing.EndOfOpponentsTurn, Effect.May(Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn))),
                  Ability(Timing.EndOfOpponentsTurn, Effect.Move(Zone.Trash, Destination.Hand, 1, upTo = true,
                    List(Predicate.OfCategory(Category.Character)))),
                  Ability(Timing.EndOfOpponentsTurn, Effect.Move(Zone.Hand, Destination.DeckBottom, 1, upTo = true))),
@@ -40,7 +43,9 @@ abstract class EngineSuite extends munit.FunSuite:
       9  -> List(Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Trash, 1, upTo = false, whose = Side.Opponents)),
                  Ability(Timing.OnPlay, Effect.PowerMod(
               Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3))), 2, upTo = true), -2000, Duration.ThisTurn))),
-      5  -> List(Ability(Timing.OnKO, Effect.May(Effect.Draw(1))),
+      5  -> List(Ability(Timing.ActivateMain, Effect.PowerMod(Target.Choose(CardFilter(Side.Opponents), 1, upTo = true),
+                   -1000, Duration.ThisTurn), Nil, List(Cost.RestThis)),
+                 Ability(Timing.OnKO, Effect.May(Effect.Draw(1))),
                  Ability(Timing.OnKO, Effect.LookAtTop(3, Take(0), Placement.Top))),
       6  -> List(Ability(Timing.OnPlay, Effect.Draw(2), Nil, List(Cost.TrashFromHand(1))),
                  Ability(Timing.OnPlay, Effect.May(Effect.Draw(1))),

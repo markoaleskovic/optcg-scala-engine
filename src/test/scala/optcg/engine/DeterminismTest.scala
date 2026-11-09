@@ -97,6 +97,7 @@ class DeterminismTest extends EngineSuite:
       (-1 to players.map(p => p.hand.size max p.trash.size max p.deck.size).max).toList.map(Action.Pick(_)) ++
       (-1 to 6).toList.map(Action.PlaceNext(_)) ++
       (List(DonSource.CostActive, DonSource.CostRested) ++ refs.map(DonSource.Given(_))).map(Action.ReturnDon(_)) ++
+      (for r <- refs; i <- -1 to 3 yield Action.Activate(r, i)) ++
       (for owner <- PlayerId.values.toList; r <- refs yield Action.Select(owner, r)) ++
       instIds.map(Action.Block(_)) ++
       (for id <- cardIds; r <- None :: instIds.map(Some(_)) yield Action.PlayCharacter(id, r)) ++

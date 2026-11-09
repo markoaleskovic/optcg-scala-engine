@@ -46,6 +46,12 @@ def describe(state: GameState, action: Action): String =
     case Action.PlayCharacter(id, None)      => s"Play ${nameIn(me.hand, id)}"
     case Action.PlayCharacter(id, Some(old)) => s"Play ${nameIn(me.hand, id)}, trashing ${showRef(me, CardRef.Char(old))}"
     case Action.AttachDon(t)      => s"Attach DON!! to ${showRef(me, t)}"
+    case Action.Activate(ref, i)  =>
+      val text = (ref match
+        case CardRef.Leader   => me.leader.abilities.lift(i)
+        case CardRef.Char(id) => me.board.find(_.instanceId == id).flatMap(_.card.abilities.lift(i))
+      ).fold(s"ability ${i + 1}")(showAbility(_, selfName(ref)))
+      s"Activate ${showRef(me, ref)}: $text"
     case Action.Attack(a,t)       => s"Attack ${showRef(foe, t)} with ${showRef(me, a)}"
     case Action.Counter(id, t)    => s"Counter with ${nameIn(foe.hand, id)} on ${showRef(foe, t)}"
     case Action.Block(id)         => s"Block with ${showRef(foe, CardRef.Char(id))}"

@@ -70,6 +70,7 @@ def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = act
   case Action.PlayCharacter(cardId, replacing) => playCharacter(state, cardId, replacing)
   case Action.Attack(a, t)                     => attackWith(state, a, t)
   case Action.AttachDon(target)                => attachDon(state, target).noEvents
+  case Action.Activate(ref, index)             => activateAbility(state, ref, index)
   case Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter => Left(GameError.NoBattle)
   case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => Left(GameError.NotInSetup)
   case Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_) |
@@ -225,7 +226,7 @@ def legalActions(state: GameState): List[Action] =
         case BattleStep.Counter => counterActions(state.players(opponent(state.turn)), b)
       case None =>
         val active = state.players(state.turn)
-        playActions(active) ++ donActions(active) ++ attackActions(state, active) ++ List(Action.EndTurn)
+        playActions(active) ++ donActions(active) ++ activateActions(state) ++ attackActions(state, active) ++ List(Action.EndTurn)
 
 def playActions(active: Player): List[Action] =
   val playable = active.hand.collect { case c: Character if c.cost <= active.activeDon => c.id }.distinct

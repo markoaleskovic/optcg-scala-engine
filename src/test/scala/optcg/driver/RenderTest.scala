@@ -85,3 +85,9 @@ class RenderTest extends EngineSuite:
   test("[Once Per Turn] card text"):
     val a = Ability(Timing.OnOpponentsAttack, Effect.Draw(1), Nil, List(Cost.RestDon(1)), oncePerTurn = true)
     assertEquals(showAbility(a, "This Character"), "[On Your Opponent's Attack] [Once Per Turn] You may ①: Draw 1 card.")
+
+  test("[Activate: Main] card text and action"):
+    val a = Ability(Timing.ActivateMain, Effect.Draw(1), Nil, List(Cost.RestDon(1)), oncePerTurn = true)
+    assertEquals(showAbility(a, "This Leader"), "[Activate: Main] [Once Per Turn] ①: Draw 1 card.")
+    val s = midGame(p1 = player().copy(leader = leader.copy(abilities = List(a))))
+    assertEquals(describe(s, Action.Activate(CardRef.Leader, 0)), "Activate Leader Test Leader: [Activate: Main] [Once Per Turn] ①: Draw 1 card.")

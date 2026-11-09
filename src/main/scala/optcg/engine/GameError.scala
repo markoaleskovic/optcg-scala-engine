@@ -22,6 +22,8 @@ enum GameError:
   case SelectionIncomplete(min: Int)                   // DoneSelecting before the minimum
   case NoSuchOption(index: Int)                        // ResolveFirst with an index outside the options
   case NoDonThere(from: DonSource)                     // ReturnDon from a place with no DON!!
+  case NoSuchAbility(ref: CardRef, index: Int)         // no [Activate: Main] ability there
+  case AbilityUnusable(ref: CardRef, index: Int)       // its conditions, [Once Per Turn] or cost don't allow it now
   case SetupPending   // a game action before the game has started
   case NotInSetup     // a pregame action after the game has started
   case GameOver // running out of cards and etc.
