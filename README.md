@@ -14,7 +14,7 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | about 2830 lines of engine/driver code, about 4130 lines of tests (443 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
+| Size | about 2820 lines of engine/driver code, about 4100 lines of tests (443 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
 | Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress (4a–4f done, 4g left): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. Next: a cleanup step (no new behaviour), then 4g (card database). |
 
 ```mermaid
@@ -947,6 +947,15 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Cleanup step 1: small things (`331c7fb`)
+**What:** the first step of the [cleanup plan](#cleanup-plan). No behaviour change: all 443 tests pass untouched.
+**How:**
+- One `isFirstTurn` instead of two identical checks. `attachDon` and `playCounter` return `Outcome` like every other handler, so the `.noEvents` extension is gone. `resolveList` stops by itself once the game is over, so `continueAfter` is gone.
+- `showFilter` and `showDeckCards` share `describeCards`. All 88 card texts of both decks were rendered with the old and the new code and are identical; only hand-built edge cases changed, to consistent grammar (singular "its name … isn't", plural "their name … aren't").
+- One `events(state, actions*)` helper in `EngineSuite` instead of 14 copies.
+- −15 lines of engine and driver code, −32 lines of tests: less than estimated, because the action-text and file-move items belong to steps 3 and 7.
+- Three planted bugs were caught: effects going on after the game ended, the first player drawing on turn 1, card text dropping a condition.
+
 ### Phase 4f step 6: 4f cards in the sample deck (`9464085`)
 **What:** the driver's sample deck uses every 4f feature, so they can be played by hand. 443 tests. **This completes 4f.**
 **How:**
@@ -1176,7 +1185,29 @@ Fixed in `d816d83`:
 | C14 | **Legality written twice.** `pendingActions` lists the allowed answers, then `pendingStep` re-checks them with its own `if`s. | Checking "is the action in `pendingActions`?" once would leave the cases to do only the work. `DeterminismTest` keeps the two in sync until then. Costs less specific error messages. |
 | C15 | **`Engine.scala` is about 500 lines** and mixes dispatch, battles, playing characters and power. | Split it by topic (battle, play, power), as was done for `Costs`, `DeckEffects`, `ZoneEffects`, `Activate` and `EventCards`. |
 
-**Cleanup step (planned between 4f and 4g).** C13–C15 were noticed while reading `pendingStep`. The whole project hasn't been reviewed for this kind of cleanup, so there's more to find. The plan is one step that doesn't change behaviour: fix C13–C15, review the rest of the code for similar repetition, and rely on the property tests (every listed action accepted, every other one rejected, determinism) and planted bugs to show nothing changed. It waits until 4f is done, because 4f adds no new pick-style question.
+### Cleanup plan
+
+**Where it comes from.** C13–C15 were spotted while reading `pendingStep`; on 2026-11-10 the whole engine, model and driver (about 2,800 lines) were read for the same kind of thing. The large blocks mostly come from a few root causes:
+
+- **Three kinds of card in play are stored three ways.** The Leader's state is loose fields on `Player` (`leaderRested`, `leaderDon`), Characters are `CardInPlay`, the Stage is `StageInPlay`. So every "the card at this `CardRef`" lookup is a three-way match: the compiler listed 22 when Stages were added (`cardAt`, `isRested`, `abilitiesOf`, `donGivenTo`, `keywordsOf`, the power functions, `rest`, `attachDon`, `returnOneDon`, `showRef`, …).
+- **The card kinds share almost nothing.** `Card` only has id, name, colors and types, so `triggerOf`, `costOf`, `categoryOf`, `attributesOf` and `cardText` each match on the kind to dig out the rest.
+- **Every `Pending` question repeats who answers and what runs next** (`chooser`, `rest`), so `decider` and `andThen` are 9-case matches returning the same field, and three "pick a few" questions copy the same checks (C13). `Outcome(state.copy(pending = Some(...)))` appears 17 times.
+- **Validation is written twice** (C14), and "find the card in hand, check its cost, pay" three times (`playCharacter`, `playStage`, `activateEvent`), with their action lists repeating the filter. `mainStep`, `battleStep` and `pendingStep` each repeat the same "wrong moment" error groups.
+- **`Effect` mixes card effects, targeted effects and internal steps**, so `applyTo` ends with a 13-case "these have no targets" list.
+
+**The steps.** One commit each, in this order. None changes behaviour: the property tests (every listed action accepted, every other one rejected, determinism, the invariants) must pass untouched, and a few planted bugs per step check the tests still bite. Sizes are estimates.
+
+| # | Step | What it removes | Saving | Risk | Status |
+|---|---|---|---:|---|---|
+| 1 | **Small things** | the twin `isFirstTurn` / `isFirstPlayerFirstTurn`; `.noEvents` (`attachDon` and `playCounter` return `Outcome` like the rest); `continueAfter` (`resolveList` checks for game over itself); two of the three predicate-to-English switches in the driver become one; the `events(s, a)` helper copied into 14 test files | 40–60 lines | low | ✅ `331c7fb` (−15 engine/driver lines, −32 test lines) |
+| 2 | **Shared members on `Card`** | `abilities`, `permanents`, `trigger`, cost on the trait (defaults for kinds without them): `triggerOf`, `costOf` and friends become field reads, `cardText` one expression | 30–40 | low | next |
+| 3 | **`Pending(chooser, question, rest)`, `Selection[A]`, `ask`** (C13) | `decider` / `andThen`, the six copies of the "pick a few" checks, the 17 `copy(pending = …)` | 60–80 | medium | |
+| 4 | **Validation once** (C14) | one `payFromHand`, action lists built from the same check `step` uses, one `wrongMoment(state, action)` | 40–60 | medium | |
+| 5 | **`TargetedEffect`** | the 13-case list in `applyTo`; `ChooseTargets` only holds effects that can target | 20–30 | low | |
+| 6 | **Generic `InPlay[C]`** for the Leader, Characters and the Stage | about 20 three-case lookups become one `inPlay(p, ref)` and one `updateInPlay`; a new kind of card in play touches 2 functions instead of 22 | 70–100 | high: 13 test files use the Leader's fields | |
+| 7 | **Split `Engine.scala`** (C15) | dispatch, battle, playing and power in their own files; `updatePlayer` / `opponent` out of `Phases.scala` | 0 (moves) | low | |
+
+Together roughly 250–350 fewer lines of engine and driver code (10–12%), and new kinds of card, question or targeted effect each touch one place.
 
 ---
 
@@ -1311,10 +1342,10 @@ stateDiagram-v2
 | **4d** ✅ | **Choices**: "you may …", "K.O. up to 1 …", chosen targets on either side, the order of simultaneous triggers | see [4d in detail](#4d-in-detail) | `Pending` with a continuation; pausable phases and battle steps (C1); owner-aware helpers (C5) | see the plan |
 | **4e** ✅ | **Costs, once per turn, [Activate: Main], deck and hand effects** | see [4e in detail](#4e-in-detail) | Instance ids outside the board (C4) only if a cost needs them | see the plan |
 | **4f** ✅ | **Events**, **Stages**, life **[Trigger]** | see [4f in detail](#4f-in-detail) | a place for a card that's in no area (10-1-5-3); damage that can pause | see the plan |
-| **Cleanup** | **No new behaviour:** C13–C15 and a review of the rest of the code | see [Code-level issues](#code-level-issues) | none | the existing property tests and planted bugs |
+| **Cleanup** | **No new behaviour:** the seven steps of the [cleanup plan](#cleanup-plan) (C13–C15 included) | see the plan | none | the existing property tests and planted bugs |
 | **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values, validated into `ValidDeck` (R4). Deck-construction text (5-1-2-4) plugs into `maxCopies`. | none | each real card's abilities against its text. Deck validation. |
 
-4a–4f are done, plus card identity (types and attributes). **The cleanup step is next** (see [Code-level issues](#code-level-issues)), then 4g.
+4a–4f are done, plus card identity (types and attributes). **The cleanup is next** (see the [cleanup plan](#cleanup-plan)), then 4g.
 
 ### 4c in detail
 
