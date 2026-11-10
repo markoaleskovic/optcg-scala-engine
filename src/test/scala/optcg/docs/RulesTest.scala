@@ -22,6 +22,16 @@ class RulesTest extends munit.FunSuite:
     val missing = cited.keys.filterNot(n => rules.exists(_.covers(n))).toList.sortBy(RuleNumber(_))(RuleNumber.order)
     assert(missing.isEmpty, missing.map(n => s"$n (cited in ${cited(n).mkString(", ")})").mkString("no row for: ", "; ", ""))
 
+  test("every numbered rule of the rulebook has a row: the rule list is exhaustive"):
+    val missing = ruleBook.filterNot(n => rules.exists(_.covers(n)))
+    assert(missing.isEmpty, missing.mkString(s"rules of v$ruleBookVersion with no row: ", ", ", ""))
+
+  test("every number in a row is a rule of the rulebook, and no rule has two rows"):
+    val named = rules.flatMap(_.numbers.split(", ").toList.flatMap(_.split(" to ")))
+    assertEquals(named.filterNot(ruleBook.contains), Nil)
+    val twice = ruleBook.filter(n => rules.count(_.covers(n)) > 1)
+    assert(twice.isEmpty, twice.map(n => s"$n in ${rules.filter(_.covers(n)).map(_.numbers).mkString(" and ")}").mkString("; "))
+
   test("the README's rule tables are up to date (run: scala-cli run . --main-class optcg.docs.regenTables)"):
     assertEquals(regenerate(readme), Right(readme))
 
@@ -32,6 +42,8 @@ class RulesTest extends munit.FunSuite:
       assert(chapters.contains(r.chapter), s"no chapter title for ${r.numbers}")
       assert(!List(r.numbers, r.says, r.means, r.how).exists(_.contains("|")), s"'|' in ${r.numbers}")
       assert(r.phases.nonEmpty, s"no phase for ${r.numbers}")
+      // a rule with nothing to implement is only in "All rules", never in a phase's table
+      assert((r.status == Status.NoCode) == (r.phases == Seq(Phase.Definitions)), s"NoCode goes with Definitions: ${r.numbers}")
 
   test("a row covers its listed numbers and everything inside an \"a to b\" range, nothing else"):
     val row = Rule("3-8, 3-8-3 to 3-8-5-1", "", "", Status.Done, "", Phase.P4f)

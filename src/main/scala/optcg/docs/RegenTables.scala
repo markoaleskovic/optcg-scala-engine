@@ -42,7 +42,8 @@ def markCounts: String =
     s"| ${Status.Done.mark} | implemented | ${count(Status.Done)} |",
     s"| ${Status.Partial.mark} | partly implemented or simplified (the cell says what's missing) | ${count(Status.Partial)} |",
     s"| ${Status.Planned.mark} | planned (the cell says when) | ${count(Status.Planned)} |",
-    s"| ${Status.NotPlanned.mark} | not implemented and not planned yet | ${count(Status.NotPlanned)} |"
+    s"| ${Status.NotPlanned.mark} | not implemented and not planned yet | ${count(Status.NotPlanned)} |",
+    s"| ${Status.NoCode.mark} | nothing to implement: a heading, a definition, or something that doesn't affect play | ${count(Status.NoCode)} |"
   ).mkString("\n")
 
 def chapterTables: String =
