@@ -14,7 +14,7 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | about 2800 lines of engine/driver code, about 4070 lines of tests (437 tests) |
+| Size | about 2800 lines of engine/driver code, about 4070 lines of tests (442 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
 | Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) in progress: steps 1–5 of 6 done ([Main] Events, adding DON!! from the DON!! deck; [Counter] Events; Stages; life [Trigger]; "Play this card" and "activate this card's [Main]"). |
 
 ```mermaid
@@ -48,6 +48,7 @@ flowchart LR
 ```sh
 scala-cli run . -- 7      # play a hot-seat game with seed 7 (default seed: 11)
 scala-cli test .          # run the test suite
+scala-cli run . --main-class optcg.docs.regenTables   # rewrite the README's rule tables from Rules.scala
 ```
 
 The driver prints the board and a numbered list of every legal action. Type a number to choose an action, or `q` (or Ctrl-D) to quit. The game opens with setup: the coin-flip winner picks going first or second, then each player keeps or mulligans their hand. During setup the prompt is the deciding player's. During a battle, the prompt and the hand shown switch to the defender. Cards show their text under them (e.g. `[On Play] Draw 1 card.`), and after each action the driver prints a short log of what happened, built from the engine's events (`· P1 plays Navigator [c7]`, `· P1 draws 1 card`). When an effect needs a decision, a `DECISION for P…` line explains it and the numbered options are the answers: yes/no, which card to choose (from either side, with its owner), or which of your simultaneous effects resolves first. The prompt switches to whoever must decide. At the end, the driver prints the seed and the full action history, which together reproduce the game exactly.
@@ -75,7 +76,7 @@ Numbers like `7-1-2-1` in code comments, tests and this README are rule numbers 
 | Version | **1.2.1**, last updated 8/28/2026 |
 | Source | [official PDF](https://en.onepiece-cardgame.com/pdf/rule_comprehensive.pdf), also mirrored at [onepiece.gg](https://onepiece.gg/rules/comprehensive-rules/) |
 | Checked | all 171 rule numbers cited in `src/` exist in v1.2.1 (checked mechanically on 2026-11-10). Each one was looked up in the rules when its code was written. |
-| Full list | **[All rules](#all-rules)** at the end: every rule the engine follows or plans to, what it means for the engine, and whether it's implemented. Every rule table in this README is generated from `docs/rules/rules_data.py` by `python3 docs/rules/regen_tables.py`: edit the list, not the tables. |
+| Full list | **[All rules](#all-rules)** at the end: every rule the engine follows or plans to, what it means for the engine, and whether it's implemented. Every rule table in this README is generated from the list in `src/main/scala/optcg/docs/Rules.scala` by `scala-cli run . --main-class optcg.docs.regenTables`: edit the list, not the tables. `RulesTest` fails if a rule number cited in `src/` has no row, or if the tables are out of date. |
 
 **Reading a number.** Each dash goes one level deeper, from chapter down to a single rule:
 
@@ -110,7 +111,7 @@ Numbers like `7-1-2-1` in code comments, tests and this README are rule numbers 
 1. Update the version above.
 2. List every cited number with `grep -ohE "\b[0-9]{1,2}(-[0-9]+)+\b" -r src | sort -u`.
 3. Check each one against the new PDF. Numbers can shift between versions.
-4. Update `docs/rules/rules_data.py` to match and run `python3 docs/rules/regen_tables.py`.
+4. Update `src/main/scala/optcg/docs/Rules.scala` to match and run `scala-cli run . --main-class optcg.docs.regenTables`. `RulesTest` lists any cited number without a row.
 
 ---
 
@@ -178,7 +179,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `PlayStage(cardId)`, `Attack`, `AttachDon`, `Activate(ref, index)`, `ActivateEvent(cardId)`, `Counter(cardId, target)`, `Block(instanceId)`, `NoBlock`, `NoCounter`, `Yes`, `No`, `Select(owner, ref)`, `DoneSelecting`, `ResolveFirst(index)`, `Pick(index)`, `PlaceNext(index)`, `ReturnDon(from)`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
 | | `GameError.scala` | `GameError` enum |
 | `optcg.driver` | `Main.scala`, `Render.scala`, `CardText.scala`, `SampleDecks.scala` | text driver with an event log, card text built from ability data, and a legal 50-card red sample deck (18 card numbers: a card for every timing, permanent effects, and a card for each 4e feature) |
-| `docs/rules` | `rules_data.py`, `regen_tables.py` | the rule list behind every rule table in this README (what each rule says, what it means for the engine, whether and how it's implemented), and the script that rewrites those tables from it |
+| `optcg.docs` | `Rules.scala`, `RegenTables.scala` | the rule list behind every rule table in this README (`Rule` rows with a `Status` and `Phase` enum: what each rule says, what it means for the engine, whether and how it's implemented) and `regenTables`, which rewrites those tables from it. Not part of the engine; `project.scala` pins the driver as the main class so `scala-cli run .` still plays |
 
 ---
 
@@ -830,6 +831,16 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest`: the deck is legal, and 15 random games with it finish, accept every listed action, keep all 50 cards and reach all three kinds of decision.
 - A scripted driver session played a full game, including a player returning their own character.
 
+### Rule tables from Scala (`ea3fac7`)
+**What:** the rule list and its table generator are Scala now (`optcg.docs`), checked by a test. 442 tests.
+**Why:** a Python script was the only non-Scala code in the project, needed a second toolchain, and its statuses were unchecked strings.
+**How:**
+- `Rules.scala` holds the rows as typed data: `Rule(numbers, says, means, status, how, phases*)` with `Status` (✅ ⚠️ ⏳ ❌) and `Phase` enums, so a typo in a status or phase doesn't compile. `RegenTables.scala` has a pure `regenerate(readme): Either[String, String]` and the `regenTables` main that reads and writes the file.
+- `RulesTest` checks that every rule number cited in `src/` has a row, that the README's tables match the list, that rows are well-formed, how a row's "a to b" range covers numbers, and the README markup check that used to be run by hand (no raw `<Tag>` text or single `~` outside code).
+- **Found at once:** 10 rule numbers cited in 4f code had no row (2-2-6, 3-8, 4-6-2, 8-5-2, 8-5-4, 10-1-5-1 to 10-1-5-3, 10-2-3-1, 10-2-3-1-1). Each belonged to an existing row and was folded into it.
+- Four planted problems were caught: a cited rule's row deleted, a row edited without regenerating, a raw `<Strike>` back in the README, a range's end excluded.
+- `project.scala` now pins `optcg.driver.play` as the main class, since the project has a second `@main`.
+
 ### Phase 4f step 5: [Trigger] effects that use the card (`24f07b7`)
 **What:** "Play this card" and "Activate this card's [Main] effect" as [Trigger]s. 437 tests.
 **How:**
@@ -837,7 +848,7 @@ The deck rules are in [Deck validation](#deck-validation).
 - Two `if from == Zone.Hand` checks in `startMove` (who chooses, whether choosing none is allowed) became an exhaustive match, `isSecret`, after step 3's lesson: they were right for the new zone, but only by luck.
 - The test deck has "Play this card" on a Character and a Stage and "activate this card's [Main]" on an Event; the trigger deck also has "Play this card". The random games use them 10 times, and the trigger deck reaches the full-board question from no area.
 - Seven planted bugs were caught. "Played rested" survived at first, because no test checked a [Trigger]-played card enters active; a 3-7-5 check now catches it.
-- The rule tables' source moved into the repo (`docs/rules/`), rebuilt from the README itself after the scratchpad copy was lost; regenerating gives back the README unchanged.
+- The rule tables' source moved into the repo, rebuilt from the README itself after the scratchpad copy was lost; regenerating gave back the README unchanged. (It was a Python script at first; see the next entry.)
 
 ### Phase 4f step 4: life [Trigger] (`003fe37`)
 **What:** a life card with [Trigger] can be revealed and activated instead of going to the hand. 428 tests.
@@ -1076,6 +1087,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
 | `DeterminismTest` | 8 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change, a board-flooding deck reaches full-board plays and keeps every rule, a deck of [Trigger]s and Double Attack reaches paused damage and keeps every rule |
 | `EventTest` | 6 | new turn (start, draw, DON!!), DON!! cap, first turn, leader damage with Double Attack, Banish, 1 and 0 life |
+| `RulesTest` (`optcg.docs`) | 5 | every cited rule number has a row, the README's rule tables are up to date, rows are well-formed, "a to b" ranges, no raw `<Tag>` text or single `~` in the README |
 | `RenderTest` (`optcg.driver`) | 17 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text, hand and trash text, play-by-effect text, cost text, [Once Per Turn] text, [Activate: Main] text and action, Event and add-DON!! text, [Counter] text and the defender's action, Stage text, action, board line and log, [Trigger] text, question and answers, [Trigger] card-effect text |
 | `SampleDeckTest` (`optcg.driver`) | 2 | the sample deck is legal; random games with it finish cleanly and reach all eight kinds of decision |
 | `CardTextTest` (`optcg.driver`) | 6 | card text for abilities, combined effects, permanent effects, leaders, the type line and attributes |
