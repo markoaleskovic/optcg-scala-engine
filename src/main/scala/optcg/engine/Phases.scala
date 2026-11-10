@@ -40,21 +40,5 @@ def finishTurn(state: GameState): Outcome =
   val nextPlayerState = expire(state, Duration.ThisTurn).copy(turn = opponent(state.turn), usedOnce = Set.empty)
   enterPhase(Phase.Refresh, nextPlayerState)
 
-def updatePlayer(state: GameState, id: PlayerId)(f: Player => Player): GameState = 
-  val updated = f(state.players(id))
-  state.copy(players = state.players.updated(id, updated))
-
-def updateActive(state: GameState)(f: Player => Player): GameState = 
-  updatePlayer(state, state.turn)(f)
-
-def updateOpponent(state: GameState)(f: Player => Player): GameState =
-  updatePlayer(state, opponent(state.turn))(f)
-
 // Turn 1 is always the first player's first turn: no draw (6-3-1), and 1 DON!! (6-4-1)
 def isFirstTurn(state: GameState): Boolean = state.turnCount == 1
-
-def opponent(id: PlayerId): PlayerId = id match
-  case PlayerId.P1 => PlayerId.P2
-  case PlayerId.P2 => PlayerId.P1
-
-
