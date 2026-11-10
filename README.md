@@ -17,7 +17,7 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
 | Size | about 3010 lines of engine, driver and catalog code, about 4390 lines of tests (478 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 done (4a–4g): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) is done: cards in a compile-checked catalog, decks in the simulator's text format, deck-construction text, [Rush: Character] (every keyword of chapter 10 is implemented), and a gap list of what the rules define that the engine can't do yet. Next: not decided yet (see the end of the [Phase 4 plan](#phase-4-plan-effects)). |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 done (4a–4g): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) is done: cards in a compile-checked catalog, decks in the simulator's text format, deck-construction text, [Rush: Character] (every keyword of chapter 10 is implemented), and a gap list of what the rules define that the engine can't do yet. Next: Phase 5, per-player views (see the [Phase 5 plan](#phase-5-plan-per-player-views)). |
 
 ```mermaid
 flowchart LR
@@ -39,9 +39,10 @@ flowchart LR
 9. [Known problems and rule deviations](#known-problems-and-rule-deviations)
 10. [Deck validation](#deck-validation)
 11. [Phase 4 plan: effects](#phase-4-plan-effects)
-12. [Critical constraints and risks](#critical-constraints-and-risks)
-13. [Beyond Phase 4](#beyond-phase-4)
-14. [All rules](#all-rules)
+12. [Phase 5 plan: per-player views](#phase-5-plan-per-player-views)
+13. [Critical constraints and risks](#critical-constraints-and-risks)
+14. [Beyond Phase 4](#beyond-phase-4)
+15. [All rules](#all-rules)
 
 ---
 
@@ -1327,7 +1328,7 @@ The rule list's ❌ rows (see [All rules](#all-rules)) are what the *rules* defi
 | C7 | **Statuses never expire.** `Status` has 4 cases, only `CantAttack` is read, and nothing ever removes a status. | Phase 4 needs durations ("until end of turn", "during your opponent's next turn"). |
 | C8 | ~~`legalActions` and `step` validate separately, and only *legal ⇒ accepted* is tested.~~ **Fixed:** `DeterminismTest` also checks *illegal ⇒ rejected* over about 291,000 generated actions. | They still validate separately, but any drift now fails a test. New `Action` cases must be added to `candidateActions`. |
 | C9 | **No public API boundary.** Every helper is a public top-level `def` in `optcg.engine`. | The driver could start depending on internals. Consider `private[engine]` for helpers. |
-| C10 | **Perfect information.** `GameState` holds everything, including hands and deck order, and the driver shows both boards plus the acting player's hand. | That's fine for hot seat. A bot, a network client or a UI needs a per-player *view* that hides secret information. |
+| C10 | **Perfect information.** `GameState` holds everything, including hands and deck order, and the driver shows both boards plus the acting player's hand. | That's fine for hot seat. A bot, a network client or a UI needs a per-player *view* that hides secret information. Planned: [Phase 5](#phase-5-plan-per-player-views). |
 | C11 | **Replay log is `toString` output.** | It's readable but not parseable. A real replay file needs a serializer. |
 | C12 | An empty `project/` directory is left over in the root. | Harmless (git ignores empty directories). It can be deleted. |
 | C13 | **Repeated "pick a few" logic.** `ChooseTargets`, `Search` and `ChooseCards` each check candidates, the chosen list, the minimum and the maximum, once in `pendingStep` and again in `pendingActions`: six copies of one rule. | A generic `Selection[A](candidates, chosen, min, max)` with `options`, `pick`, `canStop` and `full` would hold that rule once, for targets (`A = Chosen`) and card positions (`A = Int`) alike. |
@@ -1494,7 +1495,7 @@ stateDiagram-v2
 | **Cleanup** ✅ | **No new behaviour:** the seven steps of the [cleanup plan](#cleanup-plan) (C13–C15 included) | see the plan | none | the existing property tests and planted bugs |
 | **4g** ✅ | **Card catalog and deck lists** | see [4g in detail](#4g-in-detail) | none | see the plan |
 
-4a–4g and the [cleanup](#cleanup-plan) are done, plus card identity (types and attributes): **Phase 4 is complete.** What comes next isn't decided yet. The candidates: the ❌ rows in [All rules](#all-rules), the [card effects not supported yet](#card-effects-not-supported-yet), and the ideas in [Beyond Phase 4](#beyond-phase-4).
+4a–4g and the [cleanup](#cleanup-plan) are done, plus card identity (types and attributes): **Phase 4 is complete.** Next is the [Phase 5 plan: per-player views](#phase-5-plan-per-player-views). Later candidates: the ❌ rows in [All rules](#all-rules), the [card effects not supported yet](#card-effects-not-supported-yet), and the ideas in [Beyond Phase 4](#beyond-phase-4).
 
 ### 4c in detail
 
@@ -1675,6 +1676,74 @@ stateDiagram-v2
 | 5 | **Effect gap list:** effect families real cards use that the engine doesn't support yet, as rows in the rule list | ✅ `44c7c85` |
 | 6 | **README:** a 4g summary, 4g and Phase 4 marked done | ✅ |
 
+## Phase 5 plan: per-player views
+
+**Goal:** each player gets a *view* of the game: everything the rules let them see, and nothing else (C10). The engine itself won't face users. An API in front of it will send views to GUIs, AIs and other clients, and step the real state with the actions they send back. The view is the only thing that should ever leave the engine.
+
+```scala
+val v = viewFor(state, P2)   // all a bot or client ever gets
+val a = bot(v)               // picks from v.legal
+step(state, a)               // the API keeps the real state and steps it
+```
+
+**What each player may see:**
+
+| Thing | Owner sees | Opponent sees | Rule |
+|---|---|---|---|
+| Leader, Characters, Stage, trash, DON!!, the battle, power changes, triggers waiting | ✅ | ✅ | 3-1-5: open areas |
+| Hand | the cards | the count | 3-4-2, 3-4-3 |
+| Deck, Life | the count | the count | 3-2-2, 3-10-2, 3-1-4 |
+| Cards looked at in a search | the cards | the count | 11-3-1 |
+| The order of cards placed on the deck | the order | nothing | 3-1-8 |
+| The seed | ❌ | ❌ | it would predict every later shuffle |
+
+Events don't change: they already carry no hidden information (a draw says how many, damage says how many life cards; every event that names cards names open or revealed ones, 11-2-1). Only the state leaks today.
+
+**Decisions:**
+- **A separate type, not a blanked-out state.** A client gets a `PlayerView`, never a `GameState`. The compiler then stops it from reading the opponent's hand or stepping a view. A blanked `GameState` would need a placeholder "hidden card" that every engine function has to handle, and could be stepped by mistake.
+- **`players` has the same shape as in `GameState`**, so card references (`CardRef.Leader` of a player, `Char(id)`) resolve the same way, and `Render` ports almost line by line.
+- **One type for a zone seen by one player** (`Cards`: the cards, or only how many), used for hand, deck and Life alike. Face-up Life (3-10-2-1) later is just `Shown` for those cards.
+- **One place decides what's secret in a question:** an exhaustive match over `Question` in `viewFor`. Four questions hide something from the other player: `Search` (the cards looked at), `PlaceCards` (which cards and their order), `ChooseCards` from a hand, and the life-card question (the card). The rest are open to both. A new `Question` won't compile until someone decides whether it hides anything.
+- **Every life card asks.** Today the engine only pauses when the life card has a [Trigger], so the other player learns "that card has a [Trigger]" from the pause alone, and over a game that no-trigger cards never pause (perhaps the deck has no [Trigger] cards at all). A player at a table may look at any life card for as long as they like. So every life card taken by damage asks its owner. "Activate [Trigger]" is offered only for a card that has one, "add to hand" always. The other player sees the same question either way. [Banish] trashes the card without asking (10-1-3-1), which is public anyway.
+- **A view is what you can see now, not what you remember.** A card revealed into the opponent's hand earlier is only counted afterwards. Remembering it is the client's job, from the events it already got.
+- **The text driver shows only views**: the acting player's, through `viewFor(state, actingPlayer(state))`. So `Render` can't reach the opponent's hand. When the deciding player changes (e.g. the defender's Counter Step), it shows a "pass to P2, press Enter" screen before the new player's hand. That's for hot seat only; a real API decides itself who gets which view when.
+
+**The types** (sketch):
+
+```scala
+// a zone as one player sees it: the cards, or only how many there are
+enum Cards:
+  case Shown(cards: List[Card])
+  case Hidden(count: Int)
+
+case class SideView(leader: InPlay[Leader], board: List[CardInPlay], stage: Option[StageInPlay],
+                    trash: List[Card], don: Int, activeDon: Int, resolving: Option[Card],
+                    hand: Cards, deck: Cards, life: Cards)
+
+case class PlayerView(viewer: PlayerId, players: Map[PlayerId, SideView],
+                      turn: PlayerId, phase: Phase, turnCount: Int, result: Option[GameResult],
+                      battle: Option[Battle], modifiers: List[Modifier], queue: List[TriggerGroup],
+                      acting: PlayerId, pending: Option[PendingView],
+                      legal: List[Action]) // the viewer's legal actions; empty when it's not their move
+
+enum PendingView:
+  case Open(p: Pending)                                // the decider, or anyone when nothing in it is secret
+  case Secret(decider: PlayerId, what: SecretQuestion) // the other player: who decides, and about what
+```
+
+**Sub-steps:**
+
+| # | Step | Tests | Status |
+|---|---|---|---|
+| 1 | **Every life card asks:** the life-card question for every card taken by damage (not with [Banish]); "Activate [Trigger]" only when the card has one | a card without [Trigger] asks with only "add to hand"; [Banish] doesn't ask; [Double Attack] asks twice; existing tests that deal damage answer the question | next |
+| 2 | **Zones:** `Cards`, `SideView`, `PlayerView`, `viewFor(state, viewer)` with `legal` | own hand shown, the opponent's only counted; decks and Life counted for both; no seed; `legal` is `legalActions` for the acting player and empty for the other | |
+| 3 | **Questions:** `PendingView`, `SecretQuestion` | a search is open to the decider and only a count to the other; the same for the life card, trashing from hand and placing cards; target choices are open to both; the other player's view of a life-card question is the same with or without a [Trigger] | |
+| 4 | **Scramble test**, the main guard: for every state of 20 random games and both players, shuffle what that player can't see (the opponent's hand, deck and Life mixed together with their sizes kept, the viewer's own deck and Life, the seed) and check the view doesn't change | fails if any part of the view, `legal` included, depends on something hidden | |
+| 5 | **Driver:** `Render` takes a `PlayerView`; the driver shows the acting player's view, and a "pass to P2" screen when the deciding player changes | `RenderTest` on views; a secret question reads like "P2 is looking at the top 5 cards of their deck" | |
+| 6 | **README and rule list:** C10 fixed; 3-1-5, 3-1-8, 11-3-1 ⚠️ → ✅; new rows 3-1-4, 3-2-2, 3-4-2/3-4-3, 3-10-2; a views section; a Phase 5 summary | `RulesTest` | |
+
+**Known leaks that stay:** that a decision is pending, and who makes it, is visible to both players (a real table shows that too). A choice the engine makes by itself because there's only one way to make it (`forcedPick`, e.g. trashing from a hand of identical cards) skips the pause. That only tells the other player something the event right after reveals anyway.
+
 ## Critical constraints and risks
 
 **Constraints the design must keep:**
@@ -1693,7 +1762,7 @@ stateDiagram-v2
 | **Simultaneous triggers.** Several abilities fire on the same event. | The turn player's effects resolve first, in an order they choose. Make that order choice a `Pending` too. |
 | **Replacement effects** ("if this would be K.O.'d, … instead") have to act *before* an event happens, not after. | Split actions into "would happen" and "happened" events. Design this in 4c even if it's only implemented later. |
 | **Effect loops.** Two abilities that keep triggering each other. | Keep the `maxSteps` cap in random playouts, and assert the game still finishes. |
-| **Hidden information.** Search effects ("look at the top 5, reveal up to 1") give one player private choices about deck contents. | Hide secret cards in per-player views (C10). Shuffles afterwards go through `withRng`. |
+| **Hidden information.** Search effects ("look at the top 5, reveal up to 1") give one player private choices about deck contents. | Hide secret cards in per-player views (C10, [Phase 5](#phase-5-plan-per-player-views)). Shuffles afterwards go through `withRng`. |
 | **Rule accuracy.** Card rulings and errata change over time. | Name tests after the rule they check, and keep a version on card data. |
 | **Card data rights.** Real card names and text belong to the game's publisher. | Fine for a personal project. Don't redistribute card text or images if the project is ever published. |
 | **Performance** with `List` (`:+` is O(n)). | Irrelevant for humans and the current tests. Only revisit if a search-based bot needs millions of steps. Measure first. |
@@ -1706,7 +1775,7 @@ None of this is committed to; it's a list of ideas.
 
 - **Replay files:** seed + serialized action list, loaded back by the driver.
 - **A simple bot:** random or greedy over `legalActions`, with its own seeded RNG, like `DeterminismTest` already uses.
-- **Per-player views** (C10), needed for any bot, network play or UI.
+- **Per-player views** (C10), needed for any bot, network play or UI: now [Phase 5](#phase-5-plan-per-player-views).
 - **Other front ends:** a web UI or network server, built as new imperative shells around the same `step` function.
 
 ---
