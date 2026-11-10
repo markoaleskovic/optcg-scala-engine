@@ -162,3 +162,9 @@ class ViewTest extends EngineSuite:
     val (can, cant) = (offered(List(navy)), offered(List(vanilla)))
     assertEquals(viewFor(can, P2), viewFor(cant, P2))
     assertEquals((viewFor(can, P1).legal, viewFor(cant, P1).legal), (List(Action.Yes, Action.No), List(Action.No)))
+
+  test("power is in the view, as the engine calculates it, the same for both players"):
+    val s = game.copy(modifiers = List(Modifier(P1, CardRef.Char("p1a"), 2000, Duration.ThisTurn)))
+    for viewer <- PlayerId.values do
+      val power = viewFor(s, viewer).players(P1).power
+      assertEquals(power, Map(CardRef.Leader -> powerOf(s, P1, CardRef.Leader).get, CardRef.Char("p1a") -> 5000))

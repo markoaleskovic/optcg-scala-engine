@@ -3,6 +3,9 @@ package optcg.driver
 import optcg.model.*
 import optcg.engine.*
 
+// Everything here works on one player's view (engine.viewFor), never on the GameState, so the text
+// driver can't show a player anything the rules hide from them (C10).
+
 // Sorted by declaration order, so the output never depends on Set iteration order
 def showKeywords(ks: Set[Keyword]): String =
   ks.toList.sortBy(_.ordinal).map {
@@ -31,20 +34,24 @@ def textLines(c: Card, indent: String): List[String] = cardText(c).map(indent + 
 // Display only. A ref or power that can't be found is shown as an obvious marker, never a plausible value.
 def missing(id: String): String = s"<missing $id>"
 
-def showRef(p: Player, ref: CardRef): String = ref match
+def showRef(p: CardsInPlay, ref: CardRef): String = ref match
   case CardRef.Leader => s"Leader ${p.leader.card.name}"
   case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => s"${c.card.name} [$id]").getOrElse(missing(id))
   case CardRef.Stage(id) => p.stage.filter(_.instanceId == id).map(s => s"Stage ${s.card.name} [$id]").getOrElse(missing(id))
 
-def showPower(state: GameState, owner: PlayerId, ref: CardRef): String =
-  powerOf(state, owner, ref).fold(missing("power"))(_.toString)
+def showPower(v: PlayerView, owner: PlayerId, ref: CardRef): String =
+  v.players(owner).power.get(ref).fold(missing("power"))(_.toString)
+
+// The question as the viewer sees it in full: always, for the player answering it
+def openQuestion(v: PlayerView): Option[Pending] = v.pending.collect { case PendingView.Open(p) => p }
 
 
-def describe(state: GameState, action: Action): String =
-  val me = state.players(state.turn)
-  val foe = state.players(opponent(state.turn))
-  def nameIn(hand: List[Card], id: String) = hand.find(_.id == id).map(_.name).getOrElse(missing(id))
-  val question = state.pending.map(_.question)
+// An action of the viewer's, described from their view (the actions in `v.legal`)
+def describe(v: PlayerView, action: Action): String =
+  val me = v.players(v.turn)
+  val foe = v.players(opponent(v.turn))
+  def nameIn(hand: Cards, id: String) = hand.shown.find(_.id == id).map(_.name).getOrElse(missing(id))
+  val question = openQuestion(v).map(_.question)
   action match
     case Action.EndTurn           => "End turn"
     case Action.PlayCharacter(id, None)      => s"Play ${nameIn(me.hand, id)}"
@@ -54,14 +61,14 @@ def describe(state: GameState, action: Action): String =
     case Action.AttachDon(t)      => s"Attach DON!! to ${showRef(me, t)}"
     case Action.ActivateEvent(id) =>
       // [Main] for the turn player outside a battle, [Counter] for the defender in one
-      val user   = state.players(actingPlayer(state))
-      val timing = if state.battle.isDefined then Timing.Counter else Timing.Main
-      user.hand.collectFirst { case e: Event if e.id == id => e }.fold(s"Activate ${missing(id)}") { e =>
+      val user   = v.players(v.acting)
+      val timing = if v.battle.isDefined then Timing.Counter else Timing.Main
+      user.hand.shown.collectFirst { case e: Event if e.id == id => e }.fold(s"Activate ${missing(id)}") { e =>
         val text = eventAbility(e, timing).fold("")(a => ": " + showAbility(a, "This Event"))
         s"Activate the Event ${e.name}$text"
       }
     case Action.Activate(ref, i)  =>
-      val text = abilitiesOf(state, state.turn, ref).flatMap(_.lift(i)).fold(s"ability ${i + 1}")(showAbility(_, selfName(ref)))
+      val text = abilitiesIn(me, ref).flatMap(_.lift(i)).fold(s"ability ${i + 1}")(showAbility(_, selfName(ref)))
       s"Activate ${showRef(me, ref)}: $text"
     case Action.Attack(a,t)       => s"Attack ${showRef(foe, t)} with ${showRef(me, a)}"
     case Action.Counter(id, t)    => s"Counter with ${nameIn(foe.hand, id)} on ${showRef(foe, t)}"
@@ -72,7 +79,7 @@ def describe(state: GameState, action: Action): String =
     case Action.GoSecond          => "Go second"
     case Action.KeepHand          => "Keep hand"
     case Action.Mulligan          => "Mulligan (redraw 5)"
-    case Action.Yes               => state.pending.map(p => (p.question, p.rest)) match
+    case Action.Yes               => openQuestion(v).map(p => (p.question, p.rest)) match
       case Some((Question.YesNo(effect, _), rest)) => s"Yes: ${showEffect(effect, selfName(rest.source))}"
       case Some((Question.LifeCard(card, _), _)) =>
         s"Yes: reveal ${card.name} and activate its [Trigger]: ${card.trigger.fold("")(showEffect(_, "This card"))}"
@@ -81,8 +88,8 @@ def describe(state: GameState, action: Action): String =
       case Some(Question.LifeCard(card, _)) => s"${if card.trigger.isDefined then "No: add" else "Add"} ${card.name} to your hand"
       case _                                      => "No"
     case Action.Select(owner, ref) => question match
-      case Some(_: Question.ChooseTrashToPlay) => s"Trash ${showRef(state.players(owner), ref)} to make room"
-      case _                                   => s"Choose ${showRef(state.players(owner), ref)} ($owner)"
+      case Some(_: Question.ChooseTrashToPlay) => s"Trash ${showRef(v.players(owner), ref)} to make room"
+      case _                                   => s"Choose ${showRef(v.players(owner), ref)} ($owner)"
     case Action.DoneSelecting      => "Done choosing"
     case Action.Pick(i)            => question match
       case Some(q: Question.Search) => q.looked.lift(i).fold(s"Take card ${i + 1}")(c => s"Take ${c.name} [${c.id}] (card ${i + 1} from the top)")
@@ -92,26 +99,26 @@ def describe(state: GameState, action: Action): String =
       case Some(q: Question.PlaceCards) =>
         q.remaining.lift(i).fold(s"Place card ${i + 1} next")(c => s"Place ${c.name} [${c.id}] next (${placeWord(q.to)})")
       case _ => s"Place card ${i + 1} next"
-    case Action.ReturnDon(from)    => s"Return a DON!! ${donFromWord(state.players(actingPlayer(state)), from)}"
+    case Action.ReturnDon(from)    => s"Return a DON!! ${donFromWord(v.players(v.acting), from)}"
     case Action.ResolveFirst(i)    => question match
       case Some(Question.OrderTriggers(options)) =>
-        options.lift(i).fold(s"Resolve option $i first")(t => s"Resolve first: ${showTrigger(state, t)}")
+        options.lift(i).fold(s"Resolve option $i first")(t => s"Resolve first: ${showTrigger(v, t)}")
       case _ => s"Resolve option $i first"
 
-def renderPlayer(state: GameState, id: PlayerId): String =
-  val p = state.players(id)
+def renderPlayer(v: PlayerView, id: PlayerId): String =
+  val p = v.players(id)
   val leaderLine = 
-    s"$id ${showRef(p, CardRef.Leader)} ${showPower(state, id, CardRef.Leader)}${showKeywords(p.leader.card.keywords)}" + 
+    s"$id ${showRef(p, CardRef.Leader)} ${showPower(v, id, CardRef.Leader)}${showKeywords(p.leader.card.keywords)}" + 
       (if p.leader.rested then " (rested)" else "")
   val leaderText = (showIdentity(p.leader.card) match { case "" => Nil; case t => List(s"   $t") }) ++ textLines(p.leader.card, " ")
-  val stats = s" Life ${p.life.size} Deck ${p.deck.size} Trash ${p.trash.size} DON ${p.activeDon}/${p.don}"
+  val stats = s" Life ${p.life.size} Deck ${p.deck.size} Hand ${p.hand.size} Trash ${p.trash.size} DON ${p.activeDon}/${p.don}"
   val board = p.board.map { c => 
     val flags = List(
       Option.when(c.rested)("rested"),
       Option.when(c.playedThisTurn)("new"),
       Option.when(c.attachedDon > 0)(s"+${c.attachedDon} DON")
     ).flatten.mkString(", ")
-    s"  [${c.instanceId}] ${c.card.name} ${showPower(state, id, CardRef.Char(c.instanceId))}${showKeywords(c.card.keywords)} $flags" ::
+    s"  [${c.instanceId}] ${c.card.name} ${showPower(v, id, CardRef.Char(c.instanceId))}${showKeywords(c.card.keywords)} $flags" ::
       textLines(c.card, "  ")
   }.flatten
   val stage = p.stage.toList.flatMap { s =>
@@ -120,8 +127,9 @@ def renderPlayer(state: GameState, id: PlayerId): String =
   (leaderLine :: leaderText ++ (stats :: board) ++ stage).mkString("\n")
 
 
-// One log line per event, read against the state after the step (the K.O. carries its own snapshot)
-def describeEvent(after: GameState, e: GameEvent): String =
+// One log line per event, read against a view after the step (the K.O. carries its own snapshot).
+// Events hold nothing secret (see GameEvent), so any player's view will do.
+def describeEvent(after: PlayerView, e: GameEvent): String =
   def name(owner: PlayerId, ref: CardRef) = showRef(after.players(owner), ref)
   def cards(n: Int) = s"$n card${if n == 1 then "" else "s"}"
   e match
@@ -158,13 +166,13 @@ def describeEvent(after: GameState, e: GameEvent): String =
       s"$p loses ${cards(n)} of life${if banished then " to the trash (Banish)" else " to hand"}"
 
 // "Guard [c3]: [On Block] This Character gains ..." (a K.O.'d source is shown from its snapshot)
-def showTrigger(state: GameState, t: Trigger): String =
+def showTrigger(v: PlayerView, t: Trigger): String =
   val (where, self) = t.source match
-    case TriggerSource.InPlay(ref) => (showRef(state.players(t.controller), ref), selfName(ref))
+    case TriggerSource.InPlay(ref) => (showRef(v.players(t.controller), ref), selfName(ref))
     case TriggerSource.KOd(card)   => (s"${card.card.name} [${card.instanceId}] (K.O.'d)", "This Character")
   s"$where: ${showAbility(t.ability, self)}"
 
-def donFromWord(p: Player, from: DonSource): String = from match
+def donFromWord(p: CardsInPlay, from: DonSource): String = from match
   case DonSource.CostActive  => "from the cost area (active)"
   case DonSource.CostRested  => "from the cost area (rested)"
   case DonSource.Given(ref)  => s"given to ${showRef(p, ref)}"
@@ -173,6 +181,12 @@ def zoneWord(z: Zone): String = z match
   case Zone.Hand   => "hand"
   case Zone.Trash  => "the trash"
   case Zone.NoArea => "its [Trigger]"
+
+def destinationWord(to: Destination): String = to match
+  case Destination.Hand       => "to add to hand"
+  case Destination.Trash      => "to trash"
+  case Destination.DeckBottom => "to place at the bottom of the deck (in the order chosen)"
+  case Destination.Field(_)   => "to play (in the order chosen)"
 
 def placeWord(to: Placement): String = to match
   case Placement.Bottom => "at the bottom of the deck"
@@ -185,7 +199,23 @@ def selfName(source: CardRef): String = source match
   case CardRef.Char(_) => "This Character"
   case CardRef.Stage(_) => "This Stage"
 
-def renderPending(state: GameState, p: Pending): String =
+def renderPending(v: PlayerView, pending: PendingView): String = pending match
+  case PendingView.Open(p)            => renderQuestion(v, p)
+  case PendingView.Secret(who, what) => renderSecret(who, what)
+
+// What the other player sees of a question that holds secret cards: who decides, and about what
+def renderSecret(who: PlayerId, what: SecretQuestion): String =
+  def more(n: Int) = if n > 0 then s" (${n} more damage after this)" else ""
+  val doing = what match
+    case SecretQuestion.Search(n)            => s"is looking at the top $n cards of their deck"
+    case SecretQuestion.PlaceCards(n, to)    => s"is choosing the order of $n cards going ${placeWord(to)}"
+    case SecretQuestion.ChooseCards(from, n, to) => s"is choosing from their ${zoneWord(from)} of $n cards ${destinationWord(to)}"
+    case SecretQuestion.LifeCard(n)          => s"is taking a life card${more(n)}"
+    case SecretQuestion.ChooseTrashToPlay(card, _, _) =>
+      s"has a full Character area and is choosing a Character to trash so ${card.name} can be played"
+  s"WAITING: $who $doing"
+
+def renderQuestion(v: PlayerView, p: Pending): String =
   val who = p.decider
   p.question match
     case Question.LifeCard(card, remaining) =>
@@ -196,10 +226,10 @@ def renderPending(state: GameState, p: Pending): String =
             s"Activate it instead of adding the card to your hand?$more"
         case None => s"DECISION for $who: your life card ${card.name} goes to your hand$more"
     case Question.YesNo(_, _) =>
-      s"DECISION for $who: an effect of ${showRef(state.players(p.rest.controller), p.rest.source)} asks \"you may\""
+      s"DECISION for $who: an effect of ${showRef(v.players(p.rest.controller), p.rest.source)} asks \"you may\""
     case Question.ChooseTargets(sel, effect) =>
       val howMany = if sel.min == sel.max then s"${sel.max}" else s"${sel.min} to ${sel.max}"
-      val picked = if sel.chosen.isEmpty then "none yet" else sel.chosen.map(c => showRef(state.players(c.owner), c.ref)).mkString(", ")
+      val picked = if sel.chosen.isEmpty then "none yet" else sel.chosen.map(c => showRef(v.players(c.owner), c.ref)).mkString(", ")
       s"DECISION for $who: choose $howMany for \"${showEffect(effect, selfName(p.rest.source))}\" (chosen: $picked)"
     case Question.Search(looked, sel, _) =>
       val cards = looked.zipWithIndex.map { (c, i) =>
@@ -216,39 +246,38 @@ def renderPending(state: GameState, p: Pending): String =
       s"DECISION for $who: your Character area is full; choose a Character to trash so ${q.card.name} can be played (3-7-6-1, not a K.O.)"
     case q: Question.ChooseCards =>
       val howMany = if q.sel.min == q.sel.max then s"${q.sel.max}" else s"${q.sel.min} to ${q.sel.max}"
-      val dest = q.to match
-        case Destination.Hand       => "to add to hand"
-        case Destination.Trash      => "to trash"
-        case Destination.DeckBottom => "to place at the bottom of the deck (in the order chosen)"
-        case Destination.Field(_)   => "to play (in the order chosen)"
       val picked = if q.sel.chosen.isEmpty then "none yet" else q.sel.chosen.map(q.cards).map(_.name).mkString(", ")
-      s"DECISION for $who: choose $howMany from ${zoneWord(q.from)} $dest (chosen: $picked)"
+      s"DECISION for $who: choose $howMany from ${zoneWord(q.from)} ${destinationWord(q.to)} (chosen: $picked)"
     case Question.OrderTriggers(options) =>
       s"DECISION for $who: ${options.size} of your effects trigger at the same time; choose which resolves first"
 
-def renderBattle(state: GameState, b: Battle): String =
-  val me = state.players(state.turn)
-  val foe = state.players(opponent(state.turn))
-  val atk = showPower(state, state.turn, b.attacker)
-  val dfn = showPower(state, opponent(state.turn), b.target)
-  s"BATTLE (${stepName(state, b)}): ${showRef(me, b.attacker)} $atk vs ${showRef(foe, b.target)} $dfn"
+def renderBattle(v: PlayerView, b: Battle): String =
+  val me = v.players(v.turn)
+  val foe = v.players(opponent(v.turn))
+  val atk = showPower(v, v.turn, b.attacker)
+  val dfn = showPower(v, opponent(v.turn), b.target)
+  s"BATTLE (${stepName(v, b)}): ${showRef(me, b.attacker)} $atk vs ${showRef(foe, b.target)} $dfn"
 
 // The battle step as the rules name it (7-1). EndOfBattle is the engine's point after the damage: a
 // decision there comes from the Damage Step (a [Trigger], 7-1-4-1-1-2) or from what it caused (an [On K.O.]).
-def stepName(state: GameState, b: Battle): String = b.step match
+def stepName(v: PlayerView, b: Battle): String = b.step match
   case BattleStep.Attack      => "Attack Step"
   case BattleStep.Block       => "Block Step"
   case BattleStep.Counter     => "Counter Step"
   case BattleStep.EndOfBattle =>
-    if state.pending.exists(_.question.isInstanceOf[Question.LifeCard]) then "Damage Step" else "End of the Battle"
+    val lifeCard = v.pending.exists {
+      case PendingView.Open(p)        => p.question.isInstanceOf[Question.LifeCard]
+      case PendingView.Secret(_, what) => what.isInstanceOf[SecretQuestion.LifeCard]
+    }
+    if lifeCard then "Damage Step" else "End of the Battle"
 
-def render(state: GameState): String =
-  val acting = actingPlayer(state)
-  val header = state.pregame match
+// The screen for the view's player: both sides, the battle, the question, and their own hand
+def render(v: PlayerView): String =
+  val header = v.pregame match
     case Some(Pregame.ChooseOrder(c)) => s"\n=== Setup: $c won the coin flip and chooses ==="
     case Some(Pregame.Mulligan(p))    => s"\n=== Setup: $p, keep or mulligan? ==="
-    case None                         => s"\n=== Turn ${state.turnCount}, ${state.turn}'s turn ==="
-  val battle = state.battle.map(renderBattle(state, _)).toList ++ state.pending.map(renderPending(state, _)).toList
-  val hand = s"$acting hand:" :: state.players(acting).hand.flatMap(c => (" " + showCard(c)) :: textLines(c, " "))
-  (List(header, renderPlayer(state,opponent(state.turn)), "", renderPlayer(state, state.turn)) ++ battle ++ hand)
+    case None                         => s"\n=== Turn ${v.turnCount}, ${v.turn}'s turn ==="
+  val battle = v.battle.map(renderBattle(v, _)).toList ++ v.pending.map(renderPending(v, _)).toList
+  val hand = s"${v.viewer} hand:" :: v.players(v.viewer).hand.shown.flatMap(c => (" " + showCard(c)) :: textLines(c, " "))
+  (List(header, renderPlayer(v, opponent(v.turn)), "", renderPlayer(v, v.turn)) ++ battle ++ hand)
     .mkString("\n")

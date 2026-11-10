@@ -39,7 +39,7 @@ def opponent(id: PlayerId): PlayerId = id match
 // (findInPlay, not inPlay: the tests' helper that builds a card in play is called inPlay)
 
 // The card in play at `ref`, or None if it isn't there (it left, or never was)
-def findInPlay(p: Player, ref: CardRef): Option[InPlay[Card]] = ref match
+def findInPlay(p: CardsInPlay, ref: CardRef): Option[InPlay[Card]] = ref match
   case CardRef.Leader    => Some(p.leader)
   case CardRef.Char(id)  => p.board.find(_.instanceId == id)
   case CardRef.Stage(id) => p.stage.filter(_.instanceId == id)
@@ -56,7 +56,7 @@ def updateInPlay(p: Player, ref: CardRef)(f: InPlay[Card] => InPlay[Card]): Play
     case CardRef.Stage(id) => p.copy(stage = p.stage.map(s => if s.instanceId == id then update(s) else s))
 
 // Every card a player has in play with its ref: the Leader, Characters in board order, then the Stage
-def allInPlay(p: Player): List[(CardRef, InPlay[Card])] =
+def allInPlay(p: CardsInPlay): List[(CardRef, InPlay[Card])] =
   (CardRef.Leader -> p.leader) :: p.board.map(c => CardRef.Char(c.instanceId) -> c) ++
     p.stage.map(s => CardRef.Stage(s.instanceId) -> s)
 

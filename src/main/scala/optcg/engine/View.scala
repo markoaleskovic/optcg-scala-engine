@@ -18,8 +18,15 @@ enum Cards:
     case Shown(cards) => cards.size
     case Hidden(count) => count
 
+  // the cards the viewer can see here: all of them, or none
+  def shown: List[Card] = this match
+    case Shown(cards) => cards
+    case Hidden(_)    => Nil
+
 // One player's side, as the viewer sees it. The open areas are as in Player; hand, deck and life
-// are Shown or Hidden depending on who's looking.
+// are Shown or Hidden depending on who's looking. `power`: the current power of the Leader and each
+// Character, as the engine calculates it (open: it follows from open things), so a client never
+// has to.
 case class SideView(
   leader: InPlay[Leader],
   hand: Cards,  // Shown to its owner only (3-4-2, 3-4-3)
@@ -30,8 +37,9 @@ case class SideView(
   activeDon: Int,
   trash: List[Card],
   stage: Option[StageInPlay],
-  resolving: Option[Card] // a revealed [Trigger] card (10-1-5-1): open
-  )
+  resolving: Option[Card], // a revealed [Trigger] card (10-1-5-1): open
+  power: Map[CardRef, Int]
+  ) extends CardsInPlay
 
 // `players` has the same shape as GameState.players, so card references resolve the same way.
 // `legal`: the viewer's legal actions, empty when it isn't their move.
@@ -84,7 +92,8 @@ def viewFor(state: GameState, viewer: PlayerId): PlayerView =
              hand = if owner == viewer then Cards.Shown(hand) else Cards.Hidden(hand.size),
              deck = Cards.Hidden(deck.size),
              life = Cards.Hidden(life.size),
-             board, don, activeDon, trash, stage, resolving)
+             board, don, activeDon, trash, stage, resolving,
+             power = allInPlay(p).flatMap((ref, _) => powerOf(state, owner, ref).map(ref -> _)).toMap)
   val acting = actingPlayer(state)
   PlayerView(viewer, players.map((id, p) => id -> side(id, p)), turn, phase, turnCount, result, pregame,
              battle, modifiers, queue, usedOnce, acting, pending.map(pendingFor(_, viewer)),

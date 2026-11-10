@@ -6,6 +6,9 @@ import optcg.engine.*
 // How the driver presents pending decisions
 class RenderTest extends EngineSuite:
 
+  // What the driver shows (Main.screenFor): the acting player's view
+  def seen(s: GameState): PlayerView = screenFor(s)
+
   test("\"you may\" card text"):
     assertEquals(showEffect(Effect.May(Effect.Draw(1)), "This Character"), "You may: Draw 1 card.")
 
@@ -14,9 +17,9 @@ class RenderTest extends EngineSuite:
       abilities = List(Ability(Timing.OnPlay, Effect.May(Effect.Draw(1)))))
     val s = run(midGame(p1 = player(hand = List(card))), Action.PlayCharacter("MAY"))
     val id = p1(s).board.head.instanceId
-    assertEquals(describe(s, Action.Yes), "Yes: Draw 1 card.")
-    assertEquals(describe(s, Action.No), "No")
-    assert(render(s).contains(s"DECISION for P1: an effect of Lookout [$id] asks \"you may\""))
+    assertEquals(describe(seen(s), Action.Yes), "Yes: Draw 1 card.")
+    assertEquals(describe(seen(s), Action.No), "No")
+    assert(render(seen(s)).contains(s"DECISION for P1: an effect of Lookout [$id] asks \"you may\""))
 
   test("chosen-target card text"):
     val f = CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.HasType(CardType.Navy), Predicate.CostAtMost(3)))
@@ -49,7 +52,7 @@ class RenderTest extends EngineSuite:
       abilities = List(Ability(Timing.OnPlay, Effect.Draw(1)), Ability(Timing.OnPlay, Effect.Draw(2))))
     val s = run(midGame(p1 = player(hand = List(two))), Action.PlayCharacter("TWO"))
     val id = p1(s).board.head.instanceId
-    assertEquals(describe(s, Action.ResolveFirst(1)), s"Resolve first: Twin [$id]: [On Play] Draw 2 cards.")
+    assertEquals(describe(seen(s), Action.ResolveFirst(1)), s"Resolve first: Twin [$id]: [On Play] Draw 2 cards.")
 
   test("search and trash-from-top card text"):
     val search = Effect.LookAtTop(5, Take(1, List(Predicate.HasType(CardType.Navy), Predicate.OfCategory(Category.Character),
@@ -90,7 +93,7 @@ class RenderTest extends EngineSuite:
     val a = Ability(Timing.ActivateMain, Effect.Draw(1), Nil, List(Cost.RestDon(1)), oncePerTurn = true)
     assertEquals(showAbility(a, "This Leader"), "[Activate: Main] [Once Per Turn] ①: Draw 1 card.")
     val s = midGame(p1 = player().withLeader(leader.copy(abilities = List(a))))
-    assertEquals(describe(s, Action.Activate(CardRef.Leader, 0)), "Activate Leader Test Leader: [Activate: Main] [Once Per Turn] ①: Draw 1 card.")
+    assertEquals(describe(seen(s), Action.Activate(CardRef.Leader, 0)), "Activate Leader Test Leader: [Activate: Main] [Once Per Turn] ①: Draw 1 card.")
 
   test("[Main] Event and add-DON!! text, the action and the log"):
     val ev = Event("EV", "Big Event", Set(Color.Red), cost = 2, abilities = List(Ability(Timing.Main,
@@ -101,16 +104,16 @@ class RenderTest extends EngineSuite:
                  "Add 2 DON!! cards from your DON!! deck and set them as active.")
     assertEquals(showCard(ev), "Big Event [EV] Event, cost 2")
     val s = midGame(p1 = player(hand = List(ev)))
-    assert(describe(s, Action.ActivateEvent("EV")).startsWith("Activate the Event Big Event: [Main] You may trash"))
-    assertEquals(describeEvent(s, GameEvent.EventActivated(PlayerId.P1, ev)), "P1 activates the Event Big Event")
-    assertEquals(describeEvent(s, GameEvent.DonAdded(PlayerId.P1, 1, rested = true)), "P1 adds 1 DON!!, rested")
+    assert(describe(seen(s), Action.ActivateEvent("EV")).startsWith("Activate the Event Big Event: [Main] You may trash"))
+    assertEquals(describeEvent(seen(s), GameEvent.EventActivated(PlayerId.P1, ev)), "P1 activates the Event Big Event")
+    assertEquals(describeEvent(seen(s), GameEvent.DonAdded(PlayerId.P1, 1, rested = true)), "P1 adds 1 DON!!, rested")
 
   test("[Counter] Event text, and the action shows the defender's Event"):
     val ev = Event("CE", "Guard Up", Set(Color.Red), cost = 1, abilities = List(Ability(Timing.Counter,
       Effect.PowerMod(Target.YourLeader, 2000, Duration.ThisBattle))))
     assertEquals(cardText(ev), List("[Counter] Your Leader gains +2000 power during this battle."))
     val s = run(midGame(p2 = player(hand = List(ev))), Action.Attack(CardRef.Leader, CardRef.Leader))
-    assertEquals(describe(s, Action.ActivateEvent("CE")),
+    assertEquals(describe(seen(s), Action.ActivateEvent("CE")),
                  "Activate the Event Guard Up: [Counter] Your Leader gains +2000 power during this battle.")
 
   test("Stage text, the play action, the board line and the log"):
@@ -120,11 +123,11 @@ class RenderTest extends EngineSuite:
     assertEquals(cardText(st), List("[Activate: Main] Rest this Stage: Draw 1 card.", "[Your Turn] Your Leader gains +1000 power."))
     assertEquals(showCard(st), "Big Ship [ST] Stage, cost 1")
     val s0 = midGame(p1 = player(hand = List(st, st)))
-    assertEquals(describe(s0, Action.PlayStage("ST")), "Play the Stage Big Ship")
+    assertEquals(describe(seen(s0), Action.PlayStage("ST")), "Play the Stage Big Ship")
     val s = run(s0, Action.PlayStage("ST"))
-    assertEquals(describe(s, Action.PlayStage("ST")), "Play the Stage Big Ship, trashing Big Ship")
-    assert(render(s).contains("Stage [c100] Big Ship"))
-    assertEquals(describeEvent(s, GameEvent.StagePlayed(PlayerId.P1, "c100", None)), "P1 plays Stage Big Ship [c100]")
+    assertEquals(describe(seen(s), Action.PlayStage("ST")), "Play the Stage Big Ship, trashing Big Ship")
+    assert(render(seen(s)).contains("Stage [c100] Big Ship"))
+    assertEquals(describeEvent(seen(s), GameEvent.StagePlayed(PlayerId.P1, "c100", None)), "P1 plays Stage Big Ship [c100]")
 
   test("[Trigger] card text, the question and its answers"):
     val tr = Character("TR", "Lucky", Set(Color.Red), cost = 1, power = 1000, trigger = Some(Effect.Draw(1)))
@@ -132,18 +135,18 @@ class RenderTest extends EngineSuite:
     val atk = Character("ATK", "Attacker", Set(Color.Red), cost = 4, power = 6000)
     val s = run(midGame(p1 = player(board = List(inPlay("p1a", card = atk))), p2 = player().copy(life = List(tr))),
                 Action.Attack(CardRef.Char("p1a"), CardRef.Leader), Action.NoCounter)
-    assert(render(s).contains("DECISION for P2: your life card Lucky has [Trigger] Draw 1 card."))
-    assertEquals(describe(s, Action.Yes), "Yes: reveal Lucky and activate its [Trigger]: Draw 1 card.")
-    assertEquals(describe(s, Action.No), "No: add Lucky to your hand")
-    assertEquals(describeEvent(s, GameEvent.TriggerRevealed(PlayerId.P2, tr)), "P2 reveals Lucky from their life and activates its [Trigger]")
+    assert(render(seen(s)).contains("DECISION for P2: your life card Lucky has [Trigger] Draw 1 card."))
+    assertEquals(describe(seen(s), Action.Yes), "Yes: reveal Lucky and activate its [Trigger]: Draw 1 card.")
+    assertEquals(describe(seen(s), Action.No), "No: add Lucky to your hand")
+    assertEquals(describeEvent(seen(s), GameEvent.TriggerRevealed(PlayerId.P2, tr)), "P2 reveals Lucky from their life and activates its [Trigger]")
 
   test("a life card without [Trigger]: the question and its one answer"):
     val atk = Character("ATK", "Attacker", Set(Color.Red), cost = 4, power = 6000, keywords = Set(Keyword.DoubleAttack))
     val s = run(midGame(p1 = player(board = List(inPlay("p1a", card = atk))), p2 = player().copy(life = List(vanilla, vanilla))),
                 Action.Attack(CardRef.Char("p1a"), CardRef.Leader), Action.NoCounter)
-    assert(render(s).contains(s"DECISION for P2: your life card ${vanilla.name} goes to your hand (1 more damage after this)"))
-    assert(render(s).contains("BATTLE (Damage Step)"))
-    assertEquals(describe(s, Action.No), s"Add ${vanilla.name} to your hand")
+    assert(render(seen(s)).contains(s"DECISION for P2: your life card ${vanilla.name} goes to your hand (1 more damage after this)"))
+    assert(render(seen(s)).contains("BATTLE (Damage Step)"))
+    assertEquals(describe(seen(s), Action.No), s"Add ${vanilla.name} to your hand")
 
   test("[Trigger] card-effect text"):
     val c = Character("PM", "Play Me", Set(Color.Red), cost = 4, power = 5000, trigger = Some(Effect.PlayThis))
@@ -157,8 +160,8 @@ class RenderTest extends EngineSuite:
     val atk = Character("ATK", "Attacker", Set(Color.Red), cost = 4, power = 6000)
     val s0 = run(midGame(p1 = player(board = List(inPlay("p1a", card = atk))), p2 = player().copy(life = List(tr))),
                  Action.Attack(CardRef.Char("p1a"), CardRef.Leader))
-    assert(render(s0).contains("BATTLE (Counter Step)"))
-    assert(render(run(s0, Action.NoCounter)).contains("BATTLE (Damage Step)")) // the [Trigger] question
+    assert(render(seen(s0)).contains("BATTLE (Counter Step)"))
+    assert(render(seen(run(s0, Action.NoCounter))).contains("BATTLE (Damage Step)")) // the [Trigger] question
 
   test("deck-construction text"):
     assertEquals(showDeckRule(DeckRule.CopyLimit(None)), "Under the rules of this game, you may have any number of this card in your deck.")
@@ -168,3 +171,39 @@ class RenderTest extends EngineSuite:
 
   test("[Rush: Character] keyword text"):
     assertEquals(showKeywords(Set(Keyword.RushCharacter, Keyword.Rush)), " [Rush] [Rush: Character]")
+
+  // --- Views (C10): the screen is one player's view ---
+
+  test("the screen shows only the viewer's hand; the opponent's is a count"):
+    val s = midGame(p1 = player(hand = List(big)), p2 = player(hand = List(counter2k, counter2k)))
+    val forP1 = render(viewFor(s, PlayerId.P1))
+    assert(forP1.contains("P1 hand:\n " + showCard(big)))
+    assert(!forP1.contains(counter2k.name))
+    assert(forP1.contains("Hand 2 Trash"))
+    val forP2 = render(viewFor(s, PlayerId.P2))
+    assert(forP2.contains("P2 hand:\n " + showCard(counter2k)) && !forP2.contains(big.name))
+
+  test("a secret question reads as who is doing what, without the cards"):
+    val looker = Character("LK", "Looker", Set(Color.Red), cost = 1, power = 1000,
+                           abilities = List(Ability(Timing.OnPlay, Effect.LookAtTop(3, Take(1), Placement.Bottom))))
+    val s = run(midGame(p1 = player(hand = List(looker)).copy(deck = List(big, counter1k, counter2k, vanilla))), Action.PlayCharacter("LK"))
+    val other = render(viewFor(s, PlayerId.P2))
+    assert(other.contains("WAITING: P1 is looking at the top 3 cards of their deck"))
+    assert(!other.contains(counter1k.name))
+    assert(render(viewFor(s, PlayerId.P1)).contains("DECISION for P1: top of your deck: 1. Big"))
+
+  test("the attacker sees the defender taking a life card, in the Damage Step"):
+    val s = run(midGame(p1 = player(leaderDon = 1)), Action.Attack(CardRef.Leader, CardRef.Leader), Action.NoCounter)
+    val attacker = render(viewFor(s, PlayerId.P1))
+    assert(attacker.contains("BATTLE (Damage Step)"))
+    assert(attacker.contains("WAITING: P2 is taking a life card"))
+
+  test("the hot-seat pass screen scrolls the last screen away"):
+    val screen = passScreen(PlayerId.P2)
+    assert(screen.startsWith("\n" * 50))
+    assert(screen.endsWith("--- Pass to P2, then press Enter (q to quit) ---"))
+
+  test("the screen is the acting player's view: the defender's in their Counter Step"):
+    val s = run(midGame(p2 = player(hand = List(counter2k))), Action.Attack(CardRef.Leader, CardRef.Leader))
+    assertEquals(screenFor(s).viewer, PlayerId.P2)
+    assertEquals(describe(screenFor(s), Action.Counter("K2", CardRef.Leader)), "Counter with Counter 2000 on Leader Test Leader")

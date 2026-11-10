@@ -12,7 +12,10 @@ import optcg.model.*
 
 // The abilities on a card in play; None if it isn't in play
 def abilitiesOf(state: GameState, owner: PlayerId, ref: CardRef): Option[List[Ability]] =
-  cardAt(state, Chosen(owner, ref)).map(_.abilities)
+  abilitiesIn(state.players(owner), ref)
+
+// The same for a side as one player sees it (the driver describes actions from a view)
+def abilitiesIn(p: CardsInPlay, ref: CardRef): Option[List[Ability]] = findInPlay(p, ref).map(_.card.abilities)
 
 // Every card a player has in play, for abilities and permanent effects: leader first, then
 // characters in board order, then the Stage. (`ownCards` is the narrower list of cards with power:
