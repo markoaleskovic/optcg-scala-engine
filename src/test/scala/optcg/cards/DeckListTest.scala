@@ -82,7 +82,8 @@ class DeckListTest extends munit.FunSuite:
     assertEquals(DeckList.write(d), pasted + "\n")
     assertEquals(parsed(DeckList.write(d)), d)
 
-  test("the sample deck file is the driver's sample deck"):
+  test("the sample deck file is a legal deck with every card of the example set"):
     val text = java.nio.file.Files.readString(java.nio.file.Path.of("decks/sample-red.txt"))
     val cards = Sets.catalog.fold(e => fail(s"catalog errors: $e"), identity)
-    assertEquals(DeckList.parse(text, cards), Right(optcg.driver.SampleDecks.red))
+    val deck = DeckList.load(text, cards).fold(e => fail(s"sample deck: $e"), _.deck)
+    assertEquals((deck.leader :: deck.cards).map(_.id).distinct.toSet, ExampleSet.set.cards.map(_.id).toSet)
