@@ -6,27 +6,6 @@ import optcg.model.*
 // invariants that must hold after every single step.
 class DeterminismTest extends EngineSuite:
 
-  case class Playout(states: Vector[GameState], actions: Vector[Action]):
-    def finalState: GameState = states.last
-
-  // Picks uniformly among the legal actions until the game ends. The agent's RNG is
-  // test-side (driver) state, separate from the engine's own seed.
-  def randomPlayout(gameSeed: Long, agentSeed: Long, maxSteps: Int = 5000, deck: Deck = mixedDeck): Playout =
-    val rng = scala.util.Random(agentSeed)
-
-    @annotation.tailrec
-    def loop(s: GameState, states: Vector[GameState], actions: Vector[Action]): Playout =
-      val legal = legalActions(s)
-      if legal.isEmpty || actions.size >= maxSteps then Playout(states, actions)
-      else
-        val a = legal(rng.nextInt(legal.size))
-        step(s, a) match
-          case Right(next) => loop(next, states :+ next, actions :+ a)
-          case Left(err)   => fail(s"legal action $a was rejected with $err on turn ${s.turnCount}")
-
-    val start = freshGame(gameSeed, deck) // random agents also choose the order and mulligan
-    loop(start, Vector(start), Vector.empty)
-
   def cardCount(p: Player): Int =
     p.hand.size + p.deck.size + p.life.size + p.board.size + p.trash.size + p.stage.size + p.resolving.size
 

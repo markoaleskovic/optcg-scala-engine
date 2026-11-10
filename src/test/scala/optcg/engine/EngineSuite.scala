@@ -150,6 +150,33 @@ abstract class EngineSuite extends munit.FunSuite:
   def freshGame(seed: Long = 42L, deck: Deck = mixedDeck): GameState =
     Setup.newGame(valid(deck), valid(deck), seed)
 
+  // A whole game played by a random (but seeded) player, every state from before setup to the end
+  case class Playout(states: Vector[GameState], actions: Vector[Action]):
+    def finalState: GameState = states.last
+
+  // Picks uniformly among the legal actions until the game ends. The agent's RNG is
+  // test-side (driver) state, separate from the engine's own seed.
+  def randomPlayout(gameSeed: Long, agentSeed: Long, maxSteps: Int = 5000, deck: Deck = mixedDeck): Playout =
+    val rng = scala.util.Random(agentSeed)
+
+    @annotation.tailrec
+    def loop(s: GameState, states: Vector[GameState], actions: Vector[Action]): Playout =
+      val legal = legalActions(s)
+      if legal.isEmpty || actions.size >= maxSteps then Playout(states, actions)
+      else
+        val a = legal(rng.nextInt(legal.size))
+        step(s, a) match
+          case Right(next) => loop(next, states :+ next, actions :+ a)
+          case Left(err)   => fail(s"legal action $a was rejected with $err on turn ${s.turnCount}")
+
+    val start = freshGame(gameSeed, deck) // random agents also choose the order and mulligan
+    loop(start, Vector(start), Vector.empty)
+
+  // The sample deck file, through the catalog and the deck checks, as the driver reads it
+  lazy val sampleDeck: Deck =
+    optcg.cards.Sets.catalog.flatMap(c => optcg.driver.readDeck(optcg.driver.DefaultDeck, c).left.map(_.mkString("; ")))
+      .fold(e => fail(s"sample deck: $e"), _.deck)
+
   // A real game played through setup so that P1 goes first and both keep their hands.
   // It starts in P1's first main phase.
   def newGame(seed: Long = 42L, deck: Deck = mixedDeck): GameState =

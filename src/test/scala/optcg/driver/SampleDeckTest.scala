@@ -6,9 +6,7 @@ import optcg.engine.*
 // The deck the text driver plays: legal, and random games with it run cleanly to the end
 class SampleDeckTest extends EngineSuite:
 
-  // The sample deck file, through the catalog and the deck checks, as the driver reads it
-  val sample: Deck = optcg.cards.Sets.catalog.flatMap(c => readDeck(DefaultDeck, c).left.map(_.mkString("; ")))
-    .fold(e => fail(s"sample deck: $e"), _.deck)
+  val sample: Deck = sampleDeck // loaded as the driver reads it (EngineSuite)
 
   test("the sample deck is a legal deck"):
     assert(sample.cards.size == 50)
