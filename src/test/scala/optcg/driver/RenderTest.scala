@@ -89,7 +89,7 @@ class RenderTest extends EngineSuite:
   test("[Activate: Main] card text and action"):
     val a = Ability(Timing.ActivateMain, Effect.Draw(1), Nil, List(Cost.RestDon(1)), oncePerTurn = true)
     assertEquals(showAbility(a, "This Leader"), "[Activate: Main] [Once Per Turn] ①: Draw 1 card.")
-    val s = midGame(p1 = player().copy(leader = leader.copy(abilities = List(a))))
+    val s = midGame(p1 = player().withLeader(leader.copy(abilities = List(a))))
     assertEquals(describe(s, Action.Activate(CardRef.Leader, 0)), "Activate Leader Test Leader: [Activate: Main] [Once Per Turn] ①: Draw 1 card.")
 
   test("[Main] Event and add-DON!! text, the action and the log"):

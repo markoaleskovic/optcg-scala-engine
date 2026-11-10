@@ -208,10 +208,9 @@ def playCharacter(state: GameState, cardId: String, replacing: Option[String]): 
 def placeCharacter(state: GameState, owner: PlayerId, card: Character, replacing: Option[String],
                    rested: Boolean = false): Outcome =
   val (instanceId, withId) = mintInstanceId(state)
-  val inPlay = CardInPlay(instanceId, card, rested = rested, playedThisTurn = true)
   val placed = updatePlayer(withId, owner) { p =>
     val (trashed, kept) = p.board.partition(c => replacing.contains(c.instanceId))
-    p.copy(board = kept :+ inPlay, trash = p.trash ++ trashed.map(_.card))
+    p.copy(board = kept :+ InPlay(instanceId, card, rested = rested, playedThisTurn = true), trash = p.trash ++ trashed.map(_.card))
   }
   Outcome(placed).emit(GameEvent.CharacterPlayed(owner, instanceId))
 
@@ -295,7 +294,7 @@ def actingPlayer(state: GameState): PlayerId = state.pregame match
 def canAttackThisTurn(state: GameState): Boolean = state.turnCount > 2
 
 def attackers(p: Player): List[CardRef] =
-  val leader = if p.leaderRested then Nil else List(CardRef.Leader)
+  val leader = if p.leader.rested then Nil else List(CardRef.Leader)
   // Rush (10-1-1-1) lifts the "played this turn" restriction. The first-turn rule
   // (6-5-6-1) still applies, through canAttackThisTurn.
   def summoningSick(c: CardInPlay) = c.playedThisTurn && !c.card.keywords.contains(Keyword.Rush)
@@ -342,18 +341,10 @@ def attachDon(state: GameState, target: CardRef): Either[GameError, Outcome] =
   for
     _ <- Either.cond(active.activeDon > 0, (), GameError.NotEnoughDon(1, active.activeDon))
     _ <- Either.cond(donTargets(active).contains(target), (), GameError.IllegalTarget(target))
-  yield Outcome(updateActive(state) { p =>
-    val attached = target match
-      case CardRef.Leader => p.copy(leaderDon = p.leaderDon + 1)
-      case CardRef.Char(id) => updateChar(p, id)(c => c.copy(attachedDon = c.attachedDon + 1))
-      case CardRef.Stage(_) => p // never reached: donTargets has no Stage (6-5-5-1)
-    attached.copy(activeDon = p.activeDon - 1)
-  })
+  yield Outcome(updateActive(state)(p =>
+    updateInPlay(p, target)(c => c.copy(attachedDon = c.attachedDon + 1)).copy(activeDon = p.activeDon - 1)))
 
-def rest(p: Player, ref: CardRef): Player = ref match
-  case CardRef.Leader => p.copy(leaderRested = true)
-  case CardRef.Char(id) => updateChar(p, id)(_.copy(rested = true))
-  case CardRef.Stage(id) => p.copy(stage = p.stage.map(s => if s.instanceId == id then s.copy(rested = true) else s))
+def rest(p: Player, ref: CardRef): Player = updateInPlay(p, ref)(_.copy(rested = true))
 
 // None if `ref` doesn't point at one of `owner`'s cards in play (e.g. it left the field).
 // Never a made-up 0: a missing card is a real game situation (7-1-3-1-3), not a weak card.
@@ -362,15 +353,12 @@ def powerOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
 
 // Base power, the DON!! bonus and modifiers, without permanent effects
 def powerBeforePermanents(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
-  val p = state.players(owner)
-  val found: Option[(Int, Int)] = ref match
-    case CardRef.Leader   => Some((p.leader.power, p.leaderDon))
-    case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => (c.card.power, c.attachedDon))
-    case CardRef.Stage(_) => None // only Leaders and Characters have power (2-6-2)
-  found.map { (base, don) =>
-    val donBonus = if owner == state.turn then don * 1000 else 0
+  for
+    c    <- findInPlay(state.players(owner), ref)
+    base <- printedPower(c.card) // a Stage has none (2-6-2)
+  yield
+    val donBonus = if owner == state.turn then c.attachedDon * 1000 else 0 // 6-5-5-2: during your turn
     base + donBonus + modifierTotal(state, owner, ref)
-  }
 
 // Power from permanent effects (8-1-3-3) on `ref`: every card `owner` has in play adds its
 // permanent Power effects whose conditions hold right now (8-1-3-3-2) and that target `ref`.
@@ -419,12 +407,7 @@ def endBattle(state: GameState): GameState =
 // character that's no longer on its owner's board are dropped. Instance ids are never reused,
 // so this is housekeeping that keeps equal positions equal, not a change in power.
 def dropStaleModifiers(state: GameState): GameState =
-  val kept = state.modifiers.filter { m =>
-    m.target match
-      case CardRef.Leader   => true
-      case CardRef.Char(id) => state.players(m.owner).board.exists(_.instanceId == id)
-      case CardRef.Stage(id) => state.players(m.owner).stage.exists(_.instanceId == id)
-  }
+  val kept = state.modifiers.filter(m => findInPlay(state.players(m.owner), m.target).isDefined)
   if kept.size == state.modifiers.size then state else state.copy(modifiers = kept)
 
 // The Damage Step (7-1-4). The battle then moves to EndOfBattle: its auto effects (e.g. [On K.O.])
@@ -488,5 +471,3 @@ def attackWith(state: GameState, attacker: CardRef, target: CardRef): Either[Gam
 
 def isOver(state: GameState): Boolean = state.result.isDefined
 
-def updateChar(p: Player, instanceId: String)(f: CardInPlay => CardInPlay): Player =
-  p.copy(board = p.board.map(c => if c.instanceId == instanceId then f(c) else c))

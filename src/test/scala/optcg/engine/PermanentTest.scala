@@ -60,7 +60,7 @@ class PermanentTest extends EngineSuite:
     assertEquals(power(s, P2, CardRef.Char("p2a")), 3000)
 
   test("a Leader's permanent effect works too"):
-    val boosted = player().copy(leader = leader.copy(permanents = List(Permanent(PermanentEffect.Power(Target.This, 1000), List(YourTurn)))))
+    val boosted = player().withLeader(leader.copy(permanents = List(Permanent(PermanentEffect.Power(Target.This, 1000), List(YourTurn)))))
     assertEquals(power(midGame(p1 = boosted), P1, CardRef.Leader), 6000)
 
   test("several permanent effects and modifiers all add up"):

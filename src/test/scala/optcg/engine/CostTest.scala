@@ -70,7 +70,13 @@ class CostTest extends EngineSuite:
     val s0 = run(play(onPlay(draw2, Cost.DonMinus(1)), p1 = player(don = 3, activeDon = 2, leaderDon = 1)), Action.Yes)
     assertEquals(powerOf(s0, P1, CardRef.Leader), Some(6000))
     val s = run(s0, Action.ReturnDon(DonSource.Given(CardRef.Leader)))
-    assertEquals((p1(s).leaderDon, p1(s).don, powerOf(s, P1, CardRef.Leader)), (0, 2, Some(5000)))
+    assertEquals((p1(s).leader.attachedDon, p1(s).don, powerOf(s, P1, CardRef.Leader)), (0, 2, Some(5000)))
+
+  test("DON!! given to a card isn't also rested in the cost area: only the places that really hold DON!! are offered"):
+    // 3 DON!!: 2 active in the cost area, 1 on the Leader, none rested in the cost area
+    val p = player(don = 3, activeDon = 2, leaderDon = 1)
+    assertEquals(restedInCost(p), 0)
+    assertEquals(donSources(p), List(DonSource.CostActive, DonSource.Given(CardRef.Leader)))
 
   test("DON!! −X with exactly X DON!! on the field: all of them go, without asking"):
     val s = run(play(onPlay(draw2, Cost.DonMinus(2)), p1 = player(don = 2, activeDon = 2, leaderDon = 0)), Action.Yes)

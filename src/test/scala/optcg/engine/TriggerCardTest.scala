@@ -46,7 +46,7 @@ class TriggerCardTest extends EngineSuite:
   test("a Stage's \"Play this card\" puts it in the Stage area, trashing the one there"):
     val old = Stage("OLD", "Old Stage", Set(Color.Red), cost = 1)
     val ship = Stage("SHIP", "Ship", Set(Color.Red), cost = 3, trigger = Some(Effect.PlayThis))
-    val s = run(hit(List(ship), p2 = player(stage = Some(StageInPlay("st0", old)))), Action.Yes)
+    val s = run(hit(List(ship), p2 = player(stage = Some(InPlay("st0", old)))), Action.Yes)
     assertEquals((p2(s).stage.map(_.card), p2(s).trash, p2(s).resolving), (Some(ship), List(old), None))
 
   // --- Activate this card's [Main] ---

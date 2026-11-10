@@ -50,7 +50,7 @@ class CombatTest extends EngineSuite:
 
   test("attacking rests the attacker and opens a battle for the defender"):
     val s = run(midGame(), leaderAttack)
-    assert(p1(s).leaderRested)
+    assert(p1(s).leader.rested)
     assertEquals(s.battle, Some(Battle(CardRef.Leader, CardRef.Leader)))
     assertEquals(actingPlayer(s), P2)
     assertEquals(p2(s).life.size, 5)

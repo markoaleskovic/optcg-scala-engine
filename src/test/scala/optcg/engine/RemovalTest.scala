@@ -67,7 +67,7 @@ class RemovalTest extends EngineSuite:
   test("rest up to 1 of your opponent's Leader or Characters"):
     val s = run(play(Effect.Rest(upTo1(CardFilter(Side.Opponents, Set(Kind.Leader, Kind.Character)))),
                      p2 = player(board = List(inPlay("p2a")))), Action.Select(P2, CardRef.Leader))
-    assert(p2(s).leaderRested)
+    assert(p2(s).leader.rested)
     assert(!char(p2(s), "p2a").rested)
 
   test("a rested Blocker can no longer block"):

@@ -31,7 +31,7 @@ def textLines(c: Card, indent: String): List[String] = cardText(c).map(indent + 
 def missing(id: String): String = s"<missing $id>"
 
 def showRef(p: Player, ref: CardRef): String = ref match
-  case CardRef.Leader => s"Leader ${p.leader.name}"
+  case CardRef.Leader => s"Leader ${p.leader.card.name}"
   case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => s"${c.card.name} [$id]").getOrElse(missing(id))
   case CardRef.Stage(id) => p.stage.filter(_.instanceId == id).map(s => s"Stage ${s.card.name} [$id]").getOrElse(missing(id))
 
@@ -100,9 +100,9 @@ def describe(state: GameState, action: Action): String =
 def renderPlayer(state: GameState, id: PlayerId): String =
   val p = state.players(id)
   val leaderLine = 
-    s"$id ${showRef(p, CardRef.Leader)} ${showPower(state, id, CardRef.Leader)}${showKeywords(p.leader.keywords)}" + 
-      (if p.leaderRested then " (rested)" else "")
-  val leaderText = (showIdentity(p.leader) match { case "" => Nil; case t => List(s"   $t") }) ++ textLines(p.leader, " ")
+    s"$id ${showRef(p, CardRef.Leader)} ${showPower(state, id, CardRef.Leader)}${showKeywords(p.leader.card.keywords)}" + 
+      (if p.leader.rested then " (rested)" else "")
+  val leaderText = (showIdentity(p.leader.card) match { case "" => Nil; case t => List(s"   $t") }) ++ textLines(p.leader.card, " ")
   val stats = s" Life ${p.life.size} Deck ${p.deck.size} Trash ${p.trash.size} DON ${p.activeDon}/${p.don}"
   val board = p.board.map { c => 
     val flags = List(

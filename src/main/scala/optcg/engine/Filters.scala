@@ -13,19 +13,33 @@ def sidesFor(controller: PlayerId, side: Side): List[PlayerId] = side match
   case Side.Opponents => List(opponent(controller))
   case Side.Either    => List(controller, opponent(controller)) // the controller's cards first
 
-def cardAt(state: GameState, c: Chosen): Option[Card] =
-  val p = state.players(c.owner)
-  c.ref match
-    case CardRef.Leader   => Some(p.leader)
-    case CardRef.Char(id) => p.board.find(_.instanceId == id).map(_.card)
-    case CardRef.Stage(id) => p.stage.filter(_.instanceId == id).map(_.card)
+// --- Cards in play: the one lookup and the one update every "card at this CardRef" goes through ---
+// (findInPlay, not inPlay: the tests' helper that builds a card in play is called inPlay)
 
-def isRested(state: GameState, c: Chosen): Boolean =
-  val p = state.players(c.owner)
-  c.ref match
-    case CardRef.Leader   => p.leaderRested
-    case CardRef.Char(id) => p.board.exists(ch => ch.instanceId == id && ch.rested)
-    case CardRef.Stage(id) => p.stage.exists(s => s.instanceId == id && s.rested)
+// The card in play at `ref`, or None if it isn't there (it left, or never was)
+def findInPlay(p: Player, ref: CardRef): Option[InPlay[Card]] = ref match
+  case CardRef.Leader    => Some(p.leader)
+  case CardRef.Char(id)  => p.board.find(_.instanceId == id)
+  case CardRef.Stage(id) => p.stage.filter(_.instanceId == id)
+
+// Change the in-play state of the card at `ref` (rested, DON!! given, …). `f` sees it as a card in
+// play of any kind; only those state fields are taken back, so the card itself can't change here.
+def updateInPlay(p: Player, ref: CardRef)(f: InPlay[Card] => InPlay[Card]): Player =
+  def update[C <: Card](c: InPlay[C]): InPlay[C] =
+    val n = f(c)
+    c.copy(rested = n.rested, playedThisTurn = n.playedThisTurn, attachedDon = n.attachedDon, statuses = n.statuses)
+  ref match
+    case CardRef.Leader    => p.copy(leader = update(p.leader))
+    case CardRef.Char(id)  => p.copy(board = p.board.map(c => if c.instanceId == id then update(c) else c))
+    case CardRef.Stage(id) => p.copy(stage = p.stage.map(s => if s.instanceId == id then update(s) else s))
+
+// Every card a player has in play with its ref: the Leader, Characters in board order, then the Stage
+def allInPlay(p: Player): List[(CardRef, InPlay[Card])] =
+  (CardRef.Leader -> p.leader) :: p.board.map(c => CardRef.Char(c.instanceId) -> c) ++
+    p.stage.map(s => CardRef.Stage(s.instanceId) -> s)
+
+def cardAt(state: GameState, c: Chosen): Option[Card] = findInPlay(state.players(c.owner), c.ref).map(_.card)
+def isRested(state: GameState, c: Chosen): Boolean   = findInPlay(state.players(c.owner), c.ref).exists(_.rested)
 
 // A predicate on a card in play: power and rested/active come from the field, the rest from the card
 def predicateHolds(state: GameState, c: Chosen, card: Card, pred: Predicate, power: PowerLookup): Boolean =
@@ -40,10 +54,7 @@ def predicateHolds(state: GameState, c: Chosen, card: Card, pred: Predicate, pow
 // Active / rested are card states that only exist in play (4-4-1), so they never hold here.
 def cardHolds(card: Card, pred: Predicate): Boolean = pred match
   case Predicate.CostAtMost(n)   => costOf(card).exists(_ <= n) // a Leader has no cost
-  case Predicate.PowerAtMost(n)  => card match
-    case ch: Character => ch.power <= n
-    case l: Leader     => l.power <= n
-    case _             => false                                  // Events and Stages have no power (2-6-2)
+  case Predicate.PowerAtMost(n)  => printedPower(card).exists(_ <= n)
   case Predicate.Rested | Predicate.Active => false
   case Predicate.HasType(t)      => hasType(card, t)
   case Predicate.TypeContains(s) => typeContains(card, s)
@@ -53,6 +64,12 @@ def cardHolds(card: Card, pred: Predicate): Boolean = pred match
   case Predicate.HasAttribute(a) => hasAttribute(card, a)
   case Predicate.OfCategory(cat) => categoryOf(card).contains(cat)
   case Predicate.Not(p)          => !cardHolds(card, p)
+
+// Only Leaders and Characters have power (2-6-2)
+def printedPower(card: Card): Option[Int] = card match
+  case l: Leader     => Some(l.power)
+  case ch: Character => Some(ch.power)
+  case _: Event | _: Stage => None
 
 def costOf(card: Card): Option[Int] = card match
   case ch: Character => Some(ch.cost)

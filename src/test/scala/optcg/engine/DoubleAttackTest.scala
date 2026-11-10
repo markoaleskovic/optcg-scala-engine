@@ -46,6 +46,6 @@ class DoubleAttackTest extends EngineSuite:
     assertEquals(p2(s).life.size, 5)
 
   test("a Leader can have Double Attack too"):
-    val dblLeader = player().copy(leader = leader.copy(keywords = Set(Keyword.DoubleAttack)))
+    val dblLeader = player().withLeader(leader.copy(keywords = Set(Keyword.DoubleAttack)))
     val s = run(midGame(p1 = dblLeader), Action.Attack(CardRef.Leader, CardRef.Leader), Action.NoCounter)
     assertEquals(p2(s).life.size, 3)

@@ -56,7 +56,7 @@ class EffectTest extends EngineSuite:
     // a just-played character has no DON!!, so x1 fails; the leader-side check uses leaderDon
     assertEquals(played(Effect.Draw(1), List(Condition.DonAtLeast(1))).players(P1).hand.size, 0)
     assertEquals(played(Effect.Draw(1), List(Condition.DonAtLeast(0))).players(P1).hand.size, 1)
-    val donLeader = player(leaderDon = 2).copy(leader = leader.copy(abilities = List(
+    val donLeader = player(leaderDon = 2).withLeader(leader.copy(abilities = List(
       Ability(Timing.WhenAttacking, Effect.Draw(1), List(Condition.DonAtLeast(2))))))
     val s = run(midGame(p1 = donLeader), Action.Attack(CardRef.Leader, CardRef.Leader))
     assertEquals(p1(s).hand.size, 1)

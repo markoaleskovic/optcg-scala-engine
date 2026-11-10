@@ -59,17 +59,16 @@ case class Deck(leader: Leader, cards: List[DeckCard])
 enum Status:
   case CantAttack, CantBlock, CantUnrestNextTurn, CantUseAbility
 
-case class CardInPlay(
-    instanceId: String,
-    card: Character,
-    rested: Boolean,
-    playedThisTurn: Boolean,
-    attachedDon: Int = 0,
-    statuses: Set[Status] = Set.empty
-  )
-
-// A Stage in the Stage area (3-8), with its own instance id: a new Stage is a new card (3-1-6)
-case class StageInPlay(instanceId: String, card: Stage, rested: Boolean = false)
+// A card in play: in the Leader area, the Character area or the Stage area (3-6 to 3-8). One shape for
+// all three, so a card in play is read and changed the same way whatever its kind; `C` is that kind.
+// - `instanceId`: a new card each time it enters play (3-1-6). The Leader never leaves, so its id is fixed.
+// - `rested` (4-4-1); `attachedDon`: DON!! given to it (6-5-5), only ever to a Leader or Character
+// - `playedThisTurn`: can't attack yet without [Rush] (Characters); `statuses`: CantAttack and others
+case class InPlay[+C <: Card](instanceId: String, card: C, rested: Boolean = false, playedThisTurn: Boolean = false,
+                             attachedDon: Int = 0, statuses: Set[Status] = Set.empty)
+type CardInPlay  = InPlay[Character]
+type StageInPlay = InPlay[Stage]
+val LeaderId = "leader" // the Leader's instance id
 
 enum CardRef:
   case Leader

@@ -8,7 +8,7 @@ class DonTest extends EngineSuite:
   test("attaching DON!! to the leader moves one from active to attached"):
     val s = run(midGame(p1 = player(don = 4, activeDon = 4)), Action.AttachDon(CardRef.Leader))
     assertEquals(p1(s).activeDon, 3)
-    assertEquals(p1(s).leaderDon, 1)
+    assertEquals(p1(s).leader.attachedDon, 1)
     assertEquals(p1(s).don, 4)
 
   test("DON!! can be attached to a rested character"):

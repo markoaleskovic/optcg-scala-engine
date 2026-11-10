@@ -21,8 +21,8 @@ class TurnTest extends EngineSuite:
     assert(!c.rested)
     assert(!c.playedThisTurn)
     assertEquals(c.attachedDon, 0)
-    assert(!p2(s).leaderRested)
-    assertEquals(p2(s).leaderDon, 0)
+    assert(!p2(s).leader.rested)
+    assertEquals(p2(s).leader.attachedDon, 0)
     assertEquals(p2(s).don, 8)
     assertEquals(p2(s).activeDon, 8)
 
@@ -31,7 +31,7 @@ class TurnTest extends EngineSuite:
     val s = run(midGame(p1 = tired), Action.EndTurn)
     assert(char(p1(s), "p1a").rested)
     assertEquals(char(p1(s), "p1a").attachedDon, 1)
-    assert(p1(s).leaderRested)
+    assert(p1(s).leader.rested)
 
   test("DON!! is capped at the leader's maximum"):
     val s = run(midGame(p2 = player(don = 9, activeDon = 0)), Action.EndTurn)

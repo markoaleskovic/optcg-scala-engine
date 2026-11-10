@@ -11,7 +11,7 @@ class ConditionTest extends EngineSuite:
 
   val luffy = leader.copy(name = "Monkey.D.Luffy", types = List(CardType.StrawHatCrew, CardType.Supernovas))
   def withLeader(l: Leader, board: List[CardInPlay] = Nil, hand: List[Card] = Nil): Player =
-    player(board = board, hand = hand).copy(leader = l)
+    player(board = board, hand = hand).withLeader(l)
 
   def met(s: GameState, c: Condition, controller: PlayerId = P1): Boolean =
     conditionMet(s, controller, None, c, powerOf(s, _, _))

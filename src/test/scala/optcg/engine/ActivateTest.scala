@@ -28,7 +28,7 @@ class ActivateTest extends EngineSuite:
 
   test("a Leader's [Activate: Main]"):
     val l = leader.copy(abilities = List(Ability(Timing.ActivateMain, Effect.Draw(1), Nil, List(Cost.RestDon(1)), oncePerTurn = true)))
-    val s = run(midGame(p1 = player().copy(leader = l)), Action.Activate(CardRef.Leader, 0))
+    val s = run(midGame(p1 = player().withLeader(l)), Action.Activate(CardRef.Leader, 0))
     assertEquals(p1(s).hand.size, 1)
 
   test("[Once Per Turn]: once, then not listed, then available again next turn"):

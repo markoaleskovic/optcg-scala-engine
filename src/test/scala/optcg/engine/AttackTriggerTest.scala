@@ -38,7 +38,7 @@ class AttackTriggerTest extends EngineSuite:
     assertEquals(powerOf(s, P1, CardRef.Char("p1a")), Some(6000))
 
   test("a Leader's [When Attacking] works too"):
-    val boosted = player().copy(leader = leader.copy(abilities = List(ability(Timing.WhenAttacking, 2000))))
+    val boosted = player().withLeader(leader.copy(abilities = List(ability(Timing.WhenAttacking, 2000))))
     val s = attackFrom(boosted, attacker = CardRef.Leader)
     assertEquals(powerOf(s, P1, CardRef.Leader), Some(7000))
 

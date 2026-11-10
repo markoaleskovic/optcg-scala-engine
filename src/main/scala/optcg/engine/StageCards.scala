@@ -23,5 +23,5 @@ def placeStage(state: GameState, owner: PlayerId, card: Stage, rested: Boolean =
   val (id, withId) = mintInstanceId(state)
   val old = withId.players(owner).stage
   val placed = updatePlayer(withId, owner)(p =>
-    p.copy(stage = Some(StageInPlay(id, card, rested)), trash = p.trash ++ old.map(_.card)))
+    p.copy(stage = Some(InPlay(id, card, rested)), trash = p.trash ++ old.map(_.card)))
   Outcome(placed).emit(GameEvent.StagePlayed(owner, id, old.map(_.card)))

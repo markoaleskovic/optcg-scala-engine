@@ -17,9 +17,7 @@ def abilitiesOf(state: GameState, owner: PlayerId, ref: CardRef): Option[List[Ab
 // Every card a player has in play, for abilities and permanent effects: leader first, then
 // characters in board order, then the Stage. (`ownCards` is the narrower list of cards with power:
 // DON!!, counters and attacks only use those.)
-def cardsInPlay(state: GameState, owner: PlayerId): List[CardRef] =
-  val p = state.players(owner)
-  ownCards(p) ++ p.stage.map(s => CardRef.Stage(s.instanceId))
+def cardsInPlay(state: GameState, owner: PlayerId): List[CardRef] = allInPlay(state.players(owner)).map(_._1)
 
 // Triggers for `timing` on one card in play
 def triggersOn(state: GameState, owner: PlayerId, ref: CardRef, timing: Timing): List[Trigger] =
@@ -174,11 +172,7 @@ def conditionMet(state: GameState, controller: PlayerId, givenDon: Option[Int], 
 
 // DON!! given to a card in play (6-5-5); None if it isn't in play
 def donGivenTo(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
-  val p = state.players(owner)
-  ref match
-    case CardRef.Leader   => Some(p.leaderDon)
-    case CardRef.Char(id) => p.board.find(_.instanceId == id).map(_.attachedDon)
-    case CardRef.Stage(id) => p.stage.filter(_.instanceId == id).map(_ => 0) // a Stage is never given DON!!
+  findInPlay(state.players(owner), ref).map(_.attachedDon)
 
 // Stop and ask `decider` a question; `rest` runs after the answer
 def asking(state: GameState, decider: PlayerId, question: Question, rest: Continuation): GameState =

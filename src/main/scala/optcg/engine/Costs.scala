@@ -21,7 +21,7 @@ def canPay(state: GameState, controller: PlayerId, source: Option[CardRef], cost
   restThisOk && p.activeDon >= restDon && p.don >= restDon + minus && trashOk
 
 // The rested DON!! in a player's cost area: the ones that are neither active nor given to a card
-def restedInCost(p: Player): Int = p.don - p.activeDon - p.leaderDon - p.board.map(_.attachedDon).sum
+def restedInCost(p: Player): Int = p.don - p.activeDon - allInPlay(p).map(_._2.attachedDon).sum
 
 // Pay one cost. RestThis and ① need no choice; trashing from hand and DON!! −X may ask.
 def payCost(state: GameState, controller: PlayerId, source: CardRef, cost: Cost): Outcome = cost match
@@ -43,11 +43,9 @@ def payCost(state: GameState, controller: PlayerId, source: CardRef, cost: Cost)
 
 // Where a player has DON!! on the field right now, in a fixed order
 def donSources(p: Player): List[DonSource] =
-  List(
-    Option.when(restedInCost(p) > 0)(DonSource.CostRested),
-    Option.when(p.activeDon > 0)(DonSource.CostActive),
-    Option.when(p.leaderDon > 0)(DonSource.Given(CardRef.Leader))
-  ).flatten ++ p.board.filter(_.attachedDon > 0).map(c => DonSource.Given(CardRef.Char(c.instanceId)))
+  Option.when(restedInCost(p) > 0)(DonSource.CostRested).toList ++
+    Option.when(p.activeDon > 0)(DonSource.CostActive) ++
+    allInPlay(p).collect { case (ref, c) if c.attachedDon > 0 => DonSource.Given(ref) }
 
 // DON!! −X (8-3-1-6): return `n` DON!! one at a time. The player chooses where from, unless there's
 // no real choice: only one place has DON!!, or all of them have to go.
@@ -64,16 +62,14 @@ def returnOneDon(state: GameState, player: PlayerId, from: DonSource): Outcome =
   val updated = updatePlayer(state, player) { p =>
     val fewer = p.copy(don = p.don - 1)
     from match
-      case DonSource.CostActive               => fewer.copy(activeDon = p.activeDon - 1)
-      case DonSource.CostRested               => fewer
-      case DonSource.Given(CardRef.Leader)    => fewer.copy(leaderDon = p.leaderDon - 1)
-      case DonSource.Given(CardRef.Char(id))  => updateChar(fewer, id)(c => c.copy(attachedDon = c.attachedDon - 1))
-      case DonSource.Given(CardRef.Stage(_))  => p // never offered: a Stage can't be given DON!! (6-5-5-1)
+      case DonSource.CostActive => fewer.copy(activeDon = p.activeDon - 1)
+      case DonSource.CostRested => fewer
+      case DonSource.Given(ref) => updateInPlay(fewer, ref)(c => c.copy(attachedDon = c.attachedDon - 1))
   }
   Outcome(updated).emit(GameEvent.DonReturned(player, from))
 
 // DON!! cards still in the DON!! deck (5-1-2: 10 in all, `maxDon` on the Leader)
-def donDeck(p: Player): Int = p.leader.maxDon - p.don
+def donDeck(p: Player): Int = p.leader.card.maxDon - p.don
 
 // Add up to `n` DON!! from the DON!! deck to the cost area, as many as it still holds (6-4-1 to 6-4-3
 // in the DON!! Phase, or an effect). Active ones can be used at once; rested ones from the next refresh.

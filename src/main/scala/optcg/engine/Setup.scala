@@ -22,7 +22,7 @@ object Setup:
     val chooser = if p1Wins then PlayerId.P1 else PlayerId.P2
 
     def fresh(deck: Deck, cards: List[Card]): Player =
-      Player(leader = deck.leader, hand = Nil, deck = cards, life = Nil, board = Nil, don = 0, activeDon = 0)
+      Player(leader = InPlay(LeaderId, deck.leader), hand = Nil, deck = cards, life = Nil, board = Nil, don = 0, activeDon = 0)
 
     GameState(
       players = Map(PlayerId.P1 -> fresh(deck1.deck, cards1), PlayerId.P2 -> fresh(deck2.deck, cards2)),

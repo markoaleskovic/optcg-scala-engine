@@ -43,5 +43,5 @@ def startGame(state: GameState): Outcome =
 // 5-2-1-7: the top card of the deck ends up at the BOTTOM of the life area.
 // life.head is the card damage takes first, so the drawn cards are reversed.
 def placeLife(p: Player): Player =
-  val (life, rest) = draw(p.deck, p.leader.life)
+  val (life, rest) = draw(p.deck, p.leader.card.life)
   p.copy(life = life.reverse, deck = rest)

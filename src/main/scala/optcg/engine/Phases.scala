@@ -7,15 +7,10 @@ import optcg.model.*
 def enterPhase(phase: Phase, state: GameState): Outcome = phase match
   case Phase.Refresh =>
     val started = state.copy(turnCount = state.turnCount + 1)
-    val refreshed = updateActive(started) { p =>
-      p.copy(
-        board = p.board.map(c => c.copy(rested = false, playedThisTurn = false, attachedDon = 0)),
-        activeDon = p.don,
-        leaderRested = false,
-        leaderDon = 0,
-        stage = p.stage.map(_.copy(rested = false)) // 6-2-4: the Stage area too
-      )
-    }
+    // 6-2-3, 6-2-4: given DON!! go back to the cost area and every card in play is set active
+    def refresh[C <: Card](c: InPlay[C]): InPlay[C] = c.copy(rested = false, playedThisTurn = false, attachedDon = 0)
+    val refreshed = updateActive(started)(p =>
+      p.copy(leader = refresh(p.leader), board = p.board.map(refresh), stage = p.stage.map(refresh), activeDon = p.don))
     Outcome(refreshed).emit(GameEvent.TurnStarted(refreshed.turn, refreshed.turnCount))
       .flatMap(enterPhase(Phase.Draw, _))
 

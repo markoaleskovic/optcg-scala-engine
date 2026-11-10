@@ -55,7 +55,7 @@ class DeterminismTest extends EngineSuite:
         val where = s"seed $seed, turn ${s.turnCount}, $id"
         assertEquals(cardCount(p), 50, where)
         assert(p.board.size <= 5, where)
-        assert(0 <= p.activeDon && p.activeDon <= p.don && p.don <= p.leader.maxDon, where)
+        assert(0 <= p.activeDon && p.activeDon <= p.don && p.don <= p.leader.card.maxDon, where)
         assert(restedInCost(p) >= 0, s"$where: more DON!! active or given than on the field")
         assertEquals(legalActions(s).isEmpty, isOver(s), where)
       for s <- played.states do

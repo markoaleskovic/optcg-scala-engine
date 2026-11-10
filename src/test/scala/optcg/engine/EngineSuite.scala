@@ -170,15 +170,13 @@ abstract class EngineSuite extends munit.FunSuite:
     stage: Option[StageInPlay] = None
   ): Player =
     Player(
-      leader = leader,
+      leader = InPlay(LeaderId, leader, rested = leaderRested, attachedDon = leaderDon),
       hand = hand,
       deck = List.fill(deck)(vanilla),
       life = List.fill(life)(vanilla),
       board = board,
       don = don,
       activeDon = activeDon,
-      leaderRested = leaderRested,
-      leaderDon = leaderDon,
       stage = stage
     )
 
@@ -189,7 +187,7 @@ abstract class EngineSuite extends munit.FunSuite:
     playedThisTurn: Boolean = false,
     don: Int = 0
   ): CardInPlay =
-    CardInPlay(instanceId, card, rested, playedThisTurn, attachedDon = don)
+    InPlay(instanceId, card, rested, playedThisTurn, attachedDon = don)
 
   // A state in someone's main phase, past both first turns by default.
   // nextInstanceId starts high so minted ids never collide with hand-picked ones.
@@ -223,6 +221,9 @@ abstract class EngineSuite extends munit.FunSuite:
     step(state, action) match
       case Left(err) => err
       case Right(_)  => fail(s"$action was accepted but should have been rejected")
+
+  // The same player with another Leader card (its state in play unchanged)
+  extension (p: Player) def withLeader(l: Leader): Player = p.copy(leader = p.leader.copy(card = l))
 
   def p1(s: GameState): Player = s.players(P1)
   def p2(s: GameState): Player = s.players(P2)
