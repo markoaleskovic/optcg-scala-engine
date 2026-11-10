@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | about 2780 lines of engine/driver code, about 4100 lines of tests (444 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress (4a–4f done, 4g left): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. Next: 4g (card database). |
+| Size | about 2850 lines of engine, driver and catalog code, about 4150 lines of tests (451 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress (4a–4f done, 4g left): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) in progress: step 1 of 6 done (the catalog). |
 
 ```mermaid
 flowchart LR
@@ -183,6 +183,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `PlayStage(cardId)`, `Attack`, `AttachDon`, `Activate(ref, index)`, `ActivateEvent(cardId)`, `Counter(cardId, target)`, `Block(instanceId)`, `NoBlock`, `NoCounter`, `Yes`, `No`, `Select(owner, ref)`, `DoneSelecting`, `ResolveFirst(index)`, `Pick(index)`, `PlaceNext(index)`, `ReturnDon(from)`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
 | | `GameError.scala` | `GameError` enum |
 | `optcg.driver` | `Main.scala`, `Render.scala`, `CardText.scala`, `SampleDecks.scala` | text driver with an event log, card text built from ability data, and a legal 50-card red sample deck (22 card numbers: a card for every timing, permanent effects, each 4e feature, [Main] and [Counter] Events, a Stage, and [Trigger]s) |
+| `optcg.cards` | `Catalog.scala`, `ExampleSet.scala`, `Sets.scala` | the card catalog (4g): `CardSet`, `Catalog` (built only through `Catalog.from`, which reports malformed and duplicate card numbers; `find` by card number), the example set (the sample deck's original cards), and `Sets.all`, the sets the catalog is built from |
 | `optcg.docs` | `Rules.scala`, `RegenTables.scala` | the rule list behind every rule table in this README (`Rule` rows with a `Status` and `Phase` enum: what each rule says, what it means for the engine, whether and how it's implemented) and `regenTables`, which rewrites those tables from it. Not part of the engine; `project.scala` pins the driver as the main class so `scala-cli run .` still plays |
 
 ---
@@ -957,6 +958,13 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Phase 4g step 1: the card catalog (`807281f`)
+**What:** a compile-checked catalog of every known card, found by card number. 451 tests.
+**How:**
+- `optcg.cards`: `CardSet(code, name, cards)`; `Catalog`, which only `Catalog.from(sets)` builds, like `ValidDeck`. It reports every problem at once: a card number that doesn't look printed (blocks of capitals and digits joined by `-`, so no `_`, spaces or lowercase), then card numbers used twice, with every set that uses them. `ExampleSet` holds the sample deck's 23 original cards (moved from the driver unchanged); `Sets.all` lists the sets.
+- **Found along the way:** `RulesTest` read card numbers as rule citations ("12-061" in `OP12-061`). A citation never follows a letter, so the scanner now skips those; comparing the old and new scanner over `src/` showed only the five card-number fragments dropped.
+- Five planted bugs were caught: duplicates allowed, `_` allowed in card numbers, the constructor made public, the errors in another order, lookup by name instead of number.
+
 ### Cleanup step 7: `Engine.scala` split by topic (`896b8c1`)
 **What:** `Engine.scala` keeps the entry point, dispatch and the loop (189 lines, from about 480); battles, Main Phase plays, power and state helpers have their own files. Code only moved.
 **How:**
@@ -1170,6 +1178,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
 | `DeterminismTest` | 8 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change, a board-flooding deck reaches full-board plays and keeps every rule, a deck of [Trigger]s and Double Attack reaches paused damage and keeps every rule |
 | `EventTest` | 6 | new turn (start, draw, DON!!), DON!! cap, first turn, leader damage with Double Attack, Banish, 1 and 0 life |
+| `CatalogTest` (`optcg.cards`) | 7 | finding every card by number, Leaders, a duplicate card number (with its sets), the card number format (no `_`, spaces or lowercase), every problem at once, every card's text renders, only `Catalog.from` builds one |
 | `RulesTest` (`optcg.docs`) | 5 | every cited rule number has a row, the README's rule tables are up to date, rows are well-formed, "a to b" ranges, no raw `<Tag>` text or single `~` in the README |
 | `RenderTest` (`optcg.driver`) | 18 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text, hand and trash text, play-by-effect text, cost text, [Once Per Turn] text, [Activate: Main] text and action, Event and add-DON!! text, [Counter] text and the defender's action, Stage text, action, board line and log, [Trigger] text, question and answers, [Trigger] card-effect text, battle step names |
 | `SampleDeckTest` (`optcg.driver`) | 2 | the sample deck is legal; random games with it finish cleanly and reach all nine kinds of decision |
@@ -1406,9 +1415,9 @@ stateDiagram-v2
 | **4e** ✅ | **Costs, once per turn, [Activate: Main], deck and hand effects** | see [4e in detail](#4e-in-detail) | Instance ids outside the board (C4) only if a cost needs them | see the plan |
 | **4f** ✅ | **Events**, **Stages**, life **[Trigger]** | see [4f in detail](#4f-in-detail) | a place for a card that's in no area (10-1-5-3); damage that can pause | see the plan |
 | **Cleanup** ✅ | **No new behaviour:** the seven steps of the [cleanup plan](#cleanup-plan) (C13–C15 included) | see the plan | none | the existing property tests and planted bugs |
-| **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values, validated into `ValidDeck` (R4). Deck-construction text (5-1-2-4) plugs into `maxCopies`. | none | each real card's abilities against its text. Deck validation. |
+| **4g** ⏳ | **Card catalog and deck lists** | see [4g in detail](#4g-in-detail) | none | see the plan |
 
-4a–4f and the [cleanup](#cleanup-plan) are done, plus card identity (types and attributes). **4g is next.**
+4a–4f and the [cleanup](#cleanup-plan) are done, plus card identity (types and attributes). **4g is in progress.**
 
 ### 4c in detail
 
@@ -1567,6 +1576,27 @@ stateDiagram-v2
 **Not in 4f:** effect damage ("deal 1 damage") and its [Trigger]; replacement effects (8-1-3-4); the "when you activate an Event" timing itself (only the event is emitted); [Rush: Character] (10-1-6-1); R8 (7-1-2-3).
 
 **Decided:** `Effect.AddDon` ("add up to 1 DON!! from your DON!! deck", common on [Trigger]s and Events) is part of step 1, and Stages come before [Trigger].
+
+### 4g in detail
+
+**Goal:** cards come from a catalog and decks from text, instead of Scala values built in the driver and tests. The driver plays the decks you give it.
+
+**Decisions:**
+- **Cards are Scala, in sets** (`CardSet`), collected into a `Catalog`. A card is checked when compiling: a misspelled type, effect or keyword doesn't build. Only cards in the catalog exist.
+- **Decks are text**, in the format of the first simulator and the deck builders that export to it: one `countxCARDNUMBER` per line (`4xOP12-108`). The parser only reads counts and card numbers and looks each one up in the catalog: an unknown number is an error with its line number, never a made-up card. The Leader is the line whose card is a Leader (count 1), wherever it is. `ValidDeck` then checks construction as before.
+- **Art variants:** some deck builders add `_p1`, `_p2`, … to a card number for an alternate art. Anything after `_` is dropped, and copies are counted by card number (2-14-2), so `2xOP01-016` and `2xOP01-016_p1` are 4 copies. Card numbers in the catalog can't contain `_`. Which art a copy uses only matters to a GUI and would be kept there, never in the engine.
+- **Card data:** the repo keeps its own example cards. Official card lists and texts aren't written out here (see "Card data rights" below); a set of real cards is added the same way as `ExampleSet`.
+
+**Sub-steps:**
+
+| # | Step | Status |
+|---|---|---|
+| 1 | **Catalog:** `CardSet`, `Catalog` (built only through `Catalog.from`: malformed or duplicate card numbers, all at once; `find`), the example cards as set `EX`, `Sets.all` | ✅ `807281f` |
+| 2 | **Deck lists:** the `NxCARDNUMBER` parser over the catalog, `_pN` art suffixes, Leader detection, line-numbered errors, then `ValidDeck`; the sample deck as a deck-list file | next |
+| 3 | **Driver:** both decks from files on the command line, the sample deck by default | |
+| 4 | **Deck-construction text (5-1-2-4):** a per-card copy limit plugs into `MaxCopies` | |
+| 5 | **Effect gap list:** effect families real cards use that the engine doesn't support yet, as rows in the rule list | |
+| 6 | **README** | |
 
 ## Critical constraints and risks
 
