@@ -23,17 +23,17 @@ def startSearch(state: GameState, player: PlayerId, n: Int, take: Take, restTo: 
   val candidates = looked.indices.toList.filter(i => take.where.forall(cardHolds(looked(i), _)))
   val max = take.count min candidates.size
   if max == 0 then lookedAt.flatMap(s => placeRemaining(s, player, looked, restTo, rest))
-  else lookedAt.map(_.copy(pending = Some(Pending.Search(player, looked, candidates, max, Nil, restTo, rest))))
+  else lookedAt.map(asking(_, player, Question.Search(looked, Selection(candidates, 0, max), restTo), rest))
 
 // The search answer: the chosen cards go from the top of the deck to the hand, revealed
 // (11-2-1); the others stay on top, in their order, until they're placed
-def finishSearch(state: GameState, p: Pending.Search, chosen: List[Int]): Outcome =
-  val picked = chosen.map(p.looked)
-  val remaining = p.looked.indices.toList.filterNot(chosen.contains).map(p.looked)
-  val moved = updatePlayer(state, p.chooser)(pl =>
-    pl.copy(deck = remaining ++ pl.deck.drop(p.looked.size), hand = pl.hand ++ picked))
-  val revealed = if picked.isEmpty then Outcome(moved) else Outcome(moved).emit(GameEvent.RevealedToHand(p.chooser, picked))
-  revealed.map(checkDefeat).flatMap(s => if isOver(s) then Outcome(s) else placeRemaining(s, p.chooser, remaining, p.restTo, p.rest))
+def finishSearch(state: GameState, player: PlayerId, q: Question.Search, chosen: List[Int], rest: Continuation): Outcome =
+  val picked = chosen.map(q.looked)
+  val remaining = q.looked.indices.toList.filterNot(chosen.contains).map(q.looked)
+  val moved = updatePlayer(state, player)(pl =>
+    pl.copy(deck = remaining ++ pl.deck.drop(q.looked.size), hand = pl.hand ++ picked))
+  val revealed = if picked.isEmpty then Outcome(moved) else Outcome(moved).emit(GameEvent.RevealedToHand(player, picked))
+  revealed.map(checkDefeat).flatMap(s => if isOver(s) then Outcome(s) else placeRemaining(s, player, remaining, q.restTo, rest))
 
 // Place the `remaining` cards, which are on top of the deck. Trash: all at once (the trash is
 // open, 3-1-5). Bottom / Top: one at a time in the owner's order, unless the order can't matter.
@@ -42,19 +42,19 @@ def placeRemaining(state: GameState, player: PlayerId, remaining: List[Card], to
     case Placement.Trash =>
       trashFromTop(state, player, remaining.size).map(checkDefeat).flatMap(resolveList(_, rest))
     case Placement.Bottom | Placement.Top =>
-      if orderMatters(remaining) then Outcome(state.copy(pending = Some(Pending.PlaceCards(player, remaining, Nil, to, rest))))
+      if orderMatters(remaining) then ask(state, player, Question.PlaceCards(remaining, Nil, to), rest)
       else finishPlacing(state, player, remaining, Nil, to, rest)
 
 // Put remaining(index) in its spot next. Each card placed at the bottom goes under the ones
 // placed before it, so the last one placed ends at the very bottom; at the top, the last one
 // placed ends on top.
-def placeNext(state: GameState, p: Pending.PlaceCards, index: Int): Outcome =
-  val card = p.remaining(index)
-  val remaining = p.remaining.patch(index, Nil, 1)
-  val placed = p.placed :+ card
-  val laidOut = relayout(state, p.chooser, p.remaining, p.placed, remaining, placed, p.to)
-  if orderMatters(remaining) then Outcome(laidOut.copy(pending = Some(p.copy(remaining = remaining, placed = placed))))
-  else finishPlacing(laidOut, p.chooser, remaining, placed, p.to, p.rest)
+def placeNext(state: GameState, player: PlayerId, q: Question.PlaceCards, index: Int, rest: Continuation): Outcome =
+  val card = q.remaining(index)
+  val remaining = q.remaining.patch(index, Nil, 1)
+  val placed = q.placed :+ card
+  val laidOut = relayout(state, player, q.remaining, q.placed, remaining, placed, q.to)
+  if orderMatters(remaining) then ask(laidOut, player, q.copy(remaining = remaining, placed = placed), rest)
+  else finishPlacing(laidOut, player, remaining, placed, q.to, rest)
 
 // The order of the rest doesn't matter (one card left, or all identical): place them as they are
 def finishPlacing(state: GameState, player: PlayerId, remaining: List[Card], placed: List[Card], to: Placement, rest: Continuation): Outcome =

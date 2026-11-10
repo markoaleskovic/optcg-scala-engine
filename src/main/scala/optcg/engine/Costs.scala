@@ -39,8 +39,7 @@ def payCost(state: GameState, controller: PlayerId, source: CardRef, cost: Cost)
     val candidates = hand.indices.toList.filter(i => where.forall(cardHolds(hand(i), _)))
     val rest = Continuation(controller, source, Nil)
     if forcedPick(hand, candidates, n, n) then finishMove(state, controller, Zone.Hand, Destination.Trash, hand, candidates.take(n), rest)
-    else Outcome(state.copy(pending = Some(
-      Pending.ChooseCards(controller, controller, Zone.Hand, hand, candidates, n, n, Nil, Destination.Trash, rest))))
+    else ask(state, controller, Question.ChooseCards(controller, Zone.Hand, hand, Selection(candidates, n, n), Destination.Trash), rest)
 
 // Where a player has DON!! on the field right now, in a fixed order
 def donSources(p: Player): List[DonSource] =
@@ -58,7 +57,7 @@ def returnDon(state: GameState, player: PlayerId, n: Int, rest: Continuation): O
   if n <= 0 || sources.isEmpty then resolveList(state, rest)
   else if sources.size == 1 || p.don <= n then
     returnOneDon(state, player, sources.head).flatMap(returnDon(_, player, n - 1, rest))
-  else Outcome(state.copy(pending = Some(Pending.ReturnDon(player, n, sources, rest))))
+  else ask(state, player, Question.ReturnDon(n, sources), rest)
 
 // One DON!! back to the DON!! deck: `don` goes down, and so does the count it came from
 def returnOneDon(state: GameState, player: PlayerId, from: DonSource): Outcome =

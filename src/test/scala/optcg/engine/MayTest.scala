@@ -110,7 +110,7 @@ class MayTest extends EngineSuite:
   // Normal play can't reach this (nothing resolves while a question waits, and every way a game
   // ends is checked at once), so check the guard directly: a finished game never waits.
   test("a finished game never keeps a pending question or queue"):
-    val q = Pending.YesNo(P1, Effect.Draw(1), Continuation(P1, CardRef.Leader, Nil))
+    val q = Pending(P1, Question.YesNo(Effect.Draw(1)), Continuation(P1, CardRef.Leader, Nil))
     val over = midGame().copy(result = Some(GameResult.Winner(P2)), pending = Some(q),
       queue = List(TriggerGroup(P1, List(Trigger(P1, TriggerSource.InPlay(CardRef.Leader), Ability(Timing.OnPlay, Effect.Draw(1)))))))
     val o = resolveTriggers(Outcome(over))

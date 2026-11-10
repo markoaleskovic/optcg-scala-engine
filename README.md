@@ -1596,7 +1596,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 |---|---|---|---|
 | 3-1-5 | open areas are seen by both players, secret areas aren't | events say which cards both players saw (the trash is open) | ⚠️ `TrashedFromDeck` lists the cards; the state itself is still fully visible until per-player views (C10) |
 | 3-1-6 | a card that leaves the Character or Stage area is a new card; effects on it don't carry over | new instance id if it comes back; its modifiers, DON!! and [Once Per Turn] use are gone | ✅ `dropStaleModifiers`, instance ids never reused, `OnceKey` uses the instance |
-| 3-1-7 | cards placed together: the owner decides their order | a question per card for the order | ✅ `Pending.PlaceCards`, `DeckEffects.placeNext` |
+| 3-1-7 | cards placed together: the owner decides their order | a question per card for the order | ✅ `Question.PlaceCards`, `DeckEffects.placeNext` |
 | 3-1-8 | the other player can't see that order | events carry only the count | ⚠️ `PlacedOnDeck` has no order; hiding it in the state waits for per-player views (C10) |
 | 3-2-2 | the deck is secret; nobody checks or reorders it unless told to | only effects look at or reorder the deck | ✅ no action reads the deck; only deck effects change its order |
 | 3-2-3 | several deck cards move one at a time | bottom and top placement go one card at a time | ✅ `placeNext` |
@@ -1612,7 +1612,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | Rule | Says | What it means for the engine | Implemented? |
 |---|---|---|---|
 | 4-4-1, 4-4-1-2 | cards in play are active or rested | "rested" only exists in play, so it never matches a card in hand or trash | ✅ `CardInPlay.rested`, `Filters.cardHolds` |
-| 4-6-2 to 4-6-3-1 | damage moves the top life card once per point; a life card with [Trigger] taken this way may activate it, unless it can't go to the hand | a question for each such life card | ✅ `Pending.LifeTrigger` (4f step 4); no effect stops a life card going to the hand yet |
+| 4-6-2 to 4-6-3-1 | damage moves the top life card once per point; a life card with [Trigger] taken this way may activate it, unless it can't go to the hand | a question for each such life card | ✅ `Question.LifeTrigger` (4f step 4); no effect stops a life card going to the hand yet |
 | 4-10, 4-10-1 | if an "if" clause fails, what follows it in that text fails too | `Effect.If(conditions, effect)` | ✅ `Triggers.resolve` |
 | 4-10-2 | a failed "then" clause doesn't stop the next one | `All` carries on after a failed part | ✅ `Triggers.resolveList` |
 
@@ -1647,7 +1647,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 6-6, 6-6-1-1 | End Phase: [End of Your Turn] and [End of Your Opponent's Turn] activate | `EndPhase` event | ✅ `collectTriggers` |
 | 6-6-1-1-1 | each of them only activates once | collected once per End Phase | ✅ `collectTriggers` |
 | 6-6-1-1-2 | [End of Your Turn] first, then [End of Your Opponent's Turn] | turn player's group first | ✅ `collectTriggers` order |
-| 6-6-1-1-3, 6-6-1-1-4 | each player orders their own end-of-turn effects | an order question when it matters | ✅ `Pending.OrderTriggers` |
+| 6-6-1-1-3, 6-6-1-1-4 | each player orders their own end-of-turn effects | an order question when it matters | ✅ `Question.OrderTriggers` |
 | 6-6-1-2, 6-6-1-3 | then "during this turn" effects end | expire after the End Phase triggers | ✅ `expire(ThisTurn)` in `finishTurn` |
 | 6-6-1-4 | the turn passes to the other player | also clears [Once Per Turn] uses | ✅ `finishTurn` |
 
@@ -1676,7 +1676,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 
 | Rule | Says | What it means for the engine | Implemented? |
 |---|---|---|---|
-| 8-1-2 | "may": the player can decline; otherwise do as much as possible | "you may" becomes a yes/no question | ✅ `Effect.May`, `Pending.YesNo` |
+| 8-1-2 | "may": the player can decline; otherwise do as much as possible | "you may" becomes a yes/no question | ✅ `Effect.May`, `Question.YesNo` |
 | 8-1-3-1, 8-1-3-1-1 | auto effects activate every time their event happens | events go in, triggers come out | ✅ `collectTriggers`, the trigger queue |
 | 8-1-3-1-3 | if the source moved before activation, it doesn't activate | — | ✅ checked in `activate` |
 | 8-1-3-3, 8-1-3-3-2 | permanent effects apply while valid, some only with conditions | calculated in `powerOf` from both players' cards | ✅ `permanentPower` |
@@ -1688,13 +1688,13 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 8-3-1-3 | if any part can't be paid, none of it can | an unpayable ability isn't activated and nobody is asked | ✅ `canPay` (shared resources counted together) |
 | 8-3-1-4 | costs can be optional ("you may"); not paying means no effect | "you may [cost]:" asks first | ✅ `withCost` |
 | 8-3-1-5 | ① means rest that many active DON!! | — | ✅ `Cost.RestDon` |
-| 8-3-1-6 | DON!! −X means return X DON!! from the field to the DON!! deck | the player picks where each comes from when it matters | ✅ `Cost.DonMinus`, `Pending.ReturnDon` |
+| 8-3-1-6 | DON!! −X means return X DON!! from the field to the DON!! deck | the player picks where each comes from when it matters | ✅ `Cost.DonMinus`, `Question.ReturnDon` |
 | 8-3-2, 8-3-2-1 | [DON!! xX], [Your Turn], [Opponent's Turn] are conditions, and all must hold | `Ability.conditions` | ✅ `conditionMet` |
 | 8-3-3 | an "if" clause stops what follows while it isn't met | — | ✅ `Effect.If` |
 | 8-4-1, 8-4-1-1 | to activate: check conditions, pay costs, activate, resolve | the same path for auto and [Activate: Main] abilities | ✅ `withCost`, `activateAbility` |
 | 8-4-2 | activating an Event: trash it, then do its effect | — | ✅ `activateEvent` (4f step 1) |
 | 8-4-4 | choices are made while the effect resolves | the engine stops with a question and the rest of the work | ✅ `Pending` and `Continuation` |
-| 8-4-4-1 | choose as many as possible up to the number; "up to" also allows 0 | a minimum and a maximum on each choice | ✅ `Pending.ChooseTargets`, `Pending.ChooseCards` |
+| 8-4-4-1 | choose as many as possible up to the number; "up to" also allows 0 | a minimum and a maximum on each choice | ✅ `Question.ChooseTargets`, `Question.ChooseCards` |
 | 8-4-4-2 | from a secret area a player may choose nothing | hand and deck choices always allow 0 | ✅ `startSearch`, `startMove` |
 | 8-4-4-3 | no stated target: the card itself, or the effect's player | `Target.This` | ✅ `Triggers.fixedTargets` |
 | 8-5, 8-5-2, 8-5-4 | using an Event is "card activation", not "effect activation" | an `EventActivated` event for "when you activate an Event"; the card can be used even if its effect's cost can't be paid | ✅ `EventActivated` (4f step 1); nothing listens to it yet |
@@ -1735,7 +1735,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 10-2-13, 10-2-13-1, 10-2-13-3 | [Once Per Turn]: once per turn; afterwards neither the effect nor its cost again | a used ability isn't queued, listed or activated | ✅ `GameState.usedOnce` |
 | 10-2-13-2 | each card with the effect gets its own use | the key is card instance and ability | ✅ `OnceKey` |
 | 10-2-13-4 | a card that leaves and comes back can use it again | a new instance id is a new key | ✅ `OnceKey` |
-| 10-2-13-5 | if paying fails partway, it still counts as used | used on Yes, before paying | ✅ `Pending.YesNo.once` |
+| 10-2-13-5 | if paying fails partway, it still counts as used | used on Yes, before paying | ✅ `Question.YesNo.once` |
 | 10-2-15-1 | [On Block]: when you activate [Blocker] | — | ✅ `Blocked` event |
 | 10-2-16-1 | [On Your Opponent's Attack]: after the attacker's [When Attacking] | — | ✅ `collectTriggers` order |
 | 10-2-17-1 | [On K.O.]: conditions checked on the field, then it resolves from the trash | the card is kept as it was on the field | ✅ `CharacterKOd(owner, card)`, `TriggerSource.KOd` |
@@ -1747,4 +1747,4 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 11-1 | infinite loops | a loop must end or be declared | ❌ not handled; random-game tests cap the number of steps |
 | 11-2-1 | a card moved from one secret area to another is revealed | a deck card going to the hand is shown | ✅ `RevealedToHand` event |
 | 11-3-1 | looking at secret cards is for the effect's player only | — | ⚠️ `LookedAtTop` names the player; hiding the cards from the other one waits for per-player views (C10) |
-| 11-3-2 | looked-at cards stay in the deck | the 50-card count holds at every step | ✅ `Pending.Search` holds a copy; the deck doesn't change until the end |
+| 11-3-2 | looked-at cards stay in the deck | the 50-card count holds at every step | ✅ `Question.Search` holds a copy; the deck doesn't change until the end |

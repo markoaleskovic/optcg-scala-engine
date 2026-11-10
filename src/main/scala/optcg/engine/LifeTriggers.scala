@@ -21,7 +21,7 @@ def takeLife(state: GameState, player: PlayerId, n: Int, banish: Boolean, rest: 
     case top :: others if n > 0 =>
       top.trigger match
         case Some(effect) if !banish =>
-          Outcome(state.copy(pending = Some(Pending.LifeTrigger(player, top, effect, n - 1, rest))))
+          ask(state, player, Question.LifeTrigger(top, effect, n - 1), rest)
         case _ =>
           val moved = updatePlayer(state, player)(p =>
             if banish then p.copy(life = others, trash = p.trash :+ top)
@@ -31,19 +31,19 @@ def takeLife(state: GameState, player: PlayerId, n: Int, banish: Boolean, rest: 
     case _ => resolveList(state, rest)
 
 // Yes: reveal the top life card, put it in no area, resolve its [Trigger], trash it, continue
-def activateLifeTrigger(state: GameState, p: Pending.LifeTrigger): Outcome =
-  val revealed = updatePlayer(state, p.chooser)(q => q.copy(life = q.life.drop(1), resolving = Some(p.card)))
+def activateLifeTrigger(state: GameState, player: PlayerId, q: Question.LifeTrigger, rest: Continuation): Outcome =
+  val revealed = updatePlayer(state, player)(p => p.copy(life = p.life.drop(1), resolving = Some(q.card)))
   // the effect's source: a fresh instance id, like an Event's (nothing in play is "this card")
   val (id, withId) = mintInstanceId(revealed)
-  val steps = List(p.effect, Effect.TrashTriggerCard, Effect.ContinueDamage(p.remaining)) ++ p.rest.remaining
-  Outcome(withId).emit(GameEvent.TriggerRevealed(p.chooser, p.card))
-    .flatMap(resolveList(_, Continuation(p.chooser, CardRef.Char(id), steps)))
+  val steps = List(q.effect, Effect.TrashTriggerCard, Effect.ContinueDamage(q.remaining)) ++ rest.remaining
+  Outcome(withId).emit(GameEvent.TriggerRevealed(player, q.card))
+    .flatMap(resolveList(_, Continuation(player, CardRef.Char(id), steps)))
 
 // No: the card goes to the hand without being revealed, and the damage continues
-def declineLifeTrigger(state: GameState, p: Pending.LifeTrigger): Outcome =
-  val taken = updatePlayer(state, p.chooser)(q => q.copy(life = q.life.drop(1), hand = q.hand :+ p.card))
-  Outcome(taken).emit(GameEvent.LeaderDamaged(p.chooser, 1, banished = false))
-    .flatMap(takeLife(_, p.chooser, p.remaining, banish = false, p.rest))
+def declineLifeTrigger(state: GameState, player: PlayerId, q: Question.LifeTrigger, rest: Continuation): Outcome =
+  val taken = updatePlayer(state, player)(p => p.copy(life = p.life.drop(1), hand = p.hand :+ q.card))
+  Outcome(taken).emit(GameEvent.LeaderDamaged(player, 1, banished = false))
+    .flatMap(takeLife(_, player, q.remaining, banish = false, rest))
 
 // After the [Trigger]: its card goes to the trash, unless its effect already moved it (10-1-5-3)
 def trashTriggerCard(state: GameState, player: PlayerId): Outcome =

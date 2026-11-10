@@ -64,7 +64,7 @@ class PlayEffectTest extends EngineSuite:
   test("on a full board the player first chooses a Character to trash; the card waits in hand meanwhile"):
     // the [On Play] card itself makes the 5th character, so the board is full when the effect resolves
     val s0 = run(play(playEffect(), p1 = player(hand = List(cheap), board = fullBoard())), Action.Pick(0))
-    assertEquals(s0.pending.map(_.getClass.getSimpleName), Some("ChooseTrashToPlay"))
+    assertEquals(s0.pending.map(_.question.getClass.getSimpleName), Some("ChooseTrashToPlay"))
     assertEquals(p1(s0).hand.map(_.name), List("Cheap")) // still in hand during the question
     assertEquals(legalActions(s0).size, 5)
     val s = run(s0, Action.Select(P1, CardRef.Char("p12")))
@@ -83,7 +83,7 @@ class PlayEffectTest extends EngineSuite:
     val board3 = List.tabulate(3)(i => inPlay(s"p1$i")) // + the effect card = 4
     val s0 = play(playEffect(count = 2), p1 = player(hand = List(cheap, drawer), board = board3))
     val s1 = run(s0, Action.Pick(0), Action.Pick(1))
-    assertEquals(s1.pending.map(_.getClass.getSimpleName), Some("ChooseTrashToPlay"))
+    assertEquals(s1.pending.map(_.question.getClass.getSimpleName), Some("ChooseTrashToPlay"))
     played(s1, "Cheap")
     val s2 = run(s1, Action.Select(P1, CardRef.Char("p10")))
     played(s2, "Drawer")

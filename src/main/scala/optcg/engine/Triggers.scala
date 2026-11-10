@@ -8,7 +8,7 @@ import optcg.model.*
 // player's first. The queue is first in, first out, and triggers caused while resolving go to
 // the back. That gives 8-6-1 (the non-turn player's pending effect resolves before the turn
 // player's newly triggered one) and 8-6-1-1 (A, B pending; A triggers C; C comes after B).
-// Within a group, its controller chooses which trigger resolves next (Pending.OrderTriggers).
+// Within a group, its controller chooses which trigger resolves next (Question.OrderTriggers).
 
 // The abilities on a card in play; None if it isn't in play
 def abilitiesOf(state: GameState, owner: PlayerId, ref: CardRef): Option[List[Ability]] =
@@ -111,7 +111,8 @@ def resolveTriggers(o: Outcome): Outcome =
       case Nil => Outcome(state, events)
       case group :: rest if triggerOrderMatters(group.triggers) =>
         // the group's controller chooses which resolves next
-        Outcome(state.copy(pending = Some(Pending.OrderTriggers(group.controller, group.triggers))), events)
+        Outcome(asking(state, group.controller, Question.OrderTriggers(group.triggers),
+                       Continuation(group.controller, CardRef.Leader, Nil)), events)
       case group :: rest =>
         val resolved = group.triggers match
           case t :: _ => activateFromGroup(state, group, t, rest)
@@ -152,8 +153,7 @@ def withCost(state: GameState, controller: PlayerId, ref: CardRef, inPlay: Optio
   if once.exists(state.usedOnce.contains) then Outcome(state)
   else if a.cost.nonEmpty && !canPay(state, controller, inPlay, a.cost) then Outcome(state)
   else asked match
-    case Some(effect) =>
-      Outcome(state.copy(pending = Some(Pending.YesNo(controller, effect, Continuation(controller, ref, Nil), once))))
+    case Some(effect) => ask(state, controller, Question.YesNo(effect, once), Continuation(controller, ref, Nil))
     case None => resolve(markUsed(state, once), controller, ref, a.effect)
 
 def markUsed(state: GameState, once: Option[OnceKey]): GameState =
@@ -179,6 +179,12 @@ def donGivenTo(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
     case CardRef.Leader   => Some(p.leaderDon)
     case CardRef.Char(id) => p.board.find(_.instanceId == id).map(_.attachedDon)
     case CardRef.Stage(id) => p.stage.filter(_.instanceId == id).map(_ => 0) // a Stage is never given DON!!
+
+// Stop and ask `decider` a question; `rest` runs after the answer
+def asking(state: GameState, decider: PlayerId, question: Question, rest: Continuation): GameState =
+  state.copy(pending = Some(Pending(decider, question, rest)))
+def ask(state: GameState, decider: PlayerId, question: Question, rest: Continuation): Outcome =
+  Outcome(asking(state, decider, question, rest))
 
 // Run effects in order (8-3-1-1). Rule processing is immediate (9-1-2): once the game is over
 // nothing more happens, so callers can always hand the rest of an effect here. If an effect waits
@@ -218,7 +224,7 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
       // one DON!! per question, so "up to 2" can stop at 0, 1 or 2
       val one = Effect.AddDon(1, rested, upTo = false)
       val asked = if n == 1 then one else Effect.All(List(one, Effect.AddDon(n - 1, rested, upTo = true)))
-      Outcome(state.copy(pending = Some(Pending.YesNo(controller, asked, Continuation(controller, source, Nil)))))
+      ask(state, controller, Question.YesNo(asked), Continuation(controller, source, Nil))
     else addDonFromDeck(state, controller, n, rested)
   case Effect.LookAtTop(n, take, restTo) =>
     startSearch(state, controller, n, take, restTo, Continuation(controller, source, Nil)).map(checkDefeat)
@@ -229,7 +235,7 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
     else Outcome(state) // 4-10-1: the clause after a failed "if" doesn't happen
   case Effect.May(inner) =>
     // 8-1-2: the controller decides; nothing else resolves until they answer
-    Outcome(state.copy(pending = Some(Pending.YesNo(controller, inner, Continuation(controller, source, Nil)))))
+    ask(state, controller, Question.YesNo(inner), Continuation(controller, source, Nil))
 
 // --- Targets ---
 
@@ -243,8 +249,8 @@ def withTargets(state: GameState, controller: PlayerId, source: CardRef, effect:
       val min = if upTo then 0 else max // 8-4-4-1: as many as possible, unless "up to"
       if max == 0 then Outcome(state)   // nothing to choose
       else if canAutoPick(candidates, min) then applyTo(state, effect, candidates)
-      else Outcome(state.copy(pending = Some(
-        Pending.ChooseTargets(controller, candidates, min, max, Nil, effect, Continuation(controller, source, Nil)))))
+      else ask(state, controller, Question.ChooseTargets(Selection(candidates, min, max), effect),
+               Continuation(controller, source, Nil))
     case fixed => applyTo(state, effect, fixedTargets(state, controller, source, fixed, powerOf(state, _, _)))
 
 // A choice is forced when the chooser must take every candidate. Then it's made automatically:
@@ -302,8 +308,8 @@ def returnToHand(state: GameState, owner: PlayerId, instanceId: String): Outcome
       Outcome(returned).emit(GameEvent.ReturnedToHand(owner, card))
 
 // The answer to a ChooseTargets: apply the effect to the chosen cards, then run the rest
-def finishChoice(state: GameState, p: Pending.ChooseTargets, chosen: List[Chosen]): Outcome =
-  applyTo(state, p.effect, chosen).flatMap(resolveList(_, p.rest))
+def finishChoice(state: GameState, effect: Effect, chosen: List[Chosen], rest: Continuation): Outcome =
+  applyTo(state, effect, chosen).flatMap(resolveList(_, rest))
 
 // Draw up to n cards: as many as the deck has (8-1-2, "to the extent possible")
 def drawCards(state: GameState, player: PlayerId, n: Int): Outcome =

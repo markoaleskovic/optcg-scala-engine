@@ -57,7 +57,7 @@ class DeckEffectTest extends EngineSuite:
 
   test("declining (none taken) puts all 5 at the bottom"):
     val s = run(play(search()), Action.DoneSelecting)
-    assertEquals(s.pending.map(_.getClass.getSimpleName), Some("PlaceCards"))
+    assertEquals(s.pending.map(_.question.getClass.getSimpleName), Some("PlaceCards"))
     assertEquals(p1(s).hand, Nil)
 
   test("no matching card: no take question, straight to ordering the rest"):
@@ -91,7 +91,7 @@ class DeckEffectTest extends EngineSuite:
 
   test("a deck smaller than n: look at what's there"):
     val s = play(search(n = 5), cards = List(a, n1))
-    assertEquals(s.pending.collect { case p: Pending.Search => p.looked.size }, Some(2))
+    assertEquals(s.pending.map(_.question).collect { case q: Question.Search => q.looked.size }, Some(2))
 
   test("taking the last card of the deck loses the game at once (9-1-2)"):
     val s = run(play(search(), cards = List(n1)), Action.Pick(0))

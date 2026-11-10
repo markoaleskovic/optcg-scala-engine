@@ -180,7 +180,7 @@ class DeterminismTest extends EngineSuite:
           assertEquals(cardCount(s.players(id)), 50, where)
           assert(s.players(id).board.size <= 5, where)
         assertEquals(legalActions(s).isEmpty, isOver(s), where)
-        if s.pending.exists(_.isInstanceOf[Pending.ChooseTrashToPlay]) then
+        if s.pending.exists(_.question.isInstanceOf[Question.ChooseTrashToPlay]) then
           fullBoardQuestions += 1
           val legal = legalActions(s).toSet
           for a <- candidateActions(s) if !legal.contains(a) do
@@ -211,7 +211,7 @@ class DeterminismTest extends EngineSuite:
         assertEquals(legalActions(s).isEmpty, isOver(s), where)
         if s.pending.isEmpty then assert(isOver(s) || s.players.values.forall(_.resolving.isEmpty), where)
         s.pending match
-          case Some(Pending.LifeTrigger(_, _, _, more, _)) if more > 0 =>
+          case Some(Pending(_, Question.LifeTrigger(_, _, more), _)) if more > 0 =>
             resumed += 1
             val legal = legalActions(s).toSet
             for a <- candidateActions(s) if !legal.contains(a) do

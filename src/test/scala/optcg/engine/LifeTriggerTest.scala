@@ -58,7 +58,7 @@ class LifeTriggerTest extends EngineSuite:
     assertEquals(p2(s0).life, List(second)) // not reached yet
     val s1 = run(s0, Action.Select(P1, CardRef.Char("p1b")))
     s1.pending match
-      case Some(Pending.LifeTrigger(P2, card, _, 0, _)) => assertEquals(card, second)
+      case Some(Pending(P2, Question.LifeTrigger(card, _, 0), _)) => assertEquals(card, second)
       case other                                        => fail(s"expected the second [Trigger] question, got $other")
     val s = run(s1, Action.Yes)
     assertEquals((p2(s).life, p2(s).trash, p2(s).hand.size), (Nil, List(koTrig, second), 1))
@@ -71,7 +71,7 @@ class LifeTriggerTest extends EngineSuite:
     val onKO = Character("OK", "Drawer", Set(Color.Red), cost = 1, power = 1000, abilities = List(Ability(Timing.OnKO, Effect.Draw(1))))
     val s0 = run(hit(List(koTrig, drawTrig), keywords = Set(Keyword.DoubleAttack), p1Board = List(inPlay("p1k", card = onKO))),
                  Action.NoCounter, Action.Yes, Action.Select(P1, CardRef.Char("p1k")))
-    assert(s0.pending.exists(_.isInstanceOf[Pending.LifeTrigger])) // the second life card first
+    assert(s0.pending.exists(_.question.isInstanceOf[Question.LifeTrigger])) // the second life card first
     assertEquals(p1(s0).hand, Nil)                                 // [On K.O.] hasn't resolved yet
     val s = run(s0, Action.No)
     assertEquals(p1(s).hand.size, 1)                               // now it has

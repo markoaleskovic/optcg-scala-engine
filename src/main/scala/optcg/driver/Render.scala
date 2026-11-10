@@ -43,6 +43,7 @@ def describe(state: GameState, action: Action): String =
   val me = state.players(state.turn)
   val foe = state.players(opponent(state.turn))
   def nameIn(hand: List[Card], id: String) = hand.find(_.id == id).map(_.name).getOrElse(missing(id))
+  val question = state.pending.map(_.question)
   action match
     case Action.EndTurn           => "End turn"
     case Action.PlayCharacter(id, None)      => s"Play ${nameIn(me.hand, id)}"
@@ -70,29 +71,29 @@ def describe(state: GameState, action: Action): String =
     case Action.GoSecond          => "Go second"
     case Action.KeepHand          => "Keep hand"
     case Action.Mulligan          => "Mulligan (redraw 5)"
-    case Action.Yes               => state.pending match
-      case Some(Pending.YesNo(_, effect, rest, _)) => s"Yes: ${showEffect(effect, selfName(rest.source))}"
-      case Some(Pending.LifeTrigger(_, card, effect, _, _)) =>
+    case Action.Yes               => state.pending.map(p => (p.question, p.rest)) match
+      case Some((Question.YesNo(effect, _), rest)) => s"Yes: ${showEffect(effect, selfName(rest.source))}"
+      case Some((Question.LifeTrigger(card, effect, _), _)) =>
         s"Yes: reveal ${card.name} and activate its [Trigger]: ${showEffect(effect, "This card")}"
-      case _                                    => "Yes"
-    case Action.No                => state.pending match
-      case Some(Pending.LifeTrigger(_, card, _, _, _)) => s"No: add ${card.name} to your hand"
-      case _                                           => "No"
-    case Action.Select(owner, ref) => state.pending match
-      case Some(_: Pending.ChooseTrashToPlay) => s"Trash ${showRef(state.players(owner), ref)} to make room"
-      case _                                  => s"Choose ${showRef(state.players(owner), ref)} ($owner)"
+      case _                                       => "Yes"
+    case Action.No                => question match
+      case Some(Question.LifeTrigger(card, _, _)) => s"No: add ${card.name} to your hand"
+      case _                                      => "No"
+    case Action.Select(owner, ref) => question match
+      case Some(_: Question.ChooseTrashToPlay) => s"Trash ${showRef(state.players(owner), ref)} to make room"
+      case _                                   => s"Choose ${showRef(state.players(owner), ref)} ($owner)"
     case Action.DoneSelecting      => "Done choosing"
-    case Action.Pick(i)            => state.pending match
-      case Some(p: Pending.Search) => p.looked.lift(i).fold(s"Take card ${i + 1}")(c => s"Take ${c.name} [${c.id}] (card ${i + 1} from the top)")
-      case Some(p: Pending.ChooseCards) => p.cards.lift(i).fold(s"Choose card ${i + 1}")(c => s"Choose ${c.name} [${c.id}] from ${zoneWord(p.from)}")
-      case _                       => s"Take card ${i + 1}"
-    case Action.PlaceNext(i)       => state.pending match
-      case Some(p: Pending.PlaceCards) =>
-        p.remaining.lift(i).fold(s"Place card ${i + 1} next")(c => s"Place ${c.name} [${c.id}] next (${placeWord(p.to)})")
+    case Action.Pick(i)            => question match
+      case Some(q: Question.Search) => q.looked.lift(i).fold(s"Take card ${i + 1}")(c => s"Take ${c.name} [${c.id}] (card ${i + 1} from the top)")
+      case Some(q: Question.ChooseCards) => q.cards.lift(i).fold(s"Choose card ${i + 1}")(c => s"Choose ${c.name} [${c.id}] from ${zoneWord(q.from)}")
+      case _                        => s"Take card ${i + 1}"
+    case Action.PlaceNext(i)       => question match
+      case Some(q: Question.PlaceCards) =>
+        q.remaining.lift(i).fold(s"Place card ${i + 1} next")(c => s"Place ${c.name} [${c.id}] next (${placeWord(q.to)})")
       case _ => s"Place card ${i + 1} next"
     case Action.ReturnDon(from)    => s"Return a DON!! ${donFromWord(state.players(actingPlayer(state)), from)}"
-    case Action.ResolveFirst(i)    => state.pending match
-      case Some(Pending.OrderTriggers(_, options)) =>
+    case Action.ResolveFirst(i)    => question match
+      case Some(Question.OrderTriggers(options)) =>
         options.lift(i).fold(s"Resolve option $i first")(t => s"Resolve first: ${showTrigger(state, t)}")
       case _ => s"Resolve option $i first"
 
@@ -183,41 +184,43 @@ def selfName(source: CardRef): String = source match
   case CardRef.Char(_) => "This Character"
   case CardRef.Stage(_) => "This Stage"
 
-def renderPending(state: GameState, p: Pending): String = p match
-  case Pending.LifeTrigger(chooser, card, effect, remaining, _) =>
-    val more = if remaining > 0 then s" (${remaining} more damage after this)" else ""
-    s"DECISION for $chooser: your life card ${card.name} has [Trigger] ${showEffect(effect, "This card")} " +
-      s"Activate it instead of adding the card to your hand?$more"
-  case Pending.YesNo(chooser, _, rest, _) =>
-    s"DECISION for $chooser: an effect of ${showRef(state.players(rest.controller), rest.source)} asks \"you may\""
-  case Pending.ChooseTargets(chooser, _, min, max, chosen, effect, rest) =>
-    val howMany = if min == max then s"$max" else s"$min to $max"
-    val picked = if chosen.isEmpty then "none yet" else chosen.map(c => showRef(state.players(c.owner), c.ref)).mkString(", ")
-    s"DECISION for $chooser: choose $howMany for \"${showEffect(effect, selfName(rest.source))}\" (chosen: $picked)"
-  case Pending.Search(chooser, looked, candidates, max, chosen, _, _) =>
-    val cards = looked.zipWithIndex.map { (c, i) =>
-      val mark = if chosen.contains(i) then " (taken)" else if candidates.contains(i) then " (can take)" else ""
-      s"${i + 1}. ${c.name}$mark"
-    }.mkString(", ")
-    s"DECISION for $chooser: top of your deck: $cards. Take up to $max, or none"
-  case Pending.PlaceCards(chooser, remaining, placed, to, _) =>
-    val last = if to == Placement.Bottom then "the last one placed ends at the very bottom" else "the last one placed ends on top"
-    s"DECISION for $chooser: choose the order for ${remaining.size} cards going ${placeWord(to)} ($last); placed so far: ${if placed.isEmpty then "none" else placed.map(_.name).mkString(", ")}"
-  case p: Pending.ReturnDon =>
-    s"DECISION for ${p.chooser}: DON!! −${p.remaining}: choose where to return ${if p.remaining == 1 then "a DON!!" else "the next DON!!"} from"
-  case p: Pending.ChooseTrashToPlay =>
-    s"DECISION for ${p.chooser}: your Character area is full; choose a Character to trash so ${p.card.name} can be played (3-7-6-1, not a K.O.)"
-  case p: Pending.ChooseCards =>
-    val howMany = if p.min == p.max then s"${p.max}" else s"${p.min} to ${p.max}"
-    val dest = p.to match
-      case Destination.Hand       => "to add to hand"
-      case Destination.Trash      => "to trash"
-      case Destination.DeckBottom => "to place at the bottom of the deck (in the order chosen)"
-      case Destination.Field(_)   => "to play (in the order chosen)"
-    val picked = if p.chosen.isEmpty then "none yet" else p.chosen.map(p.cards).map(_.name).mkString(", ")
-    s"DECISION for ${p.chooser}: choose $howMany from ${zoneWord(p.from)} $dest (chosen: $picked)"
-  case Pending.OrderTriggers(chooser, options) =>
-    s"DECISION for $chooser: ${options.size} of your effects trigger at the same time; choose which resolves first"
+def renderPending(state: GameState, p: Pending): String =
+  val who = p.decider
+  p.question match
+    case Question.LifeTrigger(card, effect, remaining) =>
+      val more = if remaining > 0 then s" (${remaining} more damage after this)" else ""
+      s"DECISION for $who: your life card ${card.name} has [Trigger] ${showEffect(effect, "This card")} " +
+        s"Activate it instead of adding the card to your hand?$more"
+    case Question.YesNo(_, _) =>
+      s"DECISION for $who: an effect of ${showRef(state.players(p.rest.controller), p.rest.source)} asks \"you may\""
+    case Question.ChooseTargets(sel, effect) =>
+      val howMany = if sel.min == sel.max then s"${sel.max}" else s"${sel.min} to ${sel.max}"
+      val picked = if sel.chosen.isEmpty then "none yet" else sel.chosen.map(c => showRef(state.players(c.owner), c.ref)).mkString(", ")
+      s"DECISION for $who: choose $howMany for \"${showEffect(effect, selfName(p.rest.source))}\" (chosen: $picked)"
+    case Question.Search(looked, sel, _) =>
+      val cards = looked.zipWithIndex.map { (c, i) =>
+        val mark = if sel.chosen.contains(i) then " (taken)" else if sel.candidates.contains(i) then " (can take)" else ""
+        s"${i + 1}. ${c.name}$mark"
+      }.mkString(", ")
+      s"DECISION for $who: top of your deck: $cards. Take up to ${sel.max}, or none"
+    case Question.PlaceCards(remaining, placed, to) =>
+      val last = if to == Placement.Bottom then "the last one placed ends at the very bottom" else "the last one placed ends on top"
+      s"DECISION for $who: choose the order for ${remaining.size} cards going ${placeWord(to)} ($last); placed so far: ${if placed.isEmpty then "none" else placed.map(_.name).mkString(", ")}"
+    case q: Question.ReturnDon =>
+      s"DECISION for $who: DON!! −${q.remaining}: choose where to return ${if q.remaining == 1 then "a DON!!" else "the next DON!!"} from"
+    case q: Question.ChooseTrashToPlay =>
+      s"DECISION for $who: your Character area is full; choose a Character to trash so ${q.card.name} can be played (3-7-6-1, not a K.O.)"
+    case q: Question.ChooseCards =>
+      val howMany = if q.sel.min == q.sel.max then s"${q.sel.max}" else s"${q.sel.min} to ${q.sel.max}"
+      val dest = q.to match
+        case Destination.Hand       => "to add to hand"
+        case Destination.Trash      => "to trash"
+        case Destination.DeckBottom => "to place at the bottom of the deck (in the order chosen)"
+        case Destination.Field(_)   => "to play (in the order chosen)"
+      val picked = if q.sel.chosen.isEmpty then "none yet" else q.sel.chosen.map(q.cards).map(_.name).mkString(", ")
+      s"DECISION for $who: choose $howMany from ${zoneWord(q.from)} $dest (chosen: $picked)"
+    case Question.OrderTriggers(options) =>
+      s"DECISION for $who: ${options.size} of your effects trigger at the same time; choose which resolves first"
 
 def renderBattle(state: GameState, b: Battle): String =
   val me = state.players(state.turn)
@@ -233,7 +236,7 @@ def stepName(state: GameState, b: Battle): String = b.step match
   case BattleStep.Block       => "Block Step"
   case BattleStep.Counter     => "Counter Step"
   case BattleStep.EndOfBattle =>
-    if state.pending.exists(_.isInstanceOf[Pending.LifeTrigger]) then "Damage Step" else "End of the Battle"
+    if state.pending.exists(_.question.isInstanceOf[Question.LifeTrigger]) then "Damage Step" else "End of the Battle"
 
 def render(state: GameState): String =
   val acting = actingPlayer(state)

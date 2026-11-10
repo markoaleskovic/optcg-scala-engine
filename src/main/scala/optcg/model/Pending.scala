@@ -9,60 +9,47 @@ package optcg.model
 case class Continuation(controller: PlayerId, source: CardRef, remaining: List[Effect]):
   def andThen(more: List[Effect]): Continuation = copy(remaining = remaining ++ more)
 
-enum Pending:
+// "Choose between `min` and `max` of these", one at a time (8-4-4, 8-4-4-1), for any kind of thing:
+// targets in play (A = Chosen) or cards in a zone (A = index). `chosen` so far, in the order picked.
+// An open question is never full: it completes the moment it reaches `max` (pendingStep), and it's
+// never asked with `max` 0. So every candidate not chosen yet is an option.
+case class Selection[A](candidates: List[A], min: Int, max: Int, chosen: List[A] = Nil):
+  def options: List[A] = candidates.filterNot(chosen.contains)
+  def pick(a: A): Option[Selection[A]] = Option.when(options.contains(a))(copy(chosen = chosen :+ a))
+  def full: Boolean    = chosen.size == max // nothing left to decide: the answer is complete
+  def canStop: Boolean = chosen.size >= min
+
+// `decider` must answer `question`; then the effect goes on with `rest`
+case class Pending(decider: PlayerId, question: Question, rest: Continuation):
+  // Effects left after the current one finishes (used when an effect inside All pauses)
+  def andThen(more: List[Effect]): Pending = copy(rest = rest.andThen(more))
+
+enum Question:
   // "you may ..." (8-1-2): Yes runs `effect` then the rest, No runs only the rest. `once`: a
   // [Once Per Turn] ability that only counts as used when the answer is Yes (10-2-13)
-  case YesNo(chooser: PlayerId, effect: Effect, rest: Continuation, once: Option[OnceKey] = None)
-  // choose targets for `effect`, one at a time (8-4-4): between `min` and `max` of `candidates`,
-  // `chosen` so far in the order picked. Then `effect` applies to them and the rest runs.
-  case ChooseTargets(chooser: PlayerId, candidates: List[Chosen], min: Int, max: Int,
-                     chosen: List[Chosen], effect: Effect, rest: Continuation)
-  // which of the chooser's simultaneous triggers resolves next (the front group of the queue)
-  case OrderTriggers(chooser: PlayerId, options: List[Trigger])
-  // a search: `looked` are the top cards of the chooser's deck, still in the deck (11-3-2);
-  // pick up to `max` of the `candidates` (indexes into `looked`), then the rest are placed
-  case Search(chooser: PlayerId, looked: List[Card], candidates: List[Int], max: Int,
-              chosen: List[Int], restTo: Placement, rest: Continuation)
+  case YesNo(effect: Effect, once: Option[OnceKey] = None)
+  // choose targets for `effect` (8-4-4); then `effect` applies to them, in the order picked
+  case ChooseTargets(sel: Selection[Chosen], effect: Effect)
+  // which of the decider's simultaneous triggers resolves next (the front group of the queue).
+  // Asked between effects, never inside one, so its `rest` stays empty.
+  case OrderTriggers(options: List[Trigger])
+  // a search: `looked` are the top cards of the deck, still in the deck (11-3-2); `sel` picks
+  // indexes into them (min 0: choosing none is always allowed, 8-4-4-2); then the rest are placed
+  case Search(looked: List[Card], sel: Selection[Int], restTo: Placement)
   // the order the remaining cards go to the bottom or top of the deck, one at a time (3-1-7,
   // 3-2-3). `remaining` are still on top of the deck; `placed` are already in their new spot.
-  case PlaceCards(chooser: PlayerId, remaining: List[Card], placed: List[Card], to: Placement, rest: Continuation)
-  // choose between `min` and `max` of `candidates` (indexes into `cards`, the `owner`'s zone as it
-  // is now), one at a time; then they move to `to` in the order chosen
-  case ChooseCards(chooser: PlayerId, owner: PlayerId, from: Zone, cards: List[Card], candidates: List[Int],
-                   min: Int, max: Int, chosen: List[Int], to: Destination, rest: Continuation)
-  // the chooser's board is full and they're playing `card` (still in its zone `from`): which of
+  case PlaceCards(remaining: List[Card], placed: List[Card], to: Placement)
+  // choose cards in the `owner`'s zone (`sel` picks indexes into `cards`, the zone as it is now);
+  // then they move to `to` in the order chosen
+  case ChooseCards(owner: PlayerId, from: Zone, cards: List[Card], sel: Selection[Int], to: Destination)
+  // the decider's board is full and they're playing `card` (still in its zone `from`): which of
   // their Characters (`candidates`, their whole board) to trash first (3-7-6-1). `toPlay` are the
   // chosen cards still to play after it.
-  case ChooseTrashToPlay(chooser: PlayerId, card: Character, from: Zone, rested: Boolean,
-                         candidates: List[String], toPlay: List[Character], rest: Continuation)
-  // DON!! −X: `remaining` DON!! still to return; `options` are where the chooser has DON!! (8-3-1-6)
-  case ReturnDon(chooser: PlayerId, remaining: Int, options: List[DonSource], rest: Continuation)
-  // damage reached `card`, the chooser's top life card, which has a [Trigger] (`effect`). Yes:
+  case ChooseTrashToPlay(card: Character, from: Zone, rested: Boolean, candidates: List[String], toPlay: List[Character])
+  // DON!! −X: `remaining` DON!! still to return; `options` are where the decider has DON!! (8-3-1-6)
+  case ReturnDon(remaining: Int, options: List[DonSource])
+  // damage reached `card`, the decider's top life card, which has a [Trigger] (`effect`). Yes:
   // reveal it and activate the [Trigger] instead of taking it (10-1-5-1); No: add it to the hand
   // unrevealed (10-1-5-2). Damage processing is paused (8-6-2-1): `remaining` more life cards
   // follow. The card stays on top of life until the answer.
-  case LifeTrigger(chooser: PlayerId, card: Card, effect: Effect, remaining: Int, rest: Continuation)
-
-  // The player who must answer (any pending kind)
-  def decider: PlayerId = this match
-    case YesNo(chooser, _, _, _)                 => chooser
-    case ChooseTargets(chooser, _, _, _, _, _, _) => chooser
-    case OrderTriggers(chooser, _)               => chooser
-    case Search(chooser, _, _, _, _, _, _)        => chooser
-    case PlaceCards(chooser, _, _, _, _)          => chooser
-    case ChooseCards(chooser, _, _, _, _, _, _, _, _, _) => chooser
-    case ChooseTrashToPlay(chooser, _, _, _, _, _, _)   => chooser
-    case ReturnDon(chooser, _, _, _)                    => chooser
-    case LifeTrigger(chooser, _, _, _, _)               => chooser
-
-  // Effects left after the current one finishes (used when an effect inside All pauses)
-  def andThen(more: List[Effect]): Pending = this match
-    case p: YesNo                => p.copy(rest = p.rest.andThen(more))
-    case p: ChooseTargets        => p.copy(rest = p.rest.andThen(more))
-    case p: OrderTriggers        => p // asked between effects, never inside one
-    case p: Search               => p.copy(rest = p.rest.andThen(more))
-    case p: PlaceCards           => p.copy(rest = p.rest.andThen(more))
-    case p: ChooseCards          => p.copy(rest = p.rest.andThen(more))
-    case p: ChooseTrashToPlay    => p.copy(rest = p.rest.andThen(more))
-    case p: ReturnDon            => p.copy(rest = p.rest.andThen(more))
-    case p: LifeTrigger          => p.copy(rest = p.rest.andThen(more))
+  case LifeTrigger(card: Card, effect: Effect, remaining: Int)

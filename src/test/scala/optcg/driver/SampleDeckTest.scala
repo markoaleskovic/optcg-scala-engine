@@ -18,7 +18,7 @@ class SampleDeckTest extends EngineSuite:
         val legal = legalActions(s)
         if legal.isEmpty || steps >= 5000 then s
         else
-          s.pending.foreach(p => decisions += p.getClass.getSimpleName)
+          s.pending.foreach(p => decisions += p.question.getClass.getSimpleName)
           val a = legal(rng.nextInt(legal.size))
           step(s, a) match
             case Right(next) =>

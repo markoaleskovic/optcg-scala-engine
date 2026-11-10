@@ -81,75 +81,62 @@ def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = act
 // effect runs; runUntilDecision then continues with the queue and the turn.
 def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError, Outcome] =
   val cleared = state.copy(pending = None)
-  (p, action) match
-    case (Pending.YesNo(_, effect, rest, once), Action.Yes) =>
-      Right(resolveList(markUsed(cleared, once), rest.copy(remaining = effect :: rest.remaining)))
-    case (Pending.YesNo(_, _, rest, _), Action.No)       => Right(resolveList(cleared, rest))
-    case (p: Pending.ChooseTargets, Action.Select(owner, ref)) =>
-      val pick = Chosen(owner, ref)
-      if !p.candidates.contains(pick) || p.chosen.contains(pick) then Left(GameError.IllegalSelection(owner, ref))
-      else
-        val chosen = p.chosen :+ pick
-        // at the maximum there is nothing left to decide, so the effect applies at once
-        if chosen.size == p.max then Right(finishChoice(cleared, p, chosen))
-        else Right(Outcome(state.copy(pending = Some(p.copy(chosen = chosen)))))
-    case (p: Pending.ChooseTargets, Action.DoneSelecting) =>
-      if p.chosen.size < p.min then Left(GameError.SelectionIncomplete(p.min))
-      else Right(finishChoice(cleared, p, p.chosen))
-    case (p: Pending.Search, Action.Pick(i)) =>
-      if !p.candidates.contains(i) || p.chosen.contains(i) then Left(GameError.NoSuchOption(i))
-      else
-        val chosen = p.chosen :+ i
-        if chosen.size == p.max then Right(finishSearch(cleared, p, chosen))
-        else Right(Outcome(state.copy(pending = Some(p.copy(chosen = chosen)))))
-    case (p: Pending.Search, Action.DoneSelecting) => Right(finishSearch(cleared, p, p.chosen)) // choosing none is allowed (8-4-4-2)
-    case (p: Pending.ChooseCards, Action.Pick(i)) =>
-      if !p.candidates.contains(i) || p.chosen.contains(i) then Left(GameError.NoSuchOption(i))
-      else
-        val chosen = p.chosen :+ i
-        if chosen.size == p.max then Right(finishMove(cleared, p.owner, p.from, p.to, p.cards, chosen, p.rest))
-        else Right(Outcome(state.copy(pending = Some(p.copy(chosen = chosen)))))
-    case (p: Pending.ChooseCards, Action.DoneSelecting) =>
-      if p.chosen.size < p.min then Left(GameError.SelectionIncomplete(p.min))
-      else Right(finishMove(cleared, p.owner, p.from, p.to, p.cards, p.chosen, p.rest))
-    case (p: Pending.ChooseTrashToPlay, Action.Select(owner, CardRef.Char(id)))
-        if owner == p.chooser && p.candidates.contains(id) =>
-      Right(playOne(cleared, p.chooser, p.from, p.card, p.rested, Some(id))
-        .flatMap(playCards(_, p.chooser, p.from, p.toPlay, p.rested, p.rest)))
-    case (p: Pending.ChooseTrashToPlay, Action.Select(owner, ref)) => Left(GameError.IllegalSelection(owner, ref))
-    case (p: Pending.ReturnDon, Action.ReturnDon(from)) =>
-      if !p.options.contains(from) then Left(GameError.NoDonThere(from))
-      else Right(returnOneDon(cleared, p.chooser, from).flatMap(returnDon(_, p.chooser, p.remaining - 1, p.rest)))
-    case (p: Pending.LifeTrigger, Action.Yes) => Right(activateLifeTrigger(cleared, p))
-    case (p: Pending.LifeTrigger, Action.No)  => Right(declineLifeTrigger(cleared, p))
-    case (p: Pending.PlaceCards, Action.PlaceNext(i)) =>
-      if p.remaining.indices.contains(i) then Right(placeNext(cleared, p, i)) else Left(GameError.NoSuchOption(i))
-    case (Pending.OrderTriggers(_, options), Action.ResolveFirst(i)) =>
+  val who = p.decider
+  // One more pick in a "choose between min and max" question: at the maximum the answer is
+  // complete, otherwise the same question stays open with the pick added
+  def pick[A](sel: Selection[A], a: A, notAnOption: GameError)(reask: Selection[A] => Question)
+             (finish: List[A] => Outcome): Either[GameError, Outcome] =
+    sel.pick(a) match
+      case None                    => Left(notAnOption)
+      case Some(next) if next.full => Right(finish(next.chosen))
+      case Some(next)              => Right(ask(state, who, reask(next), p.rest))
+  def done[A](sel: Selection[A])(finish: List[A] => Outcome): Either[GameError, Outcome] =
+    if sel.canStop then Right(finish(sel.chosen)) else Left(GameError.SelectionIncomplete(sel.min))
+  (p.question, action) match
+    case (Question.YesNo(effect, once), Action.Yes) =>
+      Right(resolveList(markUsed(cleared, once), p.rest.copy(remaining = effect :: p.rest.remaining)))
+    case (Question.YesNo(_, _), Action.No) => Right(resolveList(cleared, p.rest))
+    case (q: Question.ChooseTargets, Action.Select(owner, ref)) =>
+      pick(q.sel, Chosen(owner, ref), GameError.IllegalSelection(owner, ref))(s => q.copy(sel = s))(
+        finishChoice(cleared, q.effect, _, p.rest))
+    case (q: Question.ChooseTargets, Action.DoneSelecting) => done(q.sel)(finishChoice(cleared, q.effect, _, p.rest))
+    case (q: Question.Search, Action.Pick(i)) =>
+      pick(q.sel, i, GameError.NoSuchOption(i))(s => q.copy(sel = s))(finishSearch(cleared, who, q, _, p.rest))
+    case (q: Question.Search, Action.DoneSelecting) => done(q.sel)(finishSearch(cleared, who, q, _, p.rest))
+    case (q: Question.ChooseCards, Action.Pick(i)) =>
+      pick(q.sel, i, GameError.NoSuchOption(i))(s => q.copy(sel = s))(finishMove(cleared, q.owner, q.from, q.to, q.cards, _, p.rest))
+    case (q: Question.ChooseCards, Action.DoneSelecting) =>
+      done(q.sel)(finishMove(cleared, q.owner, q.from, q.to, q.cards, _, p.rest))
+    case (q: Question.ChooseTrashToPlay, Action.Select(owner, CardRef.Char(id))) if owner == who && q.candidates.contains(id) =>
+      Right(playOne(cleared, who, q.from, q.card, q.rested, Some(id)).flatMap(playCards(_, who, q.from, q.toPlay, q.rested, p.rest)))
+    case (_: Question.ChooseTrashToPlay, Action.Select(owner, ref)) => Left(GameError.IllegalSelection(owner, ref))
+    case (q: Question.ReturnDon, Action.ReturnDon(from)) =>
+      if !q.options.contains(from) then Left(GameError.NoDonThere(from))
+      else Right(returnOneDon(cleared, who, from).flatMap(returnDon(_, who, q.remaining - 1, p.rest)))
+    case (q: Question.LifeTrigger, Action.Yes) => Right(activateLifeTrigger(cleared, who, q, p.rest))
+    case (q: Question.LifeTrigger, Action.No)  => Right(declineLifeTrigger(cleared, who, q, p.rest))
+    case (q: Question.PlaceCards, Action.PlaceNext(i)) =>
+      if q.remaining.indices.contains(i) then Right(placeNext(cleared, who, q, i, p.rest)) else Left(GameError.NoSuchOption(i))
+    case (Question.OrderTriggers(options), Action.ResolveFirst(i)) =>
       (options.lift(i), state.queue) match
         case (Some(t), group :: rest) => Right(activateFromGroup(cleared, group, t, rest))
         case _                        => Left(GameError.NoSuchOption(i))
     case (_, Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_) |
              Action.Pick(_) | Action.PlaceNext(_) | Action.ReturnDon(_)) =>
       Left(GameError.NoDecision)
-    case _                                            => Left(GameError.DecisionPending)
+    case _ => Left(GameError.DecisionPending)
 
-def pendingActions(p: Pending): List[Action] = p match
-  case Pending.YesNo(_, _, _, _) | Pending.LifeTrigger(_, _, _, _, _) => List(Action.Yes, Action.No)
-  case p: Pending.ChooseTargets =>
-    val more = if p.chosen.size < p.max then p.candidates.filterNot(p.chosen.contains).map(c => Action.Select(c.owner, c.ref)) else Nil
-    val done = if p.chosen.size >= p.min then List(Action.DoneSelecting) else Nil
-    more ++ done
-  case Pending.OrderTriggers(_, options) => options.indices.toList.map(Action.ResolveFirst(_))
-  case p: Pending.Search =>
-    val more = if p.chosen.size < p.max then p.candidates.filterNot(p.chosen.contains).map(Action.Pick(_)) else Nil
-    more :+ Action.DoneSelecting
-  case p: Pending.PlaceCards => p.remaining.indices.toList.map(Action.PlaceNext(_))
-  case p: Pending.ChooseTrashToPlay => p.candidates.map(id => Action.Select(p.chooser, CardRef.Char(id)))
-  case p: Pending.ReturnDon => p.options.map(Action.ReturnDon(_))
-  case p: Pending.ChooseCards =>
-    val more = if p.chosen.size < p.max then p.candidates.filterNot(p.chosen.contains).map(Action.Pick(_)) else Nil
-    val done = if p.chosen.size >= p.min then List(Action.DoneSelecting) else Nil
-    more ++ done
+def pendingActions(p: Pending): List[Action] =
+  def doneIf(sel: Selection[?]) = if sel.canStop then List(Action.DoneSelecting) else Nil
+  p.question match
+    case Question.YesNo(_, _) | Question.LifeTrigger(_, _, _) => List(Action.Yes, Action.No)
+    case Question.ChooseTargets(sel, _)   => sel.options.map(c => Action.Select(c.owner, c.ref)) ++ doneIf(sel)
+    case Question.Search(_, sel, _)       => sel.options.map(Action.Pick(_)) ++ doneIf(sel)
+    case q: Question.ChooseCards          => q.sel.options.map(Action.Pick(_)) ++ doneIf(q.sel)
+    case Question.OrderTriggers(options)  => options.indices.toList.map(Action.ResolveFirst(_))
+    case q: Question.PlaceCards           => q.remaining.indices.toList.map(Action.PlaceNext(_))
+    case q: Question.ChooseTrashToPlay    => q.candidates.map(id => Action.Select(p.decider, CardRef.Char(id)))
+    case q: Question.ReturnDon            => q.options.map(Action.ReturnDon(_))
 
 // The defender's choices, by battle step (7-1-2 Block, 7-1-3 Counter)
 def battleStep(state: GameState, battle: Battle, action: Action): Either[GameError, Outcome] =

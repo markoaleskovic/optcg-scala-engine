@@ -39,8 +39,7 @@ def startMove(state: GameState, controller: PlayerId, m: Effect.Move, rest: Cont
     case _                                                            => false
   if max == 0 || sameZone then resolveList(state, rest)
   else if forcedPick(cards, candidates, min, max) then finishMove(state, owner, m.from, m.to, cards, candidates.take(max), rest)
-  else Outcome(state.copy(pending = Some(
-    Pending.ChooseCards(chooser, owner, m.from, cards, candidates, min, max, Nil, m.to, rest))))
+  else ask(state, chooser, Question.ChooseCards(owner, m.from, cards, Selection(candidates, min, max), m.to), rest)
 
 // No real choice: every candidate must be taken, or all candidates are the same card (so which
 // copy doesn't matter) and exactly that many must be taken. Same idea as canAutoPick.
@@ -85,8 +84,7 @@ def playCards(state: GameState, owner: PlayerId, from: Zone, cards: List[Charact
     case card :: more =>
       val board = state.players(owner).board
       if board.size < 5 then playOne(state, owner, from, card, rested, None).flatMap(playCards(_, owner, from, more, rested, rest))
-      else Outcome(state.copy(pending = Some(
-        Pending.ChooseTrashToPlay(owner, card, from, rested, board.map(_.instanceId), more, rest))))
+      else ask(state, owner, Question.ChooseTrashToPlay(card, from, rested, board.map(_.instanceId), more), rest)
 
 // Take `card` out of its zone and play it, trashing `replacing` first if the board was full
 def playOne(state: GameState, owner: PlayerId, from: Zone, card: Character, rested: Boolean,
