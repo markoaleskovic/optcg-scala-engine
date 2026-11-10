@@ -16,7 +16,7 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | about 3220 lines of engine, driver and catalog code, about 4750 lines of tests (513 tests), plus about 850 lines for the rule list behind the README's rule tables (`optcg.docs`) |
+| Size | about 3220 lines of engine, driver and catalog code, about 4770 lines of tests (515 tests), plus about 850 lines for the rule list behind the README's rule tables (`optcg.docs`) |
 | Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 done (4a–4g): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) is done: cards in a compile-checked catalog, decks in the simulator's text format, deck-construction text, [Rush: Character] (every keyword of chapter 10 is implemented), and a gap list of what the rules define that the engine can't do yet. Phase 5 (per-player views) is done: each player gets a view with only what the rules let them see, the engine never skips a question because of secret cards (every life card asks), a scramble test over every state of 50 random games guards both, and the text driver shows only views. Next: not decided yet (see the end of the [Phase 5 plan](#phase-5-plan-per-player-views)). |
 
 ```mermaid
@@ -1070,6 +1070,14 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Rule cross-check (`bd06a1a`)
+**What:** every numbered rule of the official rules was checked against the engine. The rules PDF was downloaded again and is still v1.2.1 (last updated 8/28/2026). Now each of the 481 numbered rules is in exactly one row of the rule list, and a test keeps it that way.
+**How:**
+- The 224 rules without a row were each read against the code. Headings and sub-rules of existing rows were folded into those rows (54 rows widened); 61 new rows. A new mark, ➖, is for rules with nothing to implement: copyright, rarity, block symbol and illustration (2-12 to 2-17), explanatory notes (2-8-4), the color hexagon, returning cards after the game (4-2-2), the word "remove" (4-11), definitions (8-1) and section headings.
+- New ❌ rows: conceding (1-2-3, 1-2-4), effects that win or lose (1-2-5), negative costs (1-3-6-2), "rest" and "set active" at once (1-3-8), both players acting at once (1-3-10), "multicolor", "no base effect" and card numbers in text (2-3-6, 2-8-5, 2-14-3), "cannot be played" (4-7-2), "At the start of the game" (5-2-1-5-1, 5-2-1-5-2). New ⚠️ rows: prohibitions (1-3-3, nothing sets them yet), choosing a number (1-3-5), "under the rules" effects (8-1-3-3-3), and a cost failing while being paid (8-3-1-3-1), which turned up a real bug, R9.
+- `RuleBook.scala` lists the rulebook's 481 rule numbers. `RulesTest` checks that every one is covered, that no row names a number the rulebook lacks, that no rule is in two rows, and that ➖ rows stay out of the phase tables. A new rules version means replacing that list; the test then names every new rule.
+- 217 rows: 171 ✅, 6 ⚠️, 33 ❌, 7 ➖. Four planted rule-list mistakes were caught (a rule left out, a made-up number, a rule in two rows, a ➖ row in a phase table). 515 tests.
+
 ### Phase 5 step 6: README
 **What:** the Phase 5 wrap-up. C10 is fixed; a [Per-player views](#per-player-views) section; the view types in the data model; the architecture diagram, file map, legal actions and the driver loop diagram (which still showed a fixed seed and one built-in deck) brought up to date; Phase 5 marked done in the status line and the plan; a Phase 5 summary.
 
@@ -1453,6 +1461,7 @@ Checked against the official *Comprehensive Rules*.
 | # | Rule | Engine today | Official |
 |---|---|---|---|
 | R8 | Leaving in the Block Step (7-1-2-3) | if an [On Block] effect removes the attacker or the target, the Counter Step is still offered; the battle then ends there without damage (7-1-3-1-3) | straight to the End of the Battle, with no Counter Step |
+| R9 | A cost that fails while being paid (8-3-1-3-1) | `canPay` checks each trash-from-hand cost's condition on its own. A card with two such costs whose conditions overlap ("trash 1 {Navy} card" twice, with one Navy card in hand) passes the check; paying the first uses the only match, and the second then asks a question with no candidates and a minimum of 1, which can't be answered, so the game stops there. No card in the repo has two trash costs. | pay as much of the cost as possible, then the effect after the colon doesn't happen |
 
 Fixed in `7502ea9`:
 
