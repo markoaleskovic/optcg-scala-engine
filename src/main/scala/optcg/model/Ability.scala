@@ -50,6 +50,18 @@ enum Effect:
   // your deck". `whose` hand or trash, seen from the controller.
   case Move(from: Zone, to: Destination, count: Int, upTo: Boolean, where: List[Predicate] = Nil, whose: Side = Side.Yours)
 
+// The effects that apply to cards in play chosen by a Target: one of these four, no others. A union
+// type: no new class, the cases stay Effect cases, but code that takes a TargetedEffect (applyTo,
+// ChooseTargets) can only get these, and its matches cover exactly four cases.
+type TargetedEffect = Effect.PowerMod | Effect.KO | Effect.Rest | Effect.ReturnToHand
+
+// What a targeted effect applies to (each of the four holds its own Target)
+def targetOf(e: TargetedEffect): Target = e match
+  case Effect.PowerMod(target, _, _) => target
+  case Effect.KO(target)             => target
+  case Effect.Rest(target)           => target
+  case Effect.ReturnToHand(target)   => target
+
 // The "reveal up to N ... and add them to your hand" part of a search. Always "up to": a player
 // may choose nothing from a secret area, even if a card matches (8-4-4-2).
 case class Take(count: Int, where: List[Predicate] = Nil)

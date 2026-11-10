@@ -29,7 +29,7 @@ enum Question:
   // [Once Per Turn] ability that only counts as used when the answer is Yes (10-2-13)
   case YesNo(effect: Effect, once: Option[OnceKey] = None)
   // choose targets for `effect` (8-4-4); then `effect` applies to them, in the order picked
-  case ChooseTargets(sel: Selection[Chosen], effect: Effect)
+  case ChooseTargets(sel: Selection[Chosen], effect: TargetedEffect)
   // which of the decider's simultaneous triggers resolves next (the front group of the queue).
   // Asked between effects, never inside one, so its `rest` stays empty.
   case OrderTriggers(options: List[Trigger])

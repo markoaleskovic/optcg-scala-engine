@@ -202,13 +202,9 @@ def resolveList(state: GameState, c: Continuation): Outcome = c.remaining match
 // Carry out one effect for `controller`, from the card `source`
 def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Effect): Outcome = effect match
   case Effect.Draw(n) => drawCards(state, controller, n).map(checkDefeat)
-  case e @ Effect.PowerMod(target, _, until) =>
-    // "during this battle" means nothing outside a battle, so it doesn't apply then
-    if until == Duration.ThisBattle && state.battle.isEmpty then Outcome(state)
-    else withTargets(state, controller, source, e, target)
-  case e @ Effect.KO(target)           => withTargets(state, controller, source, e, target)
-  case e @ Effect.Rest(target)         => withTargets(state, controller, source, e, target)
-  case e @ Effect.ReturnToHand(target) => withTargets(state, controller, source, e, target)
+  // "during this battle" means nothing outside a battle, so it doesn't apply then
+  case Effect.PowerMod(_, _, Duration.ThisBattle) if state.battle.isEmpty => Outcome(state)
+  case e: TargetedEffect => withTargets(state, controller, source, e)
   case Effect.All(effects) => resolveList(state, Continuation(controller, source, effects))
   case Effect.TrashFromTop(n) => trashFromTop(state, controller, n).map(checkDefeat)
   case m: Effect.Move         => startMove(state, controller, m, Continuation(controller, source, Nil))
@@ -241,8 +237,8 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
 
 // Find the targets of `effect`, then apply it. A Target.Choose asks the controller (8-4-4),
 // unless the choice is forced or there is nothing to choose.
-def withTargets(state: GameState, controller: PlayerId, source: CardRef, effect: Effect, target: Target): Outcome =
-  target match
+def withTargets(state: GameState, controller: PlayerId, source: CardRef, effect: TargetedEffect): Outcome =
+  targetOf(effect) match
     case Target.Choose(filter, count, upTo) =>
       val candidates = matching(state, controller, filter)
       val max = count min candidates.size
@@ -274,7 +270,7 @@ def fixedTargets(state: GameState, controller: PlayerId, source: CardRef, target
 
 // Apply a targeted effect to its targets, in the order chosen. A modifier belongs to the
 // target's owner. Cards that have left the field in the meantime are skipped.
-def applyTo(state: GameState, effect: Effect, targets: List[Chosen]): Outcome =
+def applyTo(state: GameState, effect: TargetedEffect, targets: List[Chosen]): Outcome =
   def each(f: (GameState, Chosen) => Outcome): Outcome =
     targets.foldLeft(Outcome(state))((o, c) => o.flatMap(s => if cardAt(s, c).isDefined then f(s, c) else Outcome(s)))
   effect match
@@ -292,9 +288,6 @@ def applyTo(state: GameState, effect: Effect, targets: List[Chosen]): Outcome =
       each((s, c) => c.ref match
         case CardRef.Char(id) => returnToHand(s, c.owner, id)
         case CardRef.Leader | CardRef.Stage(_) => Outcome(s)) // a Leader stays; Stages aren't returned yet
-    case Effect.Draw(_) | Effect.All(_) | Effect.May(_) | Effect.If(_, _) | Effect.LookAtTop(_, _, _) |
-         Effect.TrashFromTop(_) | Effect.Move(_, _, _, _, _, _) | Effect.Pay(_) | Effect.AddDon(_, _, _) |
-         Effect.TrashTriggerCard | Effect.ContinueDamage(_) | Effect.PlayThis | Effect.ActivateThisMain => Outcome(state) // these have no targets in play
 
 // Move `owner`'s character to their hand (3-1-6: it's a new card from then on). Its DON!! go
 // back to the cost area rested (6-5-5-4): `don` is unchanged and `activeDon` doesn't go up.
@@ -308,7 +301,7 @@ def returnToHand(state: GameState, owner: PlayerId, instanceId: String): Outcome
       Outcome(returned).emit(GameEvent.ReturnedToHand(owner, card))
 
 // The answer to a ChooseTargets: apply the effect to the chosen cards, then run the rest
-def finishChoice(state: GameState, effect: Effect, chosen: List[Chosen], rest: Continuation): Outcome =
+def finishChoice(state: GameState, effect: TargetedEffect, chosen: List[Chosen], rest: Continuation): Outcome =
   applyTo(state, effect, chosen).flatMap(resolveList(_, rest))
 
 // Draw up to n cards: as many as the deck has (8-1-2, "to the extent possible")
