@@ -1,5 +1,7 @@
 # OPTCG Engine
 
+## Note: this "readme" is more just development notes, architecture and overview, this will not be the final readme.
+
 A headless, deterministic rules engine for the One Piece Card Game, written in Scala 3.
 
 The engine is a **pure state transition function**:
@@ -656,6 +658,7 @@ flowchart TD
 | 1-2-1-1-2 | a player with 0 cards in their deck loses | deck-out is checked after every action |
 | 2-7-2 | Character: reveal it, rest active DON!! equal to its cost, then play it | `PlayCharacter` pays with active DON!!; Characters, Stages and Events are paid the same way |
 | 3-6 | the Leader area: each player's Leader, face-up, for the whole game | the Leader, Characters and the Stage are all a card in play of the same shape (`InPlay`): rested, DON!! given, statuses |
+| 3-7-4 | a played card can't attack the turn it's played, unless its text says otherwise | `playedThisTurn` keeps a new Character from attacking; [Rush] and [Rush: Character] are the exceptions |
 | 3-7-5 | a card placed in the Character area enters active unless the effect says otherwise | played Characters are active, by action or by effect (including a [Trigger]) |
 | 3-7-6, 3-7-6-1 | at most 5 Characters; to play a 6th, trash one of yours first | `PlayCharacter(id, replacing)`; playing by effect asks which to trash |
 | 3-7-6-1-1 | that trash is rule processing, so no effect applies | it isn't a K.O.: no [On K.O.] |
@@ -698,10 +701,12 @@ The deck rules are in [Deck validation](#deck-validation).
 
 | Rule | Says | What it means for the engine |
 |---|---|---|
+| 3-7-4 | a played card can't attack the turn it's played, unless its text says otherwise | `playedThisTurn` keeps a new Character from attacking; [Rush] and [Rush: Character] are the exceptions |
 | 7-1-4-1-1-3 | 2 or more damage repeats the life card move | Double Attack against 1 life takes it but doesn't win |
 | 10-1-1-1 | [Rush]: can attack the turn it's played | — |
 | 10-1-2-1 | [Double Attack]: 2 damage to the Leader | — |
 | 10-1-3-1 | [Banish]: the life card is trashed, and its [Trigger] doesn't activate | — |
+| 10-1-6-1 | [Rush: Character]: can attack the opponent's Characters the turn it's played | a Character played this turn may attack, but only rested Characters, never the Leader; [Rush] on the same card wins |
 
 ### Phase 4b: Blocker and battle steps (`035c6e8`)
 **What:** [Blocker] (10-1-4-1), [Unblockable] (10-1-7-1) and a Block Step before the Counter Step (7-1-2). 120 tests.
@@ -1096,10 +1101,12 @@ Abilities can now cost something: rest this card, ① (rest DON!!), DON!! −X (
 | 8-4-4-2 | from a secret area a player may choose nothing | hand and deck choices always allow 0 |
 | 8-6-3 | effects caused by activating a card or effect wait until it has resolved | — |
 | 10-2-2-1 | [Activate: Main]: in the Main Phase, not in battle | listed only when conditions, cost and [Once Per Turn] allow it |
+| 10-2-10, 10-2-10-1 | DON!! −X: return X DON!! from the Leader, Character and cost areas to the DON!! deck | a cost; where each DON!! comes from is the player's choice when it matters |
 | 10-2-13, 10-2-13-1, 10-2-13-3 | [Once Per Turn]: once per turn; afterwards neither the effect nor its cost again | a used ability isn't queued, listed or activated |
 | 10-2-13-2 | each card with the effect gets its own use | the key is card instance and ability |
 | 10-2-13-4 | a card that leaves and comes back can use it again | a new instance id is a new key |
 | 10-2-13-5 | if paying fails partway, it still counts as used | used on Yes, before paying |
+| 10-2-14, 10-2-14-1 | "Trash": choose a card from your hand and put it in the trash | a cost or an effect choosing from the hand; the hand's owner chooses |
 | 11-2-1 | a card moved from one secret area to another is revealed | a deck card going to the hand is shown |
 | 11-3-1 | looking at secret cards is for the effect's player only | — |
 | 11-3-2 | looked-at cards stay in the deck | the 50-card count holds at every step |
@@ -1675,10 +1682,10 @@ Every rule the engine follows, plans to follow, or knows it doesn't follow yet, 
 
 | Mark | Meaning | Rows |
 |---|---|---:|
-| ✅ | implemented | 122 |
+| ✅ | implemented | 126 |
 | ⚠️ | partly implemented or simplified (the cell says what's missing) | 5 |
 | ⏳ | planned (the cell says when) | 0 |
-| ❌ | not implemented and not planned yet | 5 |
+| ❌ | not implemented and not planned yet | 4 |
 
 Tests name the rule they check in most cases (`grep -rn "7-1-2-1" src/test` finds them); the basic setup, turn and combat rules are covered by `SetupTest`, `TurnTest`, `DonTest`, `CombatTest` and `DeckTest` without always citing the number.
 
@@ -1724,6 +1731,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 3-4-2 | the hand is secret to everyone but its owner | the hand's owner chooses cards from it | ✅ `ZoneEffects.startMove` |
 | 3-5 | the trash is open | the effect's player chooses from either trash | ✅ `ZoneEffects.startMove` |
 | 3-6 | the Leader area: each player's Leader, face-up, for the whole game | the Leader, Characters and the Stage are all a card in play of the same shape (`InPlay`): rested, DON!! given, statuses | ✅ `InPlay[C]`, `findInPlay`, `updateInPlay`, `allInPlay` |
+| 3-7-4 | a played card can't attack the turn it's played, unless its text says otherwise | `playedThisTurn` keeps a new Character from attacking; [Rush] and [Rush: Character] are the exceptions | ✅ `attackers`, `targetsFor`; reset in refresh |
 | 3-7-5 | a card placed in the Character area enters active unless the effect says otherwise | played Characters are active, by action or by effect (including a [Trigger]) | ✅ `placeCharacter(rested = false)` by default |
 | 3-7-6, 3-7-6-1 | at most 5 Characters; to play a 6th, trash one of yours first | `PlayCharacter(id, replacing)`; playing by effect asks which to trash | ✅ `playCharacter`, `placeCharacter`, `playOne` |
 | 3-7-6-1-1 | that trash is rule processing, so no effect applies | it isn't a K.O.: no [On K.O.] | ✅ trashed directly, no `CharacterKOd` event |
@@ -1842,7 +1850,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 10-1-3-1 | [Banish]: the life card is trashed, and its [Trigger] doesn't activate | — | ✅ `takeLife(banish = true)` trashes it without the [Trigger] question |
 | 10-1-4-1 | [Blocker]: rest it in the Block Step to become the target | — | ✅ `blockers`, `block` |
 | 10-1-5, 10-1-5-1 to 10-1-5-3 | [Trigger]: reveal it and activate it instead of taking the card, or don't; the card is in no area while it resolves, then trashed | a question per life card; a place outside every zone that the 50-card count includes; "Play this card" is the "unless otherwise specified" | ✅ `LifeTriggers.scala`, `Player.resolving`, `Zone.NoArea`; `Effect.PlayThis` (4f steps 4 and 5) |
-| 10-1-6-1 | [Rush: Character]: can attack Characters the turn it's played | — | ❌ not started |
+| 10-1-6-1 | [Rush: Character]: can attack the opponent's Characters the turn it's played | a Character played this turn may attack, but only rested Characters, never the Leader; [Rush] on the same card wins | ✅ `attackers`, `targetsFor` |
 | 10-1-7-1 | [Unblockable]: the opponent can't block it | — | ✅ `blockers` |
 | 10-2-1-1, 10-2-1-2 | K.O.: trashed by a battle or an effect, into the owner's trash | — | ✅ `koCharacter`, `Effect.KO` |
 | 10-2-1-3 | a card trashed any other way isn't K.O.'d | no [On K.O.] for a rule trash | ✅ `CharacterKOd` only comes from `koCharacter` |
@@ -1853,11 +1861,13 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 10-2-6-1 | [On Play]: when the card is played | `CharacterPlayed` event, also when played by an effect | ✅ `collectTriggers`, `placeCharacter` |
 | 10-2-7-1, 10-2-8-1 | [End of Your Turn] / [End of Your Opponent's Turn] | — | ✅ `EndPhase` event |
 | 10-2-9-1 | [DON!! xX]: at least X DON!! given to this card | — | ✅ `Condition.DonAtLeast` |
+| 10-2-10, 10-2-10-1 | DON!! −X: return X DON!! from the Leader, Character and cost areas to the DON!! deck | a cost; where each DON!! comes from is the player's choice when it matters | ✅ `Cost.DonMinus`, `Question.ReturnDon` (see 8-3-1-6) |
 | 10-2-11-1, 10-2-12-1 | [Your Turn] / [Opponent's Turn] | — | ✅ `Condition.YourTurn`, `Condition.OpponentsTurn` |
 | 10-2-13, 10-2-13-1, 10-2-13-3 | [Once Per Turn]: once per turn; afterwards neither the effect nor its cost again | a used ability isn't queued, listed or activated | ✅ `GameState.usedOnce` |
 | 10-2-13-2 | each card with the effect gets its own use | the key is card instance and ability | ✅ `OnceKey` |
 | 10-2-13-4 | a card that leaves and comes back can use it again | a new instance id is a new key | ✅ `OnceKey` |
 | 10-2-13-5 | if paying fails partway, it still counts as used | used on Yes, before paying | ✅ `Question.YesNo.once` |
+| 10-2-14, 10-2-14-1 | "Trash": choose a card from your hand and put it in the trash | a cost or an effect choosing from the hand; the hand's owner chooses | ✅ `Cost.TrashFromHand`, `Move(Hand → Trash)` |
 | 10-2-15-1 | [On Block]: when you activate [Blocker] | — | ✅ `Blocked` event |
 | 10-2-16-1 | [On Your Opponent's Attack]: after the attacker's [When Attacking] | — | ✅ `collectTriggers` order |
 | 10-2-17-1 | [On K.O.]: conditions checked on the field, then it resolves from the trash | the card is kept as it was on the field | ✅ `CharacterKOd(owner, card)`, `TriggerSource.KOd` |

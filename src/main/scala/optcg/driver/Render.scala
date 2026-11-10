@@ -11,6 +11,7 @@ def showKeywords(ks: Set[Keyword]): String =
     case Keyword.Banish       => " [Banish]"
     case Keyword.Blocker      => " [Blocker]"
     case Keyword.Unblockable  => " [Unblockable]"
+    case Keyword.RushCharacter => " [Rush: Character]"
   }.mkString
 
 def showCard(c: Card): String =

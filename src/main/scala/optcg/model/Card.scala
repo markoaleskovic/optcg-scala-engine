@@ -28,6 +28,7 @@ enum Keyword:
   case Banish       // 10-1-3-1: the Life card it hits is trashed, not added to hand, and its [Trigger] doesn't activate
   case Blocker      // 10-1-4-1: rest it in the Block Step to become the target of an attack on one of your other cards
   case Unblockable  // 10-1-7-1: the opponent can't activate [Blocker] against this card's attacks
+  case RushCharacter // 10-1-6-1: [Rush: Character]: can attack the opponent's Characters, not the Leader, the turn it's played
 
 case class Leader(id: String, name: String, colors: Set[Color], life: Int, power: Int, maxDon: Int = 10,
                   keywords: Set[Keyword] = Set.empty, abilities: List[Ability] = Nil,

@@ -54,18 +54,27 @@ def counterActions(state: GameState, battle: Battle): List[Action] =
 
 def canAttackThisTurn(state: GameState): Boolean = state.turnCount > 2
 
+// A Character played this turn can't attack (3-7-4), unless it has [Rush] (10-1-1-1) or [Rush: Character]
+// (10-1-6-1). The first-turn rule (6-5-6-1) still applies to both, through canAttackThisTurn.
 def attackers(p: Player): List[CardRef] =
   val leader = if p.leader.rested then Nil else List(CardRef.Leader)
-  // Rush (10-1-1-1) lifts the "played this turn" restriction. The first-turn rule
-  // (6-5-6-1) still applies, through canAttackThisTurn.
-  def summoningSick(c: CardInPlay) = c.playedThisTurn && !c.card.keywords.contains(Keyword.Rush)
+  def mayAttackYet(c: CardInPlay) =
+    !c.playedThisTurn || c.card.keywords.contains(Keyword.Rush) || c.card.keywords.contains(Keyword.RushCharacter)
   val chars = p.board
-    .filter(c => !c.rested && !summoningSick(c) && !c.statuses.contains(Status.CantAttack))
+    .filter(c => !c.rested && mayAttackYet(c) && !c.statuses.contains(Status.CantAttack))
     .map(c => CardRef.Char(c.instanceId))
   leader ++ chars
 
-def targets(foe: Player): List[CardRef] =
-  CardRef.Leader :: foe.board.filter(_.rested).map(c => CardRef.Char(c.instanceId))
+// What `attacker` may attack: the opponent's Leader or one of their rested Characters (7-1-1-2). A
+// Character attacking the turn it's played only thanks to [Rush: Character] may attack only
+// Characters (10-1-6-1); with [Rush] it may attack anything.
+def targetsFor(active: Player, attacker: CardRef, foe: Player): List[CardRef] =
+  val chars = foe.board.filter(_.rested).map(c => CardRef.Char(c.instanceId))
+  val onlyCharacters = attacker match
+    case CardRef.Char(id) =>
+      active.board.find(_.instanceId == id).exists(c => c.playedThisTurn && !c.card.keywords.contains(Keyword.Rush))
+    case CardRef.Leader | CardRef.Stage(_) => false
+  if onlyCharacters then chars else CardRef.Leader :: chars
 
 def attackActions(state: GameState, active: Player): List[Action] =
   if !canAttackThisTurn(state) then Nil
@@ -73,7 +82,7 @@ def attackActions(state: GameState, active: Player): List[Action] =
     val foe = state.players(opponent(state.turn))
     for
       a <- attackers(active)
-      t <- targets(foe)
+      t <- targetsFor(active, a, foe)
     yield Action.Attack(a,t)
 
 def playCounter(state: GameState, battle: Battle, cardId: String, target: CardRef): Either[GameError, Outcome] =
@@ -142,7 +151,7 @@ def attackWith(state: GameState, attacker: CardRef, target: CardRef): Either[Gam
   for
     _ <- Either.cond(canAttackThisTurn(state), (), GameError.CantAttackYet)
     _ <- Either.cond(attackers(active).contains(attacker), (), GameError.IllegalAttacker(attacker))
-    _ <- Either.cond(targets(foe).contains(target), (), GameError.IllegalTarget(target))
+    _ <- Either.cond(targetsFor(active, attacker, foe).contains(target), (), GameError.IllegalTarget(target))
   yield
     // Attack Step (7-1-1): rest the attacker and declare the attack. Its auto effects resolve
     // in runUntilDecision, then endAttackStep moves on to the Block or Counter Step.

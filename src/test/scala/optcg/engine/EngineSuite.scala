@@ -83,7 +83,7 @@ abstract class EngineSuite extends munit.FunSuite:
                   CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.PowerAtMost(3000)))), -1000), List(Condition.YourTurn)))
     )
   val poolKeywords: Map[Int, Set[Keyword]] =
-    Map(1 -> Set(Keyword.Blocker), 3 -> Set(Keyword.Rush), 6 -> Set(Keyword.DoubleAttack),
+    Map(1 -> Set(Keyword.Blocker), 3 -> Set(Keyword.Rush), 4 -> Set(Keyword.RushCharacter), 6 -> Set(Keyword.DoubleAttack),
         9 -> Set(Keyword.Banish), 11 -> Set(Keyword.Blocker), 12 -> Set(Keyword.Unblockable))
   // [Trigger]s (4f): a K.O. with a choice, draws, "+1000 during this battle", a DON!! (T06 also has
   // Double Attack, so its hits can reach a second [Trigger]), and "Play this card" (T01)
