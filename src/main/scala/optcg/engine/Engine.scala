@@ -103,6 +103,7 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
   def done[A](sel: Selection[A])(finish: List[A] => Outcome): Either[GameError, Outcome] =
     if sel.canStop then Right(finish(sel.chosen)) else Left(GameError.SelectionIncomplete(sel.min))
   (p.question, action) match
+    case (Question.YesNo(effect, _), Action.Yes) if !canSayYes(state, who, effect) => Left(GameError.CantPayCost)
     case (Question.YesNo(effect, once), Action.Yes) =>
       Right(resolveList(markUsed(cleared, once), p.rest.copy(remaining = effect :: p.rest.remaining)))
     case (Question.YesNo(_, _), Action.No) => Right(resolveList(cleared, p.rest))
@@ -134,10 +135,10 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
         case _                        => Left(GameError.NoSuchOption(i))
     case (_, other) => Left(wrongMoment(state, other))
 
-def pendingActions(p: Pending): List[Action] =
+def pendingActions(state: GameState, p: Pending): List[Action] =
   def doneIf(sel: Selection[?]) = if sel.canStop then List(Action.DoneSelecting) else Nil
   p.question match
-    case Question.YesNo(_, _)             => List(Action.Yes, Action.No)
+    case Question.YesNo(effect, _)        => Option.when(canSayYes(state, p.decider, effect))(Action.Yes).toList :+ Action.No
     case q: Question.LifeCard             => q.card.trigger.map(_ => Action.Yes).toList :+ Action.No
     case Question.ChooseTargets(sel, _)   => sel.options.map(c => Action.Select(c.owner, c.ref)) ++ doneIf(sel)
     case Question.Search(_, sel, _)       => sel.options.map(Action.Pick(_)) ++ doneIf(sel)
@@ -169,7 +170,7 @@ def legalActions(state: GameState): List[Action] =
   if isOver(state) then Nil
   else (state.pregame, state.pending) match
     case (Some(pg), _)                          => pregameActions(pg)
-    case (None, Some(p))                        => pendingActions(p)
+    case (None, Some(p))                        => pendingActions(state, p)
     case (None, None) if state.phase != Phase.Main => Nil
     case (None, None) => state.battle match
       case Some(b) => b.step match

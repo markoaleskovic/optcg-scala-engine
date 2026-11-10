@@ -48,8 +48,26 @@ case class PlayerView(
   queue: List[TriggerGroup], // triggers come from cards in play or K.O.'d ones: open
   usedOnce: Set[OnceKey],    // [Once Per Turn] uses are seen by both players
   acting: PlayerId,
+  pending: Option[PendingView],
   legal: List[Action]
   )
+
+// A pending question as one player sees it. The player who answers it sees all of it; so does the
+// other player, unless it holds cards from a secret area: then they see who decides and about what.
+enum PendingView:
+  case Open(pending: Pending)
+  case Secret(decider: PlayerId, what: SecretQuestion)
+
+// The part of a question the other player may see: only counts, nothing that depends on the
+// hidden cards (not even how many of them match)
+enum SecretQuestion:
+  case Search(looked: Int)                       // looking at the top `looked` cards of their deck (11-3-1)
+  case PlaceCards(remaining: Int, to: Placement) // which cards go there, and in what order, is hidden (3-1-8)
+  case ChooseCards(from: Zone, among: Int, to: Destination) // choosing from their hand of `among` cards (3-4-3)
+  case LifeCard(remaining: Int)                  // a life card, with a [Trigger] or not (C10); `remaining` damage follows
+  // playing `card` on a full board: which Character to trash first (3-7-6-1). `card` is being played,
+  // so it's open; the `stillToPlay` cards chosen with it are still in the hand
+  case ChooseTrashToPlay(card: Character, candidates: List[String], stillToPlay: Int)
 
 // The view of `state` for `viewer`. Both GameState and Player are taken apart field by field, so a
 // new field doesn't compile until someone decides whether players may see it.
@@ -59,8 +77,7 @@ def viewFor(state: GameState, viewer: PlayerId): PlayerView =
                 result,
                 _, // seed: hidden from both, it would predict every later shuffle
                 battle, pregame, modifiers, queue,
-                _, // pending: the next step
-                usedOnce) = state
+                pending, usedOnce) = state
   def side(owner: PlayerId, p: Player): SideView =
     val Player(leader, hand, deck, life, board, don, activeDon, trash, stage, resolving) = p
     SideView(leader,
@@ -70,5 +87,24 @@ def viewFor(state: GameState, viewer: PlayerId): PlayerView =
              board, don, activeDon, trash, stage, resolving)
   val acting = actingPlayer(state)
   PlayerView(viewer, players.map((id, p) => id -> side(id, p)), turn, phase, turnCount, result, pregame,
-             battle, modifiers, queue, usedOnce, acting,
+             battle, modifiers, queue, usedOnce, acting, pending.map(pendingFor(_, viewer)),
              legal = if acting == viewer then legalActions(state) else Nil)
+
+def pendingFor(p: Pending, viewer: PlayerId): PendingView =
+  if viewer == p.decider then PendingView.Open(p)
+  else secretPart(p.question).fold(PendingView.Open(p))(PendingView.Secret(p.decider, _))
+
+// What `q` hides from the player who doesn't answer it, or None when it's open to both. Every
+// question is listed, so a new one doesn't compile until someone decides whether it hides anything.
+def secretPart(q: Question): Option[SecretQuestion] = q match
+  case Question.YesNo(_, _)              => None // the effect is card text
+  case Question.ChooseTargets(_, _)      => None // cards in play
+  case Question.OrderTriggers(_)         => None // triggers of cards in play or K.O.'d
+  case Question.ReturnDon(_, _)          => None // DON!! are open
+  case Question.Search(looked, _, _)     => Some(SecretQuestion.Search(looked.size))
+  case Question.PlaceCards(remaining, _, to) => Some(SecretQuestion.PlaceCards(remaining.size, to))
+  case q: Question.ChooseCards           =>
+    Option.when(isSecret(q.from))(SecretQuestion.ChooseCards(q.from, q.cards.size, q.to)) // the trash is open
+  case q: Question.ChooseTrashToPlay     =>
+    Option.when(isSecret(q.from))(SecretQuestion.ChooseTrashToPlay(q.card, q.candidates, q.toPlay.size))
+  case Question.LifeCard(_, remaining)   => Some(SecretQuestion.LifeCard(remaining))

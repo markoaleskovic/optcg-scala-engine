@@ -1125,8 +1125,8 @@ Abilities can now cost something: rest this card, ① (rest DON!!), DON!! −X (
 | Rule | Says | What it means for the engine |
 |---|---|---|
 | 3-1-5 | open areas are seen by both players, secret areas aren't | events say which cards both players saw (the trash is open); each player gets a view with the open areas in full and the secret ones counted |
-| 3-1-7 | cards placed together: the owner decides their order | a question per card for the order |
-| 3-1-8 | the other player can't see that order | events carry only the count |
+| 3-1-7 | cards placed together: the owner decides their order | a question per card for the order, while 2 or more are left, identical ones too (C10) |
+| 3-1-8 | the other player can't see that order | events carry only the count; the other player's view of the question too |
 | 3-2-2 | the deck is secret; nobody checks or reorders it unless told to | only effects look at or reorder the deck |
 | 3-2-3 | several deck cards move one at a time | bottom and top placement go one card at a time |
 | 3-4-2, 3-4-3 | the hand is secret to everyone but its owner | the hand's owner chooses cards from it; only the owner's view shows it |
@@ -1134,12 +1134,12 @@ Abilities can now cost something: rest this card, ① (rest DON!!), DON!! −X (
 | 6-5-4-1 | the turn player activates [Main] and [Activate: Main] effects | `Activate(ref, index)` and `ActivateEvent(cardId)` in the Main Phase |
 | 8-3-1 | the text before ":" is the activation cost | `Ability.cost: List[Cost]` |
 | 8-3-1-1 | several costs are paid in order from the top | pay each cost, then the effect |
-| 8-3-1-3 | if any part can't be paid, none of it can | an unpayable ability isn't activated and nobody is asked |
+| 8-3-1-3 | if any part can't be paid, none of it can | an unpayable ability isn't activated; nobody is asked if the public counts show it (DON!!, hand size, the card rested), otherwise "you may" is asked with only No, so the other player can't tell what the hand holds (C10) |
 | 8-3-1-4 | costs can be optional ("you may"); not paying means no effect | "you may [cost]:" asks first |
 | 8-3-1-5 | ① means rest that many active DON!! | — |
 | 8-3-1-6 | DON!! −X means return X DON!! from the field to the DON!! deck | the player picks where each comes from when it matters |
 | 8-4-1 to 8-4-1-5 | to activate: check conditions, pay costs, activate, resolve | the same path for auto and [Activate: Main] abilities |
-| 8-4-4-2 | from a secret area a player may choose nothing | hand and deck choices always allow 0 |
+| 8-4-4-2 | from a secret area a player may choose nothing | hand and deck choices always allow 0; they're asked whenever the area has cards, even with nothing to choose (only Done), and never made for the player (C10) |
 | 8-6-3 | effects caused by activating a card or effect wait until it has resolved | — |
 | 10-2-2-1 | [Activate: Main]: in the Main Phase, not in battle | listed only when conditions, cost and [Once Per Turn] allow it |
 | 10-2-10, 10-2-10-1 | DON!! −X: return X DON!! from the Leader, Character and cost areas to the DON!! deck | a cost; where each DON!! comes from is the player's choice when it matters |
@@ -1149,7 +1149,7 @@ Abilities can now cost something: rest this card, ① (rest DON!!), DON!! −X (
 | 10-2-13-5 | if paying fails partway, it still counts as used | used on Yes, before paying |
 | 10-2-14, 10-2-14-1 | "Trash": choose a card from your hand and put it in the trash | a cost or an effect choosing from the hand; the hand's owner chooses |
 | 11-2-1 | a card moved from one secret area to another is revealed | a deck card going to the hand is shown |
-| 11-3-1 | looking at secret cards is for the effect's player only | — |
+| 11-3-1 | looking at secret cards is for the effect's player only | the other player's view of a search shows only how many cards |
 | 11-3-2 | looked-at cards stay in the deck | the 50-card count holds at every step |
 
 ### Phase 4d in summary
@@ -1756,7 +1756,8 @@ enum PendingView:
 |---|---|---|---|
 | 1 | **Every life card asks:** the life-card question for every card taken by damage (not with [Banish]); "Activate [Trigger]" only when the card has one | a card without [Trigger] asks with only "add to hand"; [Banish] doesn't ask; [Double Attack] asks twice; existing tests that deal damage answer the question | ✅ `1dc8838` |
 | 2 | **Zones:** `Cards`, `SideView`, `PlayerView`, `viewFor(state, viewer)` with `legal` | own hand shown, the opponent's only counted; decks and Life counted for both; no seed; `legal` is `legalActions` for the acting player and empty for the other | ✅ `a41ccc8` |
-| 3 | **Questions:** `PendingView`, `SecretQuestion` | a search is open to the decider and only a count to the other; the same for the life card, trashing from hand and placing cards; target choices are open to both; the other player's view of a life-card question is the same with or without a [Trigger] | next |
+| 3 | **Questions:** `PendingView`, `SecretQuestion` | a search is open to the decider and only a count to the other; the same for the life card, trashing from hand and placing cards; target choices are open to both; the other player's view of a life-card question is the same with or without a [Trigger] | ✅ |
+| 3b | **No skips that depend on secret cards:** from a secret area the engine skips a question only when the skip depends on public counts (an empty hand, an empty deck); otherwise it asks, offering only "Done" when nothing can be chosen. Found in step 3: a search with no match, placing identical cards, a hand with no matching card, and identical candidates were all decided without asking, which the other player could see | each former skip asks; a search with nothing to take, a hand with nothing to choose, placing identical cards; still no question for an empty hand or deck | next |
 | 4 | **Scramble test**, the main guard: for every state of 20 random games and both players, shuffle what that player can't see (the opponent's hand, deck and Life mixed together with their sizes kept, the viewer's own deck and Life, the seed) and check the view doesn't change | fails if any part of the view, `legal` included, depends on something hidden | |
 | 5 | **Driver:** `Render` takes a `PlayerView`; the driver shows the acting player's view, and a "pass to P2" screen when the deciding player changes | `RenderTest` on views; a secret question reads like "P2 is looking at the top 5 cards of their deck" | |
 | 6 | **README and rule list:** C10 fixed; 3-1-5, 3-1-8, 11-3-1 ⚠️ → ✅; new rows 3-1-4, 3-2-2, 3-4-2/3-4-3, 3-10-2; a views section; a Phase 5 summary | `RulesTest` | |
@@ -1767,11 +1768,16 @@ enum PendingView:
 |---|---|---|
 | 3-1-4 | how many cards each area holds is open to both players at any time | a secret area is still counted in every view |
 | 3-1-5 | open areas are seen by both players, secret areas aren't | events say which cards both players saw (the trash is open); each player gets a view with the open areas in full and the secret ones counted |
+| 3-1-7 | cards placed together: the owner decides their order | a question per card for the order, while 2 or more are left, identical ones too (C10) |
+| 3-1-8 | the other player can't see that order | events carry only the count; the other player's view of the question too |
 | 3-2-2 | the deck is secret; nobody checks or reorders it unless told to | only effects look at or reorder the deck |
 | 3-4-2, 3-4-3 | the hand is secret to everyone but its owner | the hand's owner chooses cards from it; only the owner's view shows it |
 | 3-10-2 | life is a secret area: face-down, nobody checks or reorders it; a card leaves from the top | damage takes the top card; a view only counts life, the owner's too |
+| 8-3-1-3 | if any part can't be paid, none of it can | an unpayable ability isn't activated; nobody is asked if the public counts show it (DON!!, hand size, the card rested), otherwise "you may" is asked with only No, so the other player can't tell what the hand holds (C10) |
+| 8-4-4-2 | from a secret area a player may choose nothing | hand and deck choices always allow 0; they're asked whenever the area has cards, even with nothing to choose (only Done), and never made for the player (C10) |
+| 11-3-1 | looking at secret cards is for the effect's player only | the other player's view of a search shows only how many cards |
 
-**Known leaks that stay:** that a decision is pending, and who makes it, is visible to both players (a real table shows that too). A choice the engine makes by itself because there's only one way to make it (`forcedPick`, e.g. trashing from a hand of identical cards) skips the pause. That only tells the other player something the event right after reveals anyway.
+**Known leaks that stay:** that a decision is pending, and who makes it, is visible to both players (a real table shows that too). A choice among cards in play that has only one answer is still made automatically: cards in play are open, so that tells nobody anything new. (Skips that depended on secret cards were a leak too; step 3b removes them.)
 
 ## Critical constraints and risks
 
@@ -1815,8 +1821,8 @@ Every rule the engine follows, plans to follow, or knows it doesn't follow yet, 
 
 | Mark | Meaning | Rows |
 |---|---|---:|
-| ✅ | implemented | 128 |
-| ⚠️ | partly implemented or simplified (the cell says what's missing) | 5 |
+| ✅ | implemented | 131 |
+| ⚠️ | partly implemented or simplified (the cell says what's missing) | 2 |
 | ⏳ | planned (the cell says when) | 0 |
 | ❌ | not implemented and not planned yet | 23 |
 
@@ -1863,10 +1869,10 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | Rule | Says | What it means for the engine | Implemented? |
 |---|---|---|---|
 | 3-1-4 | how many cards each area holds is open to both players at any time | a secret area is still counted in every view | ✅ `Cards.Hidden(count)`, `viewFor` |
-| 3-1-5 | open areas are seen by both players, secret areas aren't | events say which cards both players saw (the trash is open); each player gets a view with the open areas in full and the secret ones counted | ⚠️ `TrashedFromDeck` lists the cards; `viewFor` hides hands, decks and life; questions still show their cards to both (Phase 5 step 3) |
+| 3-1-5 | open areas are seen by both players, secret areas aren't | events say which cards both players saw (the trash is open); each player gets a view with the open areas in full and the secret ones counted | ✅ `TrashedFromDeck` lists the cards; `viewFor` hides hands, decks and life; `secretPart` hides the cards in questions |
 | 3-1-6 | a card that leaves the Character or Stage area is a new card; effects on it don't carry over | new instance id if it comes back; its modifiers, DON!! and [Once Per Turn] use are gone | ✅ `dropStaleModifiers`, instance ids never reused, `OnceKey` uses the instance |
-| 3-1-7 | cards placed together: the owner decides their order | a question per card for the order | ✅ `Question.PlaceCards`, `DeckEffects.placeNext` |
-| 3-1-8 | the other player can't see that order | events carry only the count | ⚠️ `PlacedOnDeck` has no order; hiding it in the state waits for per-player views (C10) |
+| 3-1-7 | cards placed together: the owner decides their order | a question per card for the order, while 2 or more are left, identical ones too (C10) | ✅ `Question.PlaceCards`, `DeckEffects.placeNext` |
+| 3-1-8 | the other player can't see that order | events carry only the count; the other player's view of the question too | ✅ `PlacedOnDeck` has no order; `SecretQuestion.PlaceCards` only the count |
 | 3-2-2 | the deck is secret; nobody checks or reorders it unless told to | only effects look at or reorder the deck | ✅ no action reads the deck; only deck effects change its order; a view only counts it, for both players (`viewFor`) |
 | 3-2-3 | several deck cards move one at a time | bottom and top placement go one card at a time | ✅ `placeNext` |
 | 3-2-4 | shuffling a deck when an effect says so | randomness through the seed, like the mulligan | ❌ not supported as an effect (`Rng.shuffle` exists for setup) |
@@ -1967,7 +1973,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 8-3-1 | the text before ":" is the activation cost | `Ability.cost: List[Cost]` | ✅ `Costs.scala` |
 | 8-3-1-1 | several costs are paid in order from the top | pay each cost, then the effect | ✅ `Effect.Pay` before the effect in one `All` |
 | 8-3-1-2, 8-3-1-7, 8-3-2-2 | costs or conditions added, or a cost replaced, by other effects | — | ❌ not supported: costs and conditions are only the printed ones |
-| 8-3-1-3 | if any part can't be paid, none of it can | an unpayable ability isn't activated and nobody is asked | ✅ `canPay` (shared resources counted together) |
+| 8-3-1-3 | if any part can't be paid, none of it can | an unpayable ability isn't activated; nobody is asked if the public counts show it (DON!!, hand size, the card rested), otherwise "you may" is asked with only No, so the other player can't tell what the hand holds (C10) | ✅ `canPay` = `canPayByCounts` + `enoughInHand` (shared resources counted together); `canSayYes` |
 | 8-3-1-4 | costs can be optional ("you may"); not paying means no effect | "you may [cost]:" asks first | ✅ `withCost` |
 | 8-3-1-5 | ① means rest that many active DON!! | — | ✅ `Cost.RestDon` |
 | 8-3-1-6 | DON!! −X means return X DON!! from the field to the DON!! deck | the player picks where each comes from when it matters | ✅ `Cost.DonMinus`, `Question.ReturnDon` |
@@ -1977,7 +1983,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 8-4-2 | activating an Event: trash it, then do its effect | — | ✅ `activateEvent` (4f step 1) |
 | 8-4-4 | choices are made while the effect resolves | the engine stops with a question and the rest of the work | ✅ `Pending` and `Continuation` |
 | 8-4-4-1 | choose as many as possible up to the number; "up to" also allows 0 | a minimum and a maximum on each choice | ✅ `Question.ChooseTargets`, `Question.ChooseCards` |
-| 8-4-4-2 | from a secret area a player may choose nothing | hand and deck choices always allow 0 | ✅ `startSearch`, `startMove` |
+| 8-4-4-2 | from a secret area a player may choose nothing | hand and deck choices always allow 0; they're asked whenever the area has cards, even with nothing to choose (only Done), and never made for the player (C10) | ✅ `startSearch`, `startMove`, `payCost` |
 | 8-4-4-3 | no stated target: the card itself, or the effect's player | `Target.This` | ✅ `Triggers.fixedTargets` |
 | 8-4-5 | auto effects on a card moving to an area only activate if that area is open | matters once there are "when a card is trashed"-style timings | ❌ not supported: no move timings yet |
 | 8-5, 8-5-2, 8-5-4 | using an Event is "card activation", not "effect activation" | an `EventActivated` event for "when you activate an Event"; the card can be used even if its effect's cost can't be paid | ✅ `EventActivated` (4f step 1); nothing listens to it yet |
@@ -2032,5 +2038,5 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 |---|---|---|---|
 | 11-1 to 11-1-1-3 | infinite loops | a loop must end or be declared | ❌ not handled; random-game tests cap the number of steps |
 | 11-2-1 | a card moved from one secret area to another is revealed | a deck card going to the hand is shown | ✅ `RevealedToHand` event |
-| 11-3-1 | looking at secret cards is for the effect's player only | — | ⚠️ `LookedAtTop` names the player; hiding the cards from the other one waits for per-player views (C10) |
+| 11-3-1 | looking at secret cards is for the effect's player only | the other player's view of a search shows only how many cards | ✅ `LookedAtTop` names the player; `SecretQuestion.Search` only the count |
 | 11-3-2 | looked-at cards stay in the deck | the 50-card count holds at every step | ✅ `Question.Search` holds a copy; the deck doesn't change until the end |

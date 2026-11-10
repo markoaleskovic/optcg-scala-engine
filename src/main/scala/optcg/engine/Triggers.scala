@@ -135,7 +135,9 @@ def activate(state: GameState, t: Trigger): Outcome = t.source match
 
 // Activate an ability whose timing and conditions are met:
 // - [Once Per Turn] that was already used this turn: it can't activate again (10-2-13-3)
-// - a cost that can't be paid: it doesn't activate (8-3-1-3)
+// - a cost that can't be paid: it doesn't activate (8-3-1-3). If only the cards in the hand stop it
+//   (a trash cost with a condition), it's still asked, with "Yes" not offered (`canSayYes`): the
+//   other player can't tell whether the hand could pay (C10).
 // - "You may [cost]:" (8-3-1-4) or a "you may" effect: ask; a [Once Per Turn] ability only counts as
 //   used on Yes, since No means it wasn't activated (8-1-2). Yes counts even if the payment then
 //   fails partway (10-2-13-5).
@@ -149,10 +151,16 @@ def withCost(state: GameState, controller: PlayerId, ref: CardRef, inPlay: Optio
       case Effect.May(inner) => Some(inner)
       case _                 => None
   if once.exists(state.usedOnce.contains) then Outcome(state)
-  else if a.cost.nonEmpty && !canPay(state, controller, inPlay, a.cost) then Outcome(state)
+  else if a.cost.nonEmpty && !canPayByCounts(state, controller, inPlay, a.cost) then Outcome(state)
   else asked match
     case Some(effect) => ask(state, controller, Question.YesNo(effect, once), Continuation(controller, ref, Nil))
     case None => resolve(markUsed(state, once), controller, ref, a.effect)
+
+// May the decider answer Yes to "you may" `effect`? Only if the hand can pay the costs it starts
+// with (withCost builds them as Pay steps in front of the effect).
+def canSayYes(state: GameState, decider: PlayerId, effect: Effect): Boolean = effect match
+  case Effect.All(steps) => enoughInHand(state, decider, steps.collect { case Effect.Pay(c) => c })
+  case _                 => true
 
 def markUsed(state: GameState, once: Option[OnceKey]): GameState =
   once.fold(state)(k => state.copy(usedOnce = state.usedOnce + k))

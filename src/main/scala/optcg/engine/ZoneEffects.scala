@@ -37,12 +37,21 @@ def startMove(state: GameState, controller: PlayerId, m: Effect.Move, rest: Cont
   val sameZone = (m.from, m.to) match
     case (Zone.Hand, Destination.Hand) | (Zone.Trash, Destination.Trash) => true
     case _                                                            => false
-  if max == 0 || sameZone then resolveList(state, rest)
+  val question = Question.ChooseCards(owner, m.from, cards, Selection(candidates, min, max), m.to)
+  // From a secret area (the hand) which cards match is secret, so its owner is asked whenever the
+  // area has cards, even with nothing to choose (only "Done"), and never chosen for: a skipped
+  // question would tell the other player (C10). From an open area a choice with nothing to choose,
+  // or only one way to choose, is made at once.
+  if sameZone then resolveList(state, rest)
+  else if isSecret(m.from) then
+    if cards.isEmpty then resolveList(state, rest) else ask(state, chooser, question, rest)
+  else if max == 0 then resolveList(state, rest)
   else if forcedPick(cards, candidates, min, max) then finishMove(state, owner, m.from, m.to, cards, candidates.take(max), rest)
-  else ask(state, chooser, Question.ChooseCards(owner, m.from, cards, Selection(candidates, min, max), m.to), rest)
+  else ask(state, chooser, question, rest)
 
 // No real choice: every candidate must be taken, or all candidates are the same card (so which
-// copy doesn't matter) and exactly that many must be taken. Same idea as canAutoPick.
+// copy doesn't matter) and exactly that many must be taken. Same idea as canAutoPick. Only for
+// open areas: in a secret one, making the choice by itself would give the cards away.
 def forcedPick(cards: List[Card], candidates: List[Int], min: Int, max: Int): Boolean =
   min == candidates.size || (min == max && candidates.map(cards).distinct.size == 1)
 

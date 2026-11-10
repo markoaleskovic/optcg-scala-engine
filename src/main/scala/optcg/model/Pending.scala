@@ -11,8 +11,9 @@ case class Continuation(controller: PlayerId, source: CardRef, remaining: List[E
 
 // "Choose between `min` and `max` of these", one at a time (8-4-4, 8-4-4-1), for any kind of thing:
 // targets in play (A = Chosen) or cards in a zone (A = index). `chosen` so far, in the order picked.
-// An open question is never full: it completes the moment it reaches `max` (pendingStep), and it's
-// never asked with `max` 0. So every candidate not chosen yet is an option.
+// An open question is never full: it completes the moment it reaches `max` (pendingStep). It's only
+// asked with `max` 0 from a secret area, where it offers just "Done" (asking anyway hides whether
+// any card matched, C10). So every candidate not chosen yet is an option.
 case class Selection[A](candidates: List[A], min: Int, max: Int, chosen: List[A] = Nil):
   def options: List[A] = candidates.filterNot(chosen.contains)
   def pick(a: A): Option[Selection[A]] = Option.when(options.contains(a))(copy(chosen = chosen :+ a))

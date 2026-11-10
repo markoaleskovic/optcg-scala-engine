@@ -60,19 +60,23 @@ class DeckEffectTest extends EngineSuite:
     assertEquals(s.pending.map(_.question.getClass.getSimpleName), Some("PlaceCards"))
     assertEquals(p1(s).hand, Nil)
 
-  test("no matching card: no take question, straight to ordering the rest"):
-    val s = play(search(take = Take(1, List(HasType(CardType.ImpelDown)))))
+  test("no matching card: the take question still comes, with only Done (C10)"):
+    val s0 = play(search(take = Take(1, List(HasType(CardType.ImpelDown)))))
+    assertEquals(legalActions(s0), List(Action.DoneSelecting))
+    val s = run(s0, Action.DoneSelecting)
     assertEquals(legalActions(s).size, 5)
     assert(legalActions(s).forall(_.isInstanceOf[Action.PlaceNext]))
 
-  test("identical cards can't be told apart: they're placed without asking"):
+  test("identical cards are still asked about: skipping would tell the other player (C10)"):
     val same = List.fill(5)(a) ++ List(b)
-    val s = play(search(take = Take(0)), cards = same)
+    val s0 = run(play(search(take = Take(0)), cards = same), Action.DoneSelecting)
+    assertEquals(s0.pending.map(_.question.getClass.getSimpleName), Some("PlaceCards"))
+    val s = run(s0, List.fill(4)(Action.PlaceNext(0))*) // the 5th, the last one left, goes by itself
     assertEquals(s.pending, None)
     assertEquals(names(p1(s).deck), List("B", "A", "A", "A", "A", "A"))
 
   test("the rest can go to the top in any order: the last one placed ends on top"):
-    val s = run(play(search(take = Take(0), restTo = Placement.Top, n = 3)), Action.PlaceNext(2), Action.PlaceNext(0))
+    val s = run(play(search(take = Take(0), restTo = Placement.Top, n = 3)), Action.DoneSelecting, Action.PlaceNext(2), Action.PlaceNext(0))
     // A, B, N1 looked at; placed N1, then A, then B (last, automatically): B on top
     assertEquals(names(p1(s).deck).take(3), List("B", "A", "N1"))
     assertEquals(names(p1(s).deck).drop(3), List("D", "E", "F", "G"))
@@ -101,7 +105,7 @@ class DeckEffectTest extends EngineSuite:
   test("the rest of the effect continues after the placing"):
     val s0 = play(Effect.All(List(search(take = Take(0), n = 2), Effect.Draw(1))))
     assertEquals(p1(s0).hand, Nil)
-    val s = run(s0, Action.PlaceNext(1))
+    val s = run(s0, Action.DoneSelecting, Action.PlaceNext(1))
     assertEquals(names(p1(s).hand), List("N1")) // A, B went to the bottom; the draw takes the new top
     assertEquals(names(p1(s).deck).takeRight(2), List("B", "A"))
 
@@ -114,7 +118,7 @@ class DeckEffectTest extends EngineSuite:
     val played = stepWithEvents(start(search(take = Take(0), n = 2), cards = List(a, b, d)), Action.PlayCharacter("EFF"))
       .fold(err => fail(err.toString), identity)
     assert(played.events.contains(LookedAtTop(P1, 2)))
-    assertEquals(events(played.state, Action.PlaceNext(0)), List(PlacedOnDeck(P1, 2, Placement.Bottom)))
+    assertEquals(events(played.state, Action.DoneSelecting, Action.PlaceNext(0)), List(PlacedOnDeck(P1, 2, Placement.Bottom)))
 
   // --- Trash from the top ---
 

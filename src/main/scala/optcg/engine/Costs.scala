@@ -10,15 +10,25 @@ import optcg.model.*
 // Can every cost be paid now? Costs that use the same thing are counted together.
 // `source` is the card the ability is on, None if it's not in play (e.g. [On K.O.]).
 def canPay(state: GameState, controller: PlayerId, source: Option[CardRef], costs: List[Cost]): Boolean =
+  canPayByCounts(state, controller, source, costs) && enoughInHand(state, controller, costs)
+
+// The part of canPay both players can check: the card to rest, DON!!, how many cards are in the hand
+def canPayByCounts(state: GameState, controller: PlayerId, source: Option[CardRef], costs: List[Cost]): Boolean =
   val p = state.players(controller)
   val restDon = costs.collect { case Cost.RestDon(n) => n }.sum
   val minus   = costs.collect { case Cost.DonMinus(n) => n }.sum
-  val trash   = costs.collect { case t: Cost.TrashFromHand => t }
+  val trashed = costs.collect { case t: Cost.TrashFromHand => t.n }.sum
   val restThisOk = !costs.contains(Cost.RestThis) ||
     source.exists(ref => cardAt(state, Chosen(controller, ref)).isDefined && !isRested(state, Chosen(controller, ref)))
-  val trashOk = trash.map(_.n).sum <= p.hand.size &&
-    trash.forall(t => p.hand.count(c => t.where.forall(cardHolds(c, _))) >= t.n)
-  restThisOk && p.activeDon >= restDon && p.don >= restDon + minus && trashOk
+  restThisOk && p.activeDon >= restDon && p.don >= restDon + minus && trashed <= p.hand.size
+
+// The part only the hand's owner can check (3-4-3): enough cards in it match each trash cost
+def enoughInHand(state: GameState, controller: PlayerId, costs: List[Cost]): Boolean =
+  val hand = state.players(controller).hand
+  costs.forall {
+    case t: Cost.TrashFromHand => hand.count(c => t.where.forall(cardHolds(c, _))) >= t.n
+    case _                     => true
+  }
 
 // The rested DON!! in a player's cost area: the ones that are neither active nor given to a card
 def restedInCost(p: Player): Int = p.don - p.activeDon - allInPlay(p).map(_._2.attachedDon).sum
@@ -38,8 +48,8 @@ def payCost(state: GameState, controller: PlayerId, source: CardRef, cost: Cost)
     val hand = state.players(controller).hand
     val candidates = hand.indices.toList.filter(i => where.forall(cardHolds(hand(i), _)))
     val rest = Continuation(controller, source, Nil)
-    if forcedPick(hand, candidates, n, n) then finishMove(state, controller, Zone.Hand, Destination.Trash, hand, candidates.take(n), rest)
-    else ask(state, controller, Question.ChooseCards(controller, Zone.Hand, hand, Selection(candidates, n, n), Destination.Trash), rest)
+    // always asked, even with only one way to choose: the hand is secret (C10)
+    ask(state, controller, Question.ChooseCards(controller, Zone.Hand, hand, Selection(candidates, n, n), Destination.Trash), rest)
 
 // Where a player has DON!! on the field right now, in a fixed order
 def donSources(p: Player): List[DonSource] =

@@ -55,7 +55,7 @@ class MainEventTest extends EngineSuite:
     assertEquals(s0.pending.map(_.decider), Some(P1))
     val s = run(s0, Action.No)
     assertEquals((p1(s).hand, p1(s).trash, p1(s).activeDon), (List(vanilla), List(ev), 9))
-    assertEquals(p1(run(s0, Action.Yes)).hand.size, 2) // trashed the vanilla, drew 2
+    assertEquals(p1(run(s0, Action.Yes, Action.Pick(0))).hand.size, 2) // trashed the vanilla, drew 2
 
   test("if its own cost can't be paid, the Event can still be used: nothing is asked and the effect doesn't happen (8-3-1-3, 8-5)"):
     val ev = event(Effect.Draw(2), extra = List(Cost.TrashFromHand(1)))

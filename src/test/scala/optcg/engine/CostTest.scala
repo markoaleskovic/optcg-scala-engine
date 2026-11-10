@@ -36,9 +36,14 @@ class CostTest extends EngineSuite:
     val s = play(onPlay(draw2, Cost.TrashFromHand(1)))
     assertEquals((s.pending, p1(s).hand), (None, Nil))
 
-  test("a cost needing a property in hand only counts matching cards"):
+  test("a trash cost the hand can't match: still asked, with only No (8-3-1-3, C10)"):
     val navyOnly = Cost.TrashFromHand(1, List(Predicate.HasType(CardType.Navy)))
-    assertEquals(play(onPlay(draw2, navyOnly), p1 = player(hand = List(a))).pending, None)
+    val s = play(onPlay(draw2, navyOnly), p1 = player(hand = List(a)))
+    assertEquals(legalActions(s), List(Action.No))
+    assertEquals(rejected(s, Action.Yes), GameError.CantPayCost)
+    assertEquals(p1(run(s, Action.No)).hand, List(a))
+    val navy = Character("NV", "Navy", Set(Color.Red), cost = 1, power = 1000, types = List(CardType.Navy))
+    assertEquals(legalActions(play(onPlay(draw2, navyOnly), p1 = player(hand = List(a, navy)))), List(Action.Yes, Action.No))
 
   // --- Each cost ---
 

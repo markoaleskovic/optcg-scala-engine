@@ -78,5 +78,5 @@ class CounterEventTest extends EngineSuite:
     val costly = counterEvent(Effect.PowerMod(Target.YourLeader, 4000, Duration.ThisBattle), extra = List(Cost.TrashFromHand(1)))
     val s0 = run(attacked(List(costly, vanilla)), use)
     assertEquals(s0.pending.map(_.decider), Some(P2))
-    val s = run(s0, Action.Yes)
+    val s = run(s0, Action.Yes, Action.Pick(0)) // the hand is asked even with one card (C10)
     assertEquals((powerOf(s, P2, CardRef.Leader), p2(s).hand), (Some(9000), Nil))

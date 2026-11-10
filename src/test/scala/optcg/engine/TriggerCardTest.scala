@@ -67,7 +67,7 @@ class TriggerCardTest extends EngineSuite:
     val s0 = run(hit(List(costly), p2 = player(hand = List(vanilla))), Action.Yes)
     assertEquals(s0.pending.map(_.decider), Some(P2))
     assertEquals(p2(s0).resolving, Some(costly))
-    val s = run(s0, Action.Yes)
+    val s = run(s0, Action.Yes, Action.Pick(0)) // the hand is asked even with one card (C10)
     assertEquals((p2(s).hand.size, p2(s).trash.toSet, p2(s).resolving), (2, Set(vanilla, costly), None))
 
   // --- When there's nothing to do ---

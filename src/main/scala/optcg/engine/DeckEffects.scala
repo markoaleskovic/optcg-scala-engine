@@ -14,15 +14,16 @@ def trashFromTop(state: GameState, player: PlayerId, n: Int): Outcome =
   else Outcome(updatePlayer(state, player)(p => p.copy(deck = rest, trash = p.trash ++ trashed)))
          .emit(GameEvent.TrashedFromDeck(player, trashed))
 
-// Look at the top n cards (as many as there are). If some match `take`, the player picks which
-// to add to their hand (up to take.count; choosing none is always allowed, 8-4-4-2). Then the
-// rest are placed.
+// Look at the top n cards (as many as there are). The player picks which matching cards to add to
+// their hand (up to take.count; choosing none is always allowed, 8-4-4-2). Then the rest are
+// placed. Asked whenever cards were looked at, even if none match (then only "Done"): whether any
+// match is secret, and a skipped question would tell the other player (C10).
 def startSearch(state: GameState, player: PlayerId, n: Int, take: Take, restTo: Placement, rest: Continuation): Outcome =
   val looked = state.players(player).deck.take(n)
   val lookedAt = if looked.isEmpty then Outcome(state) else Outcome(state).emit(GameEvent.LookedAtTop(player, looked.size))
   val candidates = looked.indices.toList.filter(i => take.where.forall(cardHolds(looked(i), _)))
   val max = take.count min candidates.size
-  if max == 0 then lookedAt.flatMap(s => placeRemaining(s, player, looked, restTo, rest))
+  if looked.isEmpty then resolveList(state, rest) // an empty deck: nothing to look at, and both players know it
   else lookedAt.map(asking(_, player, Question.Search(looked, Selection(candidates, 0, max), restTo), rest))
 
 // The search answer: the chosen cards go from the top of the deck to the hand, revealed
@@ -36,13 +37,14 @@ def finishSearch(state: GameState, player: PlayerId, q: Question.Search, chosen:
   revealed.map(checkDefeat).flatMap(s => if isOver(s) then Outcome(s) else placeRemaining(s, player, remaining, q.restTo, rest))
 
 // Place the `remaining` cards, which are on top of the deck. Trash: all at once (the trash is
-// open, 3-1-5). Bottom / Top: one at a time in the owner's order, unless the order can't matter.
+// open, 3-1-5). Bottom / Top: one at a time in the owner's order, while 2 or more are left. Even
+// identical cards are asked about: skipping would tell the other player they're identical (C10).
 def placeRemaining(state: GameState, player: PlayerId, remaining: List[Card], to: Placement, rest: Continuation): Outcome =
   to match
     case Placement.Trash =>
       trashFromTop(state, player, remaining.size).map(checkDefeat).flatMap(resolveList(_, rest))
     case Placement.Bottom | Placement.Top =>
-      if orderMatters(remaining) then ask(state, player, Question.PlaceCards(remaining, Nil, to), rest)
+      if remaining.size > 1 then ask(state, player, Question.PlaceCards(remaining, Nil, to), rest)
       else finishPlacing(state, player, remaining, Nil, to, rest)
 
 // Put remaining(index) in its spot next. Each card placed at the bottom goes under the ones
@@ -53,10 +55,10 @@ def placeNext(state: GameState, player: PlayerId, q: Question.PlaceCards, index:
   val remaining = q.remaining.patch(index, Nil, 1)
   val placed = q.placed :+ card
   val laidOut = relayout(state, player, q.remaining, q.placed, remaining, placed, q.to)
-  if orderMatters(remaining) then ask(laidOut, player, q.copy(remaining = remaining, placed = placed), rest)
+  if remaining.size > 1 then ask(laidOut, player, q.copy(remaining = remaining, placed = placed), rest)
   else finishPlacing(laidOut, player, remaining, placed, q.to, rest)
 
-// The order of the rest doesn't matter (one card left, or all identical): place them as they are
+// One card or none left: place it as it is
 def finishPlacing(state: GameState, player: PlayerId, remaining: List[Card], placed: List[Card], to: Placement, rest: Continuation): Outcome =
   val allPlaced = placed ++ remaining
   val laidOut = relayout(state, player, remaining, placed, Nil, allPlaced, to)
@@ -79,6 +81,3 @@ def relayout(state: GameState, player: PlayerId, oldRemaining: List[Card], oldPl
     p.copy(deck = deck)
   }
 
-
-// Does the order of these cards matter? Identical cards can't be told apart.
-def orderMatters(cards: List[Card]): Boolean = cards.distinct.size > 1
