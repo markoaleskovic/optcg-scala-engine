@@ -78,6 +78,9 @@ object ExampleSet:
       .is(Supernovas)(Ranged),
     redChar("R-18", "Lookout Bird", 1, 1000, abilities = List(Ability(Timing.OnKO, Effect.TrashFromTop(2))))
       .is(AnimalKingdomPirates)(Wisdom),
+    // 4g: deck-construction text (5-1-2-4)
+    redChar("R-19", "Swabbie", 1, 2000, 1000).copy(deckRules = List(DeckRule.CopyLimit(None)))
+      .is(StrawHatCrew)(Strike),
     redChar("R-13", "Admiral",    7, 9000, keywords = Set(Keyword.Unblockable),
             abilities = List(Ability(Timing.OnPlay, Effect.ReturnToHand(upTo1(Side.Either, where = List(Predicate.CostAtMost(3)))))))
       .is(Navy)(Special, Wisdom)

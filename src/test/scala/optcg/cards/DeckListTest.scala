@@ -55,7 +55,7 @@ class DeckListTest extends munit.FunSuite:
     assertEquals(d.cards.count(_.id == "OP01-016"), 4)
     assertEquals(d.cards.last, char("OP16-064"))
     val five = "1xOP12-061\n3xOP01-016\n2xOP01-016_p1"
-    assert(DeckList.load(five, catalog).left.exists(_.contains(DeckError.TooManyCopies("OP01-016", 5))))
+    assert(DeckList.load(five, catalog).left.exists(_.contains(DeckError.TooManyCopies("OP01-016", 5, 4))))
 
   test("lenient where it's harmless: blank lines, Windows line ends, spaces around x, X, lowercase numbers"):
     val d = parsed("\r\n 1 x OP12-061 \r\n\r\n4X op16-064\r\n")

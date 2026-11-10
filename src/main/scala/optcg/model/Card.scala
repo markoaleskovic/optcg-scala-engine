@@ -13,6 +13,13 @@ sealed trait Card:
   def trigger: Option[Effect]     // [Trigger] (2-11), on cards that can be life cards
   def keywords: Set[Keyword]
   def attributes: Set[Attribute]  // only Leaders and Characters have attributes (2-5-5)
+  def deckRules: List[DeckRule]   // deck-construction text (5-1-2-4)
+
+// Card text that changes the deck rules (5-1-2-4, 5-1-2-4-1): "Under the rules of this game, ...".
+// It's checked when the deck is built, never during play.
+enum DeckRule:
+  case CopyLimit(max: Option[Int])         // on a card: "up to `max` copies of this card", or any number (None)
+  case CantInclude(where: List[Predicate]) // on a Leader: "your deck can't include <cards matching all of these>"
 
 // Printed keyword abilities (section 10). The Set is only used for membership checks.
 enum Keyword:
@@ -25,7 +32,8 @@ enum Keyword:
 case class Leader(id: String, name: String, colors: Set[Color], life: Int, power: Int, maxDon: Int = 10,
                   keywords: Set[Keyword] = Set.empty, abilities: List[Ability] = Nil,
                   permanents: List[Permanent] = Nil,
-                  types: List[CardType] = Nil, attributes: Set[Attribute] = Set.empty) extends Card:
+                  types: List[CardType] = Nil, attributes: Set[Attribute] = Set.empty,
+                  deckRules: List[DeckRule] = Nil) extends Card:
   def trigger: Option[Effect] = None // a Leader is never a life card
 
 // `trigger`: the card's [Trigger] (2-11, 10-1-5), activated instead of taking it as a life card
@@ -33,12 +41,13 @@ case class Character(id: String, name: String, colors: Set[Color], cost: Int, po
                      keywords: Set[Keyword] = Set.empty, abilities: List[Ability] = Nil,
                      permanents: List[Permanent] = Nil,
                      types: List[CardType] = Nil, attributes: Set[Attribute] = Set.empty,
-                     trigger: Option[Effect] = None) extends Card
+                     trigger: Option[Effect] = None, deckRules: List[DeckRule] = Nil) extends Card
 
 // An Event's effects are activated by trashing it from the hand (2-2-5). Abilities use the timings
 // [Main] and [Counter]; an Event has at most one ability per timing, as printed cards do.
 case class Event(id: String, name: String, colors: Set[Color], cost: Int, types: List[CardType] = Nil,
-                 abilities: List[Ability] = Nil, trigger: Option[Effect] = None) extends Card:
+                 abilities: List[Ability] = Nil, trigger: Option[Effect] = None,
+                 deckRules: List[DeckRule] = Nil) extends Card:
   def permanents: List[Permanent] = Nil
   def keywords: Set[Keyword]      = Set.empty
   def attributes: Set[Attribute]  = Set.empty
@@ -46,7 +55,7 @@ case class Event(id: String, name: String, colors: Set[Color], cost: Int, types:
 // A Stage is played to the Stage area (2-2-6, 3-8); its text only works there (2-8-2). No power (2-6-2).
 case class Stage(id: String, name: String, colors: Set[Color], cost: Int, types: List[CardType] = Nil,
                  abilities: List[Ability] = Nil, permanents: List[Permanent] = Nil,
-                 trigger: Option[Effect] = None) extends Card:
+                 trigger: Option[Effect] = None, deckRules: List[DeckRule] = Nil) extends Card:
   def keywords: Set[Keyword]     = Set.empty
   def attributes: Set[Attribute] = Set.empty
 

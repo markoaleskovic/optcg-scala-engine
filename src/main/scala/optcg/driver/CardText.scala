@@ -225,7 +225,13 @@ def showIdentity(c: Card): String =
 def cardText(c: Card): List[String] =
   val self = s"This ${kindName(c)}"
   c.abilities.map(showAbility(_, self)) ++ c.permanents.map(showPermanent(_, self)) ++
-    c.trigger.toList.map(e => s"[Trigger] ${showEffect(e, "This card")}")
+    c.trigger.toList.map(e => s"[Trigger] ${showEffect(e, "This card")}") ++ c.deckRules.map(showDeckRule)
+
+// Deck-construction text (5-1-2-4), worded as printed cards word it
+def showDeckRule(r: DeckRule): String = r match
+  case DeckRule.CopyLimit(None)      => "Under the rules of this game, you may have any number of this card in your deck."
+  case DeckRule.CopyLimit(Some(n))   => s"Under the rules of this game, you may have up to $n copies of this card in your deck."
+  case DeckRule.CantInclude(where)   => s"Under the rules of this game, your deck can't include ${showDeckCards(where, plural = true)}."
 
 // How card text names the kind of card ("This Character", "Stage")
 def kindName(c: Card): String = c match

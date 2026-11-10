@@ -151,3 +151,9 @@ class RenderTest extends EngineSuite:
                  Action.Attack(CardRef.Char("p1a"), CardRef.Leader))
     assert(render(s0).contains("BATTLE (Counter Step)"))
     assert(render(run(s0, Action.NoCounter)).contains("BATTLE (Damage Step)")) // the [Trigger] question
+
+  test("deck-construction text"):
+    assertEquals(showDeckRule(DeckRule.CopyLimit(None)), "Under the rules of this game, you may have any number of this card in your deck.")
+    assertEquals(showDeckRule(DeckRule.CopyLimit(Some(2))), "Under the rules of this game, you may have up to 2 copies of this card in your deck.")
+    assertEquals(showDeckRule(DeckRule.CantInclude(List(Predicate.OfCategory(Category.Event), Predicate.Not(Predicate.CostAtMost(1))))),
+                 "Under the rules of this game, your deck can't include Events that aren't cards with a cost of 1 or less.")

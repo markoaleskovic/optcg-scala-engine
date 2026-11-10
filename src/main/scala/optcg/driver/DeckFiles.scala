@@ -1,7 +1,7 @@
 package optcg.driver
 
 import optcg.model.*
-import optcg.engine.{DeckError, ValidDeck}
+import optcg.engine.{DeckError, MaxCopies, ValidDeck}
 import optcg.cards.{Catalog, CatalogError, DeckList, DeckListError}
 import java.nio.file.{Files, Path}
 import scala.util.Try
@@ -38,7 +38,10 @@ def describeDeckProblem(e: DeckListError | DeckError): String = e match
   case DeckError.WrongSize(n)                 => s"the deck has $n cards; it must have 50 (5-1-2)"
   case DeckError.WrongColor(id, colors)       =>
     s"$id is ${colors.toList.sortBy(_.ordinal).map(_.toString.toLowerCase).mkString("/")}, not the Leader's color (5-1-2-2)"
-  case DeckError.TooManyCopies(id, n)         => s"$n copies of $id; at most 4 (5-1-2-3)"
+  case DeckError.TooManyCopies(id, n, max)    =>
+    if max == MaxCopies then s"$n copies of $id; at most $max (5-1-2-3)"
+    else s"$n copies of $id; its text allows at most $max (5-1-2-4)"
+  case DeckError.NotAllowed(id, leader)       => s"$id can't be in a deck with the Leader $leader (its text, 5-1-2-4)"
 
 def describeCatalogProblem(e: CatalogError): String = e match
   case CatalogError.DuplicateCardNumber(number, sets) => s"$number is in the catalog twice (sets ${sets.mkString(", ")})"

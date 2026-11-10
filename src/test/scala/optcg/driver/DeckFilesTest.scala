@@ -33,9 +33,10 @@ class DeckFilesTest extends munit.FunSuite:
     assertEquals((d1.deck.cards.size, d1), (50, d2))
 
   test("two deck files: each player gets their own"):
-    val other = sampleText.replace("3xR-01", "2xR-01").replace("2xR-02", "3xR-02") // still 50 cards
+    val other = sampleText.replace("6xR-19", "5xR-19").replace("2xR-02", "3xR-02") // still 50 cards
+    assert(other != sampleText)
     val Right((d1, d2)) = readDecks(GameArgs(1, List(DefaultDeck, file(other))), catalog): @unchecked
-    assertEquals((d1.deck.cards.count(_.id == "R-01"), d2.deck.cards.count(_.id == "R-01")), (3, 2))
+    assertEquals((d1.deck.cards.count(_.id == "R-19"), d2.deck.cards.count(_.id == "R-19")), (6, 5))
 
   test("every problem, in every file, is listed with its file before the game starts"):
     val broken = file("1xLDR-R\n4xR-01\nfour x R-02\n2xOP99-999")
@@ -51,6 +52,8 @@ class DeckFilesTest extends munit.FunSuite:
     assertEquals(describeDeckProblem(DeckListError.LeaderCount(2, 3)), "line 2: the Leader is listed 3 times; it must be 1")
     assertEquals(describeDeckProblem(DeckError.WrongSize(49)), "the deck has 49 cards; it must have 50 (5-1-2)")
     assertEquals(describeDeckProblem(DeckError.WrongColor("G-1", Set(Color.Green, Color.Red))), "G-1 is red/green, not the Leader's color (5-1-2-2)")
-    assertEquals(describeDeckProblem(DeckError.TooManyCopies("R-01", 5)), "5 copies of R-01; at most 4 (5-1-2-3)")
+    assertEquals(describeDeckProblem(DeckError.TooManyCopies("R-01", 5, 4)), "5 copies of R-01; at most 4 (5-1-2-3)")
+    assertEquals(describeDeckProblem(DeckError.TooManyCopies("R-02", 3, 2)), "3 copies of R-02; its text allows at most 2 (5-1-2-4)")
+    assertEquals(describeDeckProblem(DeckError.NotAllowed("R-03", "LDR")), "R-03 can't be in a deck with the Leader LDR (its text, 5-1-2-4)")
     assertEquals(describeCatalogProblem(CatalogError.DuplicateCardNumber("A-1", List("A", "B"))), "A-1 is in the catalog twice (sets A, B)")
     assertEquals(describeCatalogProblem(CatalogError.BadCardNumber("a_1", "A")), "a_1 (set A) doesn't look like a card number")

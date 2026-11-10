@@ -2,14 +2,27 @@ package optcg.engine
 
 import optcg.model.*
 
-// Deck construction (5-1-2). Card text that changes these rules (5-1-2-4) comes with the card database.
+// Deck construction (5-1-2), and the card text that replaces parts of it (5-1-2-4)
 val DeckSize  = 50
 val MaxCopies = 4
 
 enum DeckError:
   case WrongSize(actual: Int)                         // 5-1-2: exactly 50 cards
   case WrongColor(cardId: String, colors: Set[Color]) // 5-1-2-2: every card color must be on the leader
-  case TooManyCopies(cardId: String, count: Int)      // 5-1-2-3: max 4 per card number
+  case TooManyCopies(cardId: String, count: Int, max: Int) // 5-1-2-3: max 4 per card number, or the card's own limit
+  case NotAllowed(cardId: String, leaderId: String)   // 5-1-2-4: the Leader's text excludes this card
+
+// How many copies of `card` a deck may hold: its own "Under the rules of this game" limit, if it
+// has one (5-1-2-4), otherwise 4 (5-1-2-3). None: any number.
+def copyLimit(card: Card): Option[Int] =
+  card.deckRules.collectFirst { case DeckRule.CopyLimit(max) => max }.getOrElse(Some(MaxCopies))
+
+// Does the Leader's deck-construction text exclude `card`? (5-1-2-4-1)
+def excludedBy(leader: Leader, card: Card): Boolean =
+  leader.deckRules.exists {
+    case DeckRule.CantInclude(where) => where.forall(cardHolds(card, _))
+    case DeckRule.CopyLimit(_)       => false
+  }
 
 // Every rule the deck breaks, in a stable order: size first, then per card number
 // in the order it first appears. Empty = legal.
@@ -25,9 +38,10 @@ def deckErrors(deck: Deck): List[DeckError] =
   }
   val copies = distinct.flatMap { c =>
     val n = deck.cards.count(_.id == c.id)
-    Option.when(n > MaxCopies)(DeckError.TooManyCopies(c.id, n))
+    copyLimit(c).filter(n > _).map(max => DeckError.TooManyCopies(c.id, n, max))
   }
-  size ++ colors ++ copies
+  val excluded = distinct.collect { case c if excludedBy(deck.leader, c) => DeckError.NotAllowed(c.id, deck.leader.id) }
+  size ++ colors ++ copies ++ excluded
 
 // Proof that a deck passed validation. The constructor (and so apply/copy) is private,
 // so ValidDeck.from is the only way to get one.

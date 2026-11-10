@@ -15,7 +15,8 @@ class SampleDeckTest extends EngineSuite:
 
   test("random games with the sample deck finish, accept every listed action and keep all 50 cards"):
     val decisions = scala.collection.mutable.Set[String]()
-    for seed <- 1L to 15L do
+    // 20 games: the rarest decision (a full board while playing by effect) needs that many with this deck
+    for seed <- 1L to 20L do
       val rng = scala.util.Random(seed * 13)
       @annotation.tailrec
       def loop(s: GameState, steps: Int): GameState =
