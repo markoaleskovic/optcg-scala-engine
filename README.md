@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | about 2960 lines of engine, driver and catalog code, about 4300 lines of tests (466 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress (4a–4f done, 4g left): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) in progress: steps 1–3 of 6 done (the catalog; deck lists in the simulator's text format; the driver plays decks from files). |
+| Size | about 3000 lines of engine, driver and catalog code, about 4350 lines of tests (472 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress (4a–4f done, 4g left): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) in progress: steps 1–4 of 6 done (the catalog; deck lists in the simulator's text format; the driver plays decks from files; deck-construction text). |
 
 ```mermaid
 flowchart LR
@@ -966,6 +966,14 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Phase 4g step 4: deck-construction text (`5b29077`)
+**What:** cards can change the deck rules (5-1-2-4, 5-1-2-4-1). 472 tests.
+**How:**
+- `DeckRule` on every card (`deckRules`): `CopyLimit(max)` ("you may have up to N copies, or any number, of this card in your deck") replaces the 4-copy limit for that card; `CantInclude(where)` on a Leader ("your deck can't include" the cards matching all of its conditions) excludes cards. `deckErrors` reads them through `copyLimit` and `excludedBy`: `TooManyCopies` now carries the card's limit, and an excluded card is `NotAllowed`, once per card number. Card text prints them as "Under the rules of this game, …"; the driver has a message for each.
+- The example card R-19 Swabbie allows any number of copies; the sample deck runs six, and six staples went from 3 copies to 2.
+- `SampleDeckTest` plays 20 games instead of 15: with the reshuffled deck, 15 games never reached the rarest decision (a full board while playing by effect).
+- Five planted bugs were caught. One (one matching condition being enough to exclude a card) only after a new test with two conditions: every exclusion test had used a single one.
+
 ### Phase 4g step 3: the driver plays decks from files (`0141e9a`)
 **What:** `scala-cli run . -- [seed] [deck] [deck]`. 466 tests.
 **How:**
@@ -1173,7 +1181,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `BanishTest` | 4 | life card to trash, with Double Attack trashes 2, 0 life still wins, no change against characters |
 | `BlockerTest` | 14 | when the Block step happens (rested, `CantBlock`, Unblockable, the attacked card), redirecting the attack, Blocker wins or loses, counters on the Blocker, Double Attack/Banish vs a Blocker, one block per battle, step and blocker rejections |
 | `CounterTest` | 13 | counter boosts on any own card, saving the leader, repeated counters, boost ends with the battle, rejection cases |
-| `DeckTest` | 11 | legal deck, size, copies by card number (reported once), colors incl. multicolor cards and leaders, all errors in a stable order, Leader-in-deck and hand-made `ValidDeck` don't compile |
+| `DeckTest` | 16 | legal deck, size, copies by card number (reported once), colors incl. multicolor cards and leaders, all errors in a stable order, Leader-in-deck and hand-made `ValidDeck` don't compile; deck-construction text (5-1-2-4): any number of a card, a card's lower limit, a Leader excluding cards (every condition must hold), error order |
 | `EndOfTurnTest` | 9 | [End of Your Turn] and [End of Your Opponent's Turn], their order (6-6-1-1-2), once per End Phase, this-turn effects end afterwards (also checked directly), DON!! conditions, deck-out before the turn passes |
 | `ModifierTest` | 8 | counters as battle-length modifiers, expiry at end of battle and end of turn (both players), owner-only, adding up with DON!!, negative power, dropped when the card leaves |
 | `OutcomeTest` | 4 | `map`, `flatMap` (event order), for-comprehension, `emit` |
@@ -1206,8 +1214,8 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `CatalogTest` (`optcg.cards`) | 7 | finding every card by number, Leaders, a duplicate card number (with its sets), the card number format (no `_`, spaces or lowercase), every problem at once, every card's text renders, only `Catalog.from` builds one |
 | `DeckListTest` (`optcg.cards`) | 9 | a simulator deck list (pasted as exported), the Leader by kind, art variants and copies by card number (2-14-2), lenient input, line-numbered errors, Leader rules, `load` with deck checks (5-1-2), `write` round trip, the sample deck file |
 | `RulesTest` (`optcg.docs`) | 5 | every cited rule number has a row, the README's rule tables are up to date, rows are well-formed, "a to b" ranges, no raw `<Tag>` text or single `~` in the README |
-| `RenderTest` (`optcg.driver`) | 18 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text, hand and trash text, play-by-effect text, cost text, [Once Per Turn] text, [Activate: Main] text and action, Event and add-DON!! text, [Counter] text and the defender's action, Stage text, action, board line and log, [Trigger] text, question and answers, [Trigger] card-effect text, battle step names |
-| `SampleDeckTest` (`optcg.driver`) | 2 | the sample deck file loads as the driver loads it; random games with it finish cleanly and reach all nine kinds of decision |
+| `RenderTest` (`optcg.driver`) | 19 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text, hand and trash text, play-by-effect text, cost text, [Once Per Turn] text, [Activate: Main] text and action, Event and add-DON!! text, [Counter] text and the defender's action, Stage text, action, board line and log, [Trigger] text, question and answers, [Trigger] card-effect text, battle step names, deck-construction text |
+| `SampleDeckTest` (`optcg.driver`) | 2 | the sample deck file loads as the driver loads it; 20 random games with it finish cleanly and reach all nine kinds of decision |
 | `DeckFilesTest` (`optcg.driver`) | 6 | the command line (seed and up to two files), which deck goes to which player, the sample file, two files, every problem listed with its file, every message |
 | `CardTextTest` (`optcg.driver`) | 6 | card text for abilities, combined effects, permanent effects, leaders, the type line and attributes |
 | `IdentityTest` | 12 | the six attributes, unique type labels that round-trip, unknown labels rejected, [Name] / partial name / {Type} / partial type / `<Attribute>` with case-sensitivity, Events and Stages, the typo check |
@@ -1621,8 +1629,8 @@ stateDiagram-v2
 | 1 | **Catalog:** `CardSet`, `Catalog` (built only through `Catalog.from`: malformed or duplicate card numbers, all at once; `find`), the example cards as set `EX`, `Sets.all` | ✅ `807281f` |
 | 2 | **Deck lists:** the `NxCARDNUMBER` parser over the catalog, `_pN` art suffixes, Leader detection, line-numbered errors, then `ValidDeck`; the sample deck as a deck-list file | ✅ `0afa8e0` |
 | 3 | **Driver:** both decks from files on the command line, the sample deck by default | ✅ `0141e9a` |
-| 4 | **Deck-construction text (5-1-2-4):** a per-card copy limit plugs into `MaxCopies` | next |
-| 5 | **Effect gap list:** effect families real cards use that the engine doesn't support yet, as rows in the rule list | |
+| 4 | **Deck-construction text (5-1-2-4):** a per-card copy limit plugs into `MaxCopies` | ✅ `5b29077` |
+| 5 | **Effect gap list:** effect families real cards use that the engine doesn't support yet, as rows in the rule list | next |
 | 6 | **README** | |
 
 ## Critical constraints and risks
@@ -1667,8 +1675,8 @@ Every rule the engine follows, plans to follow, or knows it doesn't follow yet, 
 
 | Mark | Meaning | Rows |
 |---|---|---:|
-| ✅ | implemented | 121 |
-| ⚠️ | partly implemented or simplified (the cell says what's missing) | 6 |
+| ✅ | implemented | 122 |
+| ⚠️ | partly implemented or simplified (the cell says what's missing) | 5 |
 | ⏳ | planned (the cell says when) | 0 |
 | ❌ | not implemented and not planned yet | 5 |
 
@@ -1738,7 +1746,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 5-1-2-1 | the deck holds Characters, Events and Stages | `DeckCard` union type: a Leader in the deck doesn't compile | ✅ the type system |
 | 5-1-2-2 | only cards of the Leader's colors | every color of the card must be on the Leader | ✅ `DeckRules.scala` |
 | 5-1-2-3 | at most 4 cards with the same card number | count by `Card.id` | ✅ `DeckRules.scala` |
-| 5-1-2-4 | card text can replace the deck rules | one place to plug it in: `MaxCopies` | ⚠️ the hook exists; no card uses it yet (4g) |
+| 5-1-2-4, 5-1-2-4-1 | card text can replace the deck rules: the deck can, or can't, contain a number of some cards | a card's own copy limit (or any number) replaces the 4; a Leader's text can exclude cards | ✅ `DeckRule` (`CopyLimit`, `CantInclude`), `copyLimit`, `excludedBy` in `deckErrors` (4g step 4) |
 | 5-2-1-4, 5-2-1-5 | someone is picked to choose going first or second | a seeded coin flip, then `GoFirst` / `GoSecond` | ✅ `PregameSteps.scala` |
 | 5-2-1-6, 5-2-1-6-1 | draw 5; first player first, each may redraw once (return, reshuffle, draw 5) | `Mulligan` / `KeepHand`; the shuffle goes through the seed | ✅ `PregameSteps.scala`, `withRng` |
 | 5-2-1-7 | life = top cards of the deck, so the deck's top card ends at the bottom of life | life order matters for which card is taken first | ✅ `PregameSteps.scala` |
