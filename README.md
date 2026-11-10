@@ -961,6 +961,16 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Cleanup step 4: validation once (`d76d7ca`)
+**What:** paying a card from the hand, the action lists and the "wrong moment" errors each have one source. No behaviour change, checked beyond the tests: every error for 351,265 (state, action) pairs from random games, and every `legalActions` list in 5,615 states, are identical before and after.
+**How:**
+- `payFromHand[C](state, player, cardId, wrongKind)(kind)` takes a card of one kind from the hand and pays its cost. `playCharacter`, `playStage` and `activateEvent` (through `payEvent`) are built on it.
+- `playActions`, `stageActions` and `eventActions` are the candidates the same checks accept, so a list and its step can't disagree.
+- `actionKind` sorts every action into setup, answer, battle or main: the one exhaustive match a new `Action` is flagged in. `wrongMoment(state, action)` picks the error from that, replacing three hand-written groups in `mainStep`, `battleStep` and `pendingStep`.
+- `pendingStep` keeps its specific errors (`SelectionIncomplete`, `NoDonThere`, …) instead of a single "not in `pendingActions`" check; since step 3 both read the same `Selection`.
+- `RulesTest` caught a new citation (2-7-2) without a row in the rule list; the row was added.
+- +12 lines: the classification is longer than the short groups it replaced. Six planted bugs were caught; a seventh (a full board offering a play without making room) could no longer do harm, because the list goes through `playCharacter`, so the redundant condition it targeted was removed.
+
 ### Cleanup step 3: `Pending(decider, question, rest)` and `Selection[A]` (`a7ae573`)
 **What:** who answers and what runs next are kept apart from what's asked, and the three "choose between min and max" questions share one rule. No behaviour change: all 443 tests pass, and a full driver game with the same random input plays out exactly as before.
 **How:**
@@ -1234,12 +1244,12 @@ Fixed in `d816d83`:
 | 1 | **Small things** | the twin `isFirstTurn` / `isFirstPlayerFirstTurn`; `.noEvents` (`attachDon` and `playCounter` return `Outcome` like the rest); `continueAfter` (`resolveList` checks for game over itself); two of the three predicate-to-English switches in the driver become one; the `events(s, a)` helper copied into 14 test files | 40–60 lines | low | ✅ `331c7fb` (−15 engine/driver lines, −32 test lines) |
 | 2 | **Shared members on `Card`** | `abilities`, `permanents`, `trigger`, cost on the trait (defaults for kinds without them): `triggerOf`, `costOf` and friends become field reads, `cardText` one expression | 30–40 | low | ✅ `1ec2d4e` (−15 lines) |
 | 3 | **`Pending(decider, question, rest)`, `Selection[A]`, `ask`** (C13) | `decider` / `andThen`, the six copies of the "pick a few" checks, the 17 `copy(pending = …)` | 60–80 | medium | ✅ `a7ae573` (−20 lines) |
-| 4 | **Validation once** (C14) | one `payFromHand`, action lists built from the same check `step` uses, one `wrongMoment(state, action)` | 40–60 | medium | next |
-| 5 | **`TargetedEffect`** | the 13-case list in `applyTo`; `ChooseTargets` only holds effects that can target | 20–30 | low | |
+| 4 | **Validation once** (C14) | one `payFromHand`, action lists built from the same check `step` uses, one `wrongMoment(state, action)` | 40–60 | medium | ✅ `d76d7ca` (+12 lines, see below) |
+| 5 | **`TargetedEffect`** | the 13-case list in `applyTo`; `ChooseTargets` only holds effects that can target | 20–30 | low | next |
 | 6 | **Generic `InPlay[C]`** for the Leader, Characters and the Stage | about 20 three-case lookups become one `inPlay(p, ref)` and one `updateInPlay`; a new kind of card in play touches 2 functions instead of 22 | 70–100 | high: 13 test files use the Leader's fields | |
 | 7 | **Split `Engine.scala`** (C15) | dispatch, battle, playing and power in their own files; `updatePlayer` / `opponent` out of `Phases.scala` | 0 (moves) | low | |
 
-Together roughly 250–350 fewer lines of engine and driver code (10–12%), and new kinds of card, question or targeted effect each touch one place.
+The goal is one source of truth for each rule and each kind of thing, so a new kind of card, question or targeted effect touches one place. Fewer lines are a side effect, not the aim; a step may even add a few.
 
 ---
 
