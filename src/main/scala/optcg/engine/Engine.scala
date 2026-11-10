@@ -72,10 +72,33 @@ def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = act
   case Action.AttachDon(target)                => attachDon(state, target)
   case Action.Activate(ref, index)             => activateAbility(state, ref, index)
   case Action.ActivateEvent(cardId)            => activateEvent(state, state.turn, cardId, Timing.Main)
-  case Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter => Left(GameError.NoBattle)
-  case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => Left(GameError.NotInSetup)
+  case other                                   => Left(wrongMoment(state, other))
+
+// What an action is for. The compiler flags a new Action here: mainStep, battleStep and pendingStep
+// only list what they accept and leave the rest to wrongMoment.
+enum ActionKind:
+  case Setup, Answer, Battle, Main
+
+def actionKind(a: Action): ActionKind = a match
+  case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => ActionKind.Setup
   case Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_) |
-       Action.Pick(_) | Action.PlaceNext(_) | Action.ReturnDon(_) => Left(GameError.NoDecision)
+       Action.Pick(_) | Action.PlaceNext(_) | Action.ReturnDon(_) => ActionKind.Answer
+  case Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter => ActionKind.Battle
+  case Action.EndTurn | Action.PlayCharacter(_, _) | Action.PlayStage(_) | Action.Attack(_, _) |
+       Action.AttachDon(_) | Action.Activate(_, _) | Action.ActivateEvent(_) => ActionKind.Main
+
+// The error for an action that doesn't fit the moment (setup has its own: SetupPending)
+def wrongMoment(state: GameState, action: Action): GameError =
+  (actionKind(action), state.pending, state.battle) match
+    case (ActionKind.Answer, _, _)          => GameError.NoDecision // nothing asked, or not this kind of answer
+    case (_, Some(_), _)                    => GameError.DecisionPending
+    case (ActionKind.Setup, _, _)           => GameError.NotInSetup
+    case (ActionKind.Battle, _, None)       => GameError.NoBattle
+    case (ActionKind.Battle, _, Some(b))    => GameError.WrongBattleStep(b.step)
+    case (ActionKind.Main, _, Some(b))      => action match
+      case Action.ActivateEvent(_) => GameError.WrongBattleStep(b.step) // in a battle it's a [Counter], Counter Step only
+      case _                       => GameError.BattlePending
+    case (ActionKind.Main, _, None)         => GameError.WrongPhase(Phase.Main, state.phase)
 
 // An answer to the pending decision (8-4-4). The decision is cleared, then the rest of the
 // effect runs; runUntilDecision then continues with the queue and the turn.
@@ -121,10 +144,7 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
       (options.lift(i), state.queue) match
         case (Some(t), group :: rest) => Right(activateFromGroup(cleared, group, t, rest))
         case _                        => Left(GameError.NoSuchOption(i))
-    case (_, Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_) |
-             Action.Pick(_) | Action.PlaceNext(_) | Action.ReturnDon(_)) =>
-      Left(GameError.NoDecision)
-    case _ => Left(GameError.DecisionPending)
+    case (_, other) => Left(wrongMoment(state, other))
 
 def pendingActions(p: Pending): List[Action] =
   def doneIf(sel: Selection[?]) = if sel.canStop then List(Action.DoneSelecting) else Nil
@@ -146,12 +166,7 @@ def battleStep(state: GameState, battle: Battle, action: Action): Either[GameErr
     case (BattleStep.Counter, Action.Counter(id, target)) => playCounter(state, battle, id, target)
     case (BattleStep.Counter, Action.NoCounter)           => Right(resolveBattle(state, battle))
     case (BattleStep.Counter, Action.ActivateEvent(id))   => activateEvent(state, opponent(state.turn), id, Timing.Counter)
-    case (step, Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter | Action.ActivateEvent(_)) =>
-      Left(GameError.WrongBattleStep(step))
-    case (_, Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand) => Left(GameError.NotInSetup)
-    case (_, Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_) |
-             Action.Pick(_) | Action.PlaceNext(_) | Action.ReturnDon(_)) => Left(GameError.NoDecision)
-    case _ => Left(GameError.BattlePending)
+    case (_, other)                                       => Left(wrongMoment(state, other))
 
 // Rule processing (9-2-1): every player who meets a defeat condition loses at once
 def checkDefeat(state: GameState): GameState =
@@ -161,24 +176,30 @@ def checkDefeat(state: GameState): GameState =
     case List(id) => state.copy(result = Some(GameResult.Winner(opponent(id))))
     case _        => state.copy(result = Some(GameResult.Draw))
 
-// Action handler: validates the player's request (hand, DON!!, 3-7-6-1), pays, then delegates
-def playCharacter(state: GameState, cardId: String, replacing: Option[String]): Either[GameError, Outcome] =
-  val active = state.players(state.turn)
-  val full = active.board.size >= 5
+// Take a card of one `kind` from the hand and pay its cost with active DON!! (2-7-2 to 2-7-4), or say
+// why not. Characters, Stages and Events all start here, and so do their action lists.
+def payFromHand[C <: Card](state: GameState, player: PlayerId, cardId: String, wrongKind: GameError)
+                          (kind: PartialFunction[Card, C]): Either[GameError, (C, GameState)] =
+  val p = state.players(player)
   for
-    card <- active.hand.collectFirst { case c: Character if c.id == cardId => c }
-              .toRight(GameError.CardNotInHand(cardId))
-    _    <- Either.cond(card.cost <= active.activeDon, (),
-              GameError.NotEnoughDon(card.cost, active.activeDon))
-    _    <- replacing match
-              case None     => Either.cond(!full, (), GameError.BoardFull)
-              case Some(id) =>
-                if !full then Left(GameError.BoardNotFull)
-                else Either.cond(active.board.exists(_.instanceId == id), (),
-                       GameError.IllegalTarget(CardRef.Char(id)))
-  yield
-    val paid = updateActive(state)(p => p.copy(hand = removeFirst(p.hand, card), activeDon = p.activeDon - card.cost))
-    placeCharacter(paid, state.turn, card, replacing)
+    card <- p.hand.find(_.id == cardId).toRight(GameError.CardNotInHand(cardId))
+    c    <- kind.lift(card).toRight(wrongKind)
+    cost  = costOf(c).getOrElse(0)
+    _    <- Either.cond(cost <= p.activeDon, (), GameError.NotEnoughDon(cost, p.activeDon))
+  yield (c, updatePlayer(state, player)(q => q.copy(hand = removeFirst(q.hand, c), activeDon = q.activeDon - cost)))
+
+// Play a Character from the hand: pay, make room on a full board (3-7-6-1), then place it
+def playCharacter(state: GameState, cardId: String, replacing: Option[String]): Either[GameError, Outcome] =
+  val board = state.players(state.turn).board
+  val full = board.size >= 5
+  for
+    (card, paid) <- payFromHand(state, state.turn, cardId, GameError.CardNotInHand(cardId)) { case c: Character => c }
+    _            <- replacing match
+                      case None     => Either.cond(!full, (), GameError.BoardFull)
+                      case Some(id) =>
+                        if !full then Left(GameError.BoardNotFull)
+                        else Either.cond(board.exists(_.instanceId == id), (), GameError.IllegalTarget(CardRef.Char(id)))
+  yield placeCharacter(paid, state.turn, card, replacing)
 
 // Primitive: puts a character on the owner's board, trashing `replacing` first.
 // No validation and no cost; player actions and (later) effects both use it.
@@ -214,19 +235,20 @@ def legalActions(state: GameState): List[Action] =
       case Some(b) => b.step match
         case BattleStep.Attack | BattleStep.EndOfBattle => Nil // never seen between steps: the engine moves on by itself
         case BattleStep.Block   => blockActions(state, b)
-        case BattleStep.Counter => counterActions(state.players(opponent(state.turn)), b)
+        case BattleStep.Counter => counterActions(state, b)
       case None =>
         val active = state.players(state.turn)
-        playActions(active) ++ stageActions(active) ++ eventActions(active, Timing.Main) ++ donActions(active) ++ activateActions(state) ++
+        playActions(state) ++ stageActions(state) ++ eventActions(state, state.turn, Timing.Main) ++ donActions(active) ++ activateActions(state) ++
           attackActions(state, active) ++ List(Action.EndTurn)
 
-def playActions(active: Player): List[Action] =
-  val playable = active.hand.collect { case c: Character if c.cost <= active.activeDon => c.id }.distinct
-  if active.board.size < 5 then playable.map(id => Action.PlayCharacter(id))
-  else for
-    id  <- playable
-    old <- active.board
-  yield Action.PlayCharacter(id, Some(old.instanceId))
+// Every play `playCharacter` accepts, with or without making room on the board
+def playActions(state: GameState): List[Action] =
+  val p = state.players(state.turn)
+  for
+    id <- p.hand.map(_.id).distinct
+    r  <- None :: p.board.map(c => Some(c.instanceId))
+    if playCharacter(state, id, r).isRight
+  yield Action.PlayCharacter(id, r)
 
 // The defender's [Blocker]s that can block this battle (10-1-4-1, 10-1-7-1): active, with
 // [Blocker], not CantBlock, not the attacked card itself, and the attacker isn't [Unblockable].
@@ -256,10 +278,12 @@ def block(state: GameState, battle: Battle, instanceId: String): Either[GameErro
 
 // Counter cards (7-1-3-1-1), the attacked card listed first since it's the usual target, then
 // affordable [Counter] Events (7-1-3-1-2), then stopping
-def counterActions(defender: Player, battle: Battle): List[Action] =
+def counterActions(state: GameState, battle: Battle): List[Action] =
+  val defenderId = opponent(state.turn)
+  val defender = state.players(defenderId)
   val cards   = defender.hand.collect { case c: Character if c.counter > 0 => c.id }.distinct
   val targets = battle.target :: ownCards(defender).filterNot(_ == battle.target)
-  (for id <- cards; t <- targets yield Action.Counter(id, t)) ++ eventActions(defender, Timing.Counter) :+ Action.NoCounter
+  (for id <- cards; t <- targets yield Action.Counter(id, t)) ++ eventActions(state, defenderId, Timing.Counter) :+ Action.NoCounter
 
 def actingPlayer(state: GameState): PlayerId = state.pregame match
   case Some(Pregame.ChooseOrder(chooser)) => chooser

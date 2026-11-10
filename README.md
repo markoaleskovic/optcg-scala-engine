@@ -650,6 +650,7 @@ flowchart TD
 | Rule | Says | What it means for the engine |
 |---|---|---|
 | 1-2-1-1-2 | a player with 0 cards in their deck loses | deck-out is checked after every action |
+| 2-7-2 | Character: reveal it, rest active DON!! equal to its cost, then play it | `PlayCharacter` pays with active DON!!; Characters, Stages and Events are paid the same way |
 | 3-7-5 | a card placed in the Character area enters active unless the effect says otherwise | played Characters are active, by action or by effect (including a [Trigger]) |
 | 3-7-6, 3-7-6-1 | at most 5 Characters; to play a 6th, trash one of yours first | `PlayCharacter(id, replacing)`; playing by effect asks which to trash |
 | 3-7-6-1-1 | that trash is rule processing, so no effect applies | it isn't a K.O.: no [On K.O.] |
@@ -1578,7 +1579,7 @@ Every rule the engine follows, plans to follow, or knows it doesn't follow yet, 
 
 | Mark | Meaning | Rows |
 |---|---|---:|
-| ✅ | implemented | 119 |
+| ✅ | implemented | 120 |
 | ⚠️ | partly implemented or simplified (the cell says what's missing) | 6 |
 | ⏳ | planned (the cell says when) | 0 |
 | ❌ | not implemented and not planned yet | 5 |
@@ -1607,6 +1608,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 2-5, 2-5-2 to 2-5-6 | six attributes; a card can have several and counts as all of them; only Leaders and Characters have them; `<Attribute>` in text | `Attribute` enum, `attributes` only on `Leader` and `Character` | ✅ `Predicate.HasAttribute`, `attributesOf` |
 | 2-6-2 | only Leaders and Characters have power | power filters never match Events or Stages; a Stage in play has no power and isn't a "Leader or Character" | ✅ `Filters.cardHolds`, `kindOf`, `powerOf` gives None for a Stage |
 | 2-6-3 | effects can change power | power = printed + DON!! + modifiers + permanent effects | ✅ `powerOf` |
+| 2-7-2 | Character: reveal it, rest active DON!! equal to its cost, then play it | `PlayCharacter` pays with active DON!!; Characters, Stages and Events are paid the same way | ✅ `payFromHand`, `playCharacter` |
 | 2-2-5, 2-7-3 | Event: reveal it, rest DON!! equal to its cost, trash it, then resolve its effect | the Event is already in the trash while its effect asks questions | ✅ `activateEvent` (4f step 1) |
 | 2-2-6, 2-7-4 | Stage: reveal it, rest DON!! equal to its cost, play it | paid like a Character | ✅ `playStage` (4f step 3) |
 | 2-8-2 | text on a Leader, Character or Stage only works in its own area | abilities and permanent effects only come from cards in play ([On K.O.] is the stated exception) | ✅ `cardsInPlay` (Leader, Characters, the Stage) |

@@ -8,22 +8,13 @@ import optcg.model.*
 // in the Stage area (2-8-2): its abilities and permanent effects come from `cardsInPlay`.
 // A Stage has no power (2-6-2), is never given DON!! (6-5-5-1), and can't attack or be attacked.
 
-// One PlayStage per affordable Stage in hand. Always playable: replacing needs no choice.
-def stageActions(active: Player): List[Action] =
-  active.hand.collect { case s: Stage if s.cost <= active.activeDon => s.id }.distinct.map(Action.PlayStage(_))
+// One PlayStage per Stage in hand that playStage accepts. Replacing the Stage there needs no choice.
+def stageActions(state: GameState): List[Action] =
+  state.players(state.turn).hand.map(_.id).distinct.filter(playStage(state, _).isRight).map(Action.PlayStage(_))
 
 def playStage(state: GameState, cardId: String): Either[GameError, Outcome] =
-  val active = state.players(state.turn)
-  for
-    card  <- active.hand.find(_.id == cardId).toRight(GameError.CardNotInHand(cardId))
-    stage <- (card match
-                case s: Stage => Some(s)
-                case _        => None
-             ).toRight(GameError.NotAStage(cardId))
-    _     <- Either.cond(stage.cost <= active.activeDon, (), GameError.NotEnoughDon(stage.cost, active.activeDon))
-  yield
-    val paid = updateActive(state)(p => p.copy(hand = removeFirst(p.hand, stage), activeDon = p.activeDon - stage.cost))
-    placeStage(paid, state.turn, stage)
+  payFromHand(state, state.turn, cardId, GameError.NotAStage(cardId)) { case s: Stage => s }
+    .map((stage, paid) => placeStage(paid, state.turn, stage))
 
 // Primitive: puts a Stage in the owner's Stage area, trashing the one already there. A fresh
 // instance id makes it a new card (3-1-6), so its [Once Per Turn] uses start over (10-2-13-4).
