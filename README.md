@@ -15,7 +15,7 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
 | Size | about 2780 lines of engine/driver code, about 4100 lines of tests (444 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress (4a–4f done, 4g left): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. Next: a cleanup step (no new behaviour), then 4g (card database). |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress (4a–4f done, 4g left): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. Next: 4g (card database). |
 
 ```mermaid
 flowchart LR
@@ -150,29 +150,33 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 
 | Package | File | Contents |
 |---|---|---|
-| `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`; all have `types`, Leaders and Characters have `attributes`), `Keyword`, `DeckCard` (union type), `Deck`, `Status`, `CardInPlay`, `StageInPlay`, `CardRef` (`Leader`, `Char`, `Stage`) |
+| `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`; every card has `abilities`, `permanents`, `trigger`, `keywords`, `attributes`, empty for kinds without them), `Keyword`, `DeckCard` (union type), `Deck`, `Status`, `InPlay[C]` (a card in play; `CardInPlay` and `StageInPlay` are names for it), `CardRef` (`Leader`, `Char`, `Stage`) |
 | | `Enums.scala` | `Color`, `Phase`, `PlayerId`, `GameResult` |
 | | `GameState.scala` | `GameState`, `Battle`, `BattleStep`, `Modifier`, `Duration`, `Pregame` |
 | | `Filter.scala` | `CardFilter` (side, kinds, predicates), `Side`, `Kind`, `Predicate`, `Chosen` (a card in play with its owner) |
-| | `Pending.scala` | `Pending` (a question waiting for a player: `YesNo`, `ChooseTargets`, `OrderTriggers`, `Search`, `PlaceCards`, `ChooseCards`, `ChooseTrashToPlay`, `ReturnDon`), `Continuation` (the rest of an effect as data) |
+| | `Pending.scala` | `Pending(decider, question, rest)`, the `Question` enum (`YesNo`, `ChooseTargets`, `OrderTriggers`, `Search`, `PlaceCards`, `ChooseCards`, `ChooseTrashToPlay`, `ReturnDon`, `LifeTrigger`), `Selection[A]` (choose between min and max), `Continuation` (the rest of an effect as data) |
 | | `CardIdentity.scala` | `CardType` (closed enum with printed labels, `fromLabel`) and `Attribute` (the six of 2-5-2) |
-| | `Ability.scala` | `Timing`, `Effect`, `Target`, `Condition`, `Ability`, `PermanentEffect`, `Permanent`, `TriggerSource`, `Trigger`, `TriggerGroup` (abilities as data) |
+| | `Ability.scala` | `Timing`, `Effect`, `TargetedEffect` (union type) and `targetOf`, `Target`, `Condition`, `Cost`, `Ability`, `OnceKey`, `PermanentEffect`, `Permanent`, `TriggerSource`, `Trigger`, `TriggerGroup` (abilities as data) |
 | | `GameEvent.scala` | `GameEvent`: what happened in a step, returned to the caller, never stored |
-| | `Player.scala` | `Player` |
-| `optcg.engine` | `Engine.scala` | `stepWithEvents`, `step`, `runUntilDecision`, `proceed`, `endAttackStep`, `applyAction`, `mainStep`, `battleStep`, `checkDefeat`, `legalActions`, play/attack/DON/counter/battle logic, `placeCharacter`, `powerOf`, `permanentPower`, `actingPlayer` |
-| | `Phases.scala` | `enterPhase` (turn structure), `finishTurn` (rest of the End Phase), `updatePlayer`/`updateActive`/`updateOpponent`, `opponent` |
+| | `Player.scala` | `Player`: the Leader as an `InPlay[Leader]`, zones, board, Stage, DON!! counts, the [Trigger] card in no area |
+| `optcg.engine` | `Engine.scala` | the entry point and dispatch: `stepWithEvents`, `step`, `runUntilDecision`, `proceed`, `applyAction`, `mainStep`, `battleStep`, `pendingStep` / `pendingActions`, `actionKind` / `wrongMoment`, `legalActions`, `actingPlayer`, `checkDefeat`, `isOver` |
+| | `Battle.scala` | battles (7-1): `attackWith`, `attackers`, `targets`, `endAttackStep`, `blockers` / `block`, `counterActions` / `playCounter`, `resolveBattle`, `damageLeader`, `koCharacter`, `endBattle` |
+| | `Play.scala` | Main Phase plays: `payFromHand` (shared by Characters, Stages and Events), `playCharacter` / `placeCharacter` / `playActions`, giving DON!! (`attachDon`, `donActions`) |
+| | `Power.scala` | `powerOf`, `powerBeforePermanents`, `permanentPower`, `keywordsOf`, modifiers (`addModifier`, `expire`, `dropStaleModifiers`) |
+| | `State.scala` | reading and changing the state: `updatePlayer` / `updateActive` / `updateOpponent`, `opponent`, the one card-in-play lookup and update (`findInPlay`, `updateInPlay`, `allInPlay`, `cardAt`, `isRested`, `rest`), `ownCards`, `mintInstanceId`, `removeFirst` |
+| | `Phases.scala` | `enterPhase` (turn structure), `finishTurn` (rest of the End Phase), `isFirstTurn` |
 | | `Setup.scala` | `shuffle`, `flip`, `draw`, `Setup.newGame` |
-| | `Outcome.scala` | `Outcome(state, events)` (Writer pattern: `map`, `flatMap`, `emit`) and `.noEvents` |
-| | `Triggers.scala` | `collectTriggers`, `triggersOn`, `abilitiesOf`, `targetRefs`, `enqueue`, `resolveTriggers`, `activate`, `conditionMet`, `donGivenTo`, `resolve` (Draw, PowerMod, All), `drawCards` |
+| | `Outcome.scala` | `Outcome(state, events)` (Writer pattern: `map`, `flatMap`, `emit`) |
+| | `Triggers.scala` | auto effects: `collectTriggers`, `triggersOn`, `abilitiesOf`, `enqueue`, `resolveTriggers`, `activate`, `withCost`; resolving: `ask`, `resolveList`, `resolve`, `withTargets`, `fixedTargets`, `applyTo`, `conditionMet` |
 | | `PregameSteps.scala` | `pregameStep`, `pregameActions`, turn-order choice, mulligan, life placement, `startGame` |
-| | `Filters.scala` | `matching` / `matchingWith`: the cards a filter matches, in a fixed order; `predicateHolds`, `cardAt` |
-| | `DeckEffects.scala` | searching the deck and trashing from the top: `startSearch`, `finishSearch`, `placeRemaining`, `placeNext`, `relayout`, `trashFromTop` |
-| | `ZoneEffects.scala` | choosing cards in a hand or trash and moving them, or playing them: `startMove`, `forcedPick`, `finishMove`, `moveAll`, `playCards`, `playOne` |
-| | `LifeTriggers.scala` | damage one life card at a time and [Trigger]: `triggerOf`, `takeLife`, `activateLifeTrigger`, `declineLifeTrigger`, `trashTriggerCard` |
+| | `Filters.scala` | `matching` / `matchingWith`: the cards a filter matches, in a fixed order; `kindOf`, `predicateHolds`, `cardHolds`; card facts: `printedPower`, `costOf`, `categoryOf` |
+| | `DeckEffects.scala` | searching the deck and trashing from the top: `startSearch`, `finishSearch`, `placeRemaining`, `placeNext`, `trashFromTop` |
+| | `ZoneEffects.scala` | choosing cards in a hand or trash and moving them, or playing them: `startMove`, `isSecret`, `finishMove`, `playCards`, `playOne` |
+| | `LifeTriggers.scala` | damage one life card at a time and [Trigger]: `takeLife`, `activateLifeTrigger`, `declineLifeTrigger`, `trashTriggerCard`, `playTriggerCard`, `activateTriggerMain` |
 | | `StageCards.scala` | Stage cards: `stageActions`, `playStage`, `placeStage` |
-| | `EventCards.scala` | Event cards: `eventAbility`, `eventActions(player, timing)`, `activateEvent(state, player, cardId, timing)` |
+| | `EventCards.scala` | Event cards: `eventAbility`, `eventActions`, `payEvent`, `activateEvent` |
 | | `Activate.scala` | [Activate: Main]: `activatable`, `usableNow`, `activateAbility`, `activateActions` |
-| | `Costs.scala` | activation costs: `canPay`, `payCost`, `restedInCost`, `donSources`, `returnDon`, `returnOneDon` |
+| | `Costs.scala` | activation costs and DON!! bookkeeping: `canPay`, `payCost`, `restedInCost`, `donSources`, `returnDon`, `returnOneDon`, `donDeck`, `addDonFromDeck` |
 | | `Identity.scala` | how card text refers to cards: `hasName`, `nameContains`, `hasType`, `typeContains`, `attributesOf`, `hasAttribute`, `matchesAnyType` |
 | | `DeckRules.scala` | `DeckError`, `deckErrors`, `ValidDeck` (deck construction, 5-1-2) |
 | | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
@@ -953,6 +957,15 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Cleanup step 7: `Engine.scala` split by topic (`896b8c1`)
+**What:** `Engine.scala` keeps the entry point, dispatch and the loop (189 lines, from about 480); battles, Main Phase plays, power and state helpers have their own files. Code only moved.
+**How:**
+- A script moved whole definitions, each with the comment above it, and checked that every code line of the old `Engine.scala`, `Phases.scala` and `Filters.scala` appears exactly once in the new files. The only new lines are a one-line description per new file; `RulesTest` made two of them cite precise rules (2-6-2, 2-6-3, 6-5-3-1) instead of chapter headings.
+- `Battle.scala`, `Play.scala`, `Power.scala`, `State.scala`. `updatePlayer` / `opponent` moved from `Phases.scala` and the card-in-play lookup from `Filters.scala` into `State.scala`. All in `optcg.engine`, so no imports changed. 444 tests.
+
+### Cleanup in summary
+Seven steps, no behaviour change, checked each time beyond the tests: card texts, every error, every legal-action list, and whole random games compared before and after. What now has a single source: the "pick a few" rule (`Selection`), who answers and what runs next (`Pending`), paying a card from the hand (`payFromHand`) and the action lists built from the same checks, the error for an action at the wrong moment (`actionKind` / `wrongMoment`), the four targeted effects (`TargetedEffect`), the fields every card carries (`Card`), and every card in play (`InPlay[C]` with `findInPlay` / `updateInPlay` / `allInPlay`, instead of about 20 three-way matches). Along the way the planted bugs found a dead guard, a redundant condition and a test gap from before the cleanup (DON!! on the Leader counted as rested), and `RulesTest` caught three new rule citations without a row. 443 → 444 tests.
+
 ### Cleanup step 6: one shape for cards in play (`bff23b5`)
 **What:** the Leader, Characters and the Stage are all an `InPlay[C]`, read and changed through one lookup and one update. No behaviour change: 40 random games (9,177 steps) give the same events, legal actions and cards in play at every step, and a driver game with the same input prints the same output.
 **How:**
@@ -1255,7 +1268,7 @@ Fixed in `d816d83`:
 | 4 | **Validation once** (C14) | one `payFromHand`, action lists built from the same check `step` uses, one `wrongMoment(state, action)` | 40–60 | medium | ✅ `d76d7ca` (+12 lines, see below) |
 | 5 | **`TargetedEffect`** | the 13-case list in `applyTo`; `ChooseTargets` only holds effects that can target | 20–30 | low | ✅ `75d4d1e` |
 | 6 | **Generic `InPlay[C]`** for the Leader, Characters and the Stage | about 20 three-case lookups become one `inPlay(p, ref)` and one `updateInPlay`; a new kind of card in play touches 2 functions instead of 22 | 70–100 | high: 13 test files use the Leader's fields | ✅ `bff23b5` |
-| 7 | **Split `Engine.scala`** (C15) | dispatch, battle, playing and power in their own files; `updatePlayer` / `opponent` out of `Phases.scala` | 0 (moves) | low | next |
+| 7 | **Split `Engine.scala`** (C15) | dispatch, battle, playing and power in their own files; `updatePlayer` / `opponent` out of `Phases.scala` | 0 (moves) | low | ✅ `896b8c1` |
 
 The goal is one source of truth for each rule and each kind of thing, so a new kind of card, question or targeted effect touches one place. Fewer lines are a side effect, not the aim; a step may even add a few.
 
@@ -1392,10 +1405,10 @@ stateDiagram-v2
 | **4d** ✅ | **Choices**: "you may …", "K.O. up to 1 …", chosen targets on either side, the order of simultaneous triggers | see [4d in detail](#4d-in-detail) | `Pending` with a continuation; pausable phases and battle steps (C1); owner-aware helpers (C5) | see the plan |
 | **4e** ✅ | **Costs, once per turn, [Activate: Main], deck and hand effects** | see [4e in detail](#4e-in-detail) | Instance ids outside the board (C4) only if a cost needs them | see the plan |
 | **4f** ✅ | **Events**, **Stages**, life **[Trigger]** | see [4f in detail](#4f-in-detail) | a place for a card that's in no area (10-1-5-3); damage that can pause | see the plan |
-| **Cleanup** | **No new behaviour:** the seven steps of the [cleanup plan](#cleanup-plan) (C13–C15 included) | see the plan | none | the existing property tests and planted bugs |
+| **Cleanup** ✅ | **No new behaviour:** the seven steps of the [cleanup plan](#cleanup-plan) (C13–C15 included) | see the plan | none | the existing property tests and planted bugs |
 | **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values, validated into `ValidDeck` (R4). Deck-construction text (5-1-2-4) plugs into `maxCopies`. | none | each real card's abilities against its text. Deck validation. |
 
-4a–4f are done, plus card identity (types and attributes). **The cleanup is next** (see the [cleanup plan](#cleanup-plan)), then 4g.
+4a–4f and the [cleanup](#cleanup-plan) are done, plus card identity (types and attributes). **4g is next.**
 
 ### 4c in detail
 
