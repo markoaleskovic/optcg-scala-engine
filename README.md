@@ -17,7 +17,7 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
 | Size | about 3010 lines of engine, driver and catalog code, about 4390 lines of tests (478 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress (4a–4f done, 4g left): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) in progress: steps 1–5 of 6 done (the catalog; deck lists in the simulator's text format; the driver plays decks from files; deck-construction text; the gap list). |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 done (4a–4g): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) is done: cards in a compile-checked catalog, decks in the simulator's text format, deck-construction text, [Rush: Character] (every keyword of chapter 10 is implemented), and a gap list of what the rules define that the engine can't do yet. Next: not decided yet (see the end of the [Phase 4 plan](#phase-4-plan-effects)). |
 
 ```mermaid
 flowchart LR
@@ -971,6 +971,12 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Phase 4g step 6: README
+**What:** the 4g wrap-up. 4g and Phase 4 are marked done in the status line, the phase table and the plan; a 4g summary; where to look for what comes next.
+
+### Phase 4g in summary
+Cards and decks come from data now. Every card is a Scala value in a set (`CardSet`), collected into a `Catalog` that only `Catalog.from` builds, so a card is checked when compiling and only cards in the catalog exist. Decks are text in the first simulator's format (`4xOP12-108` per line, art suffixes like `_p1` dropped, the Leader found by kind), read through the catalog with line-numbered errors, and the driver plays the decks given on its command line. Cards can carry deck-construction text (5-1-2-4). [Rush: Character] completes chapter 10: every keyword effect and keyword is implemented. The rule list now records every mechanic the rules define that the engine can't do yet (23 ❌ rows), and card effects with no rule number are listed beside it. 4g added 34 tests (444 → 478). 26 planted bugs were caught, one only after a new test (a Leader's exclusion with two conditions). `RulesTest` caught card numbers read as rule citations and, once, a raw `<…>` in this README that had already been committed (it was fixed in the same commit).
+
 ### Phase 4g step 5: the gap list (`44c7c85`)
 **What:** the rule list now records every mechanic the rules define that the engine can't do yet. 154 rules: 126 ✅, 5 ⚠️, 23 ❌.
 **How:**
@@ -1486,9 +1492,9 @@ stateDiagram-v2
 | **4e** ✅ | **Costs, once per turn, [Activate: Main], deck and hand effects** | see [4e in detail](#4e-in-detail) | Instance ids outside the board (C4) only if a cost needs them | see the plan |
 | **4f** ✅ | **Events**, **Stages**, life **[Trigger]** | see [4f in detail](#4f-in-detail) | a place for a card that's in no area (10-1-5-3); damage that can pause | see the plan |
 | **Cleanup** ✅ | **No new behaviour:** the seven steps of the [cleanup plan](#cleanup-plan) (C13–C15 included) | see the plan | none | the existing property tests and planted bugs |
-| **4g** ⏳ | **Card catalog and deck lists** | see [4g in detail](#4g-in-detail) | none | see the plan |
+| **4g** ✅ | **Card catalog and deck lists** | see [4g in detail](#4g-in-detail) | none | see the plan |
 
-4a–4f and the [cleanup](#cleanup-plan) are done, plus card identity (types and attributes). **4g is in progress.**
+4a–4g and the [cleanup](#cleanup-plan) are done, plus card identity (types and attributes): **Phase 4 is complete.** What comes next isn't decided yet. The candidates: the ❌ rows in [All rules](#all-rules), the [card effects not supported yet](#card-effects-not-supported-yet), and the ideas in [Beyond Phase 4](#beyond-phase-4).
 
 ### 4c in detail
 
@@ -1667,7 +1673,7 @@ stateDiagram-v2
 | 3 | **Driver:** both decks from files on the command line, the sample deck by default | ✅ `0141e9a` |
 | 4 | **Deck-construction text (5-1-2-4):** a per-card copy limit plugs into `MaxCopies` | ✅ `5b29077` |
 | 5 | **Effect gap list:** effect families real cards use that the engine doesn't support yet, as rows in the rule list | ✅ `44c7c85` |
-| 6 | **README** | next |
+| 6 | **README:** a 4g summary, 4g and Phase 4 marked done | ✅ |
 
 ## Critical constraints and risks
 
