@@ -125,7 +125,7 @@ def resolveBattle(state: GameState, battle: Battle): Outcome =
 //   A point with no Life card left moves nothing, so Double Attack against 1 Life takes that card
 //   but doesn't win the game.
 // - Banish (10-1-3-1) sends the cards to the trash instead of the hand, so no [Trigger]
-// - a life card with a [Trigger] pauses the damage with a question (takeLife, LifeTriggers.scala)
+// - each life card pauses the damage with a question for its owner (takeLife, LifeTriggers.scala)
 def damageLeader(state: GameState, damage: Int = 1, banish: Boolean = false): Outcome =
   val defenderId = opponent(state.turn)
   val defender = state.players(defenderId)

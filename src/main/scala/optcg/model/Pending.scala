@@ -48,8 +48,9 @@ enum Question:
   case ChooseTrashToPlay(card: Character, from: Zone, rested: Boolean, candidates: List[String], toPlay: List[Character])
   // DON!! −X: `remaining` DON!! still to return; `options` are where the decider has DON!! (8-3-1-6)
   case ReturnDon(remaining: Int, options: List[DonSource])
-  // damage reached `card`, the decider's top life card, which has a [Trigger] (`effect`). Yes:
-  // reveal it and activate the [Trigger] instead of taking it (10-1-5-1); No: add it to the hand
-  // unrevealed (10-1-5-2). Damage processing is paused (8-6-2-1): `remaining` more life cards
-  // follow. The card stays on top of life until the answer.
-  case LifeTrigger(card: Card, effect: Effect, remaining: Int)
+  // damage reached `card`, the decider's top life card. Yes (only if it has a [Trigger]): reveal it
+  // and activate the [Trigger] instead of taking it (10-1-5-1); No: add it to the hand unrevealed
+  // (10-1-5-2). Asked for every life card, with a [Trigger] or not, so the pause alone doesn't tell
+  // the other player the card has one (C10). Damage processing is paused (8-6-2-1): `remaining`
+  // more life cards follow. The card stays on top of life until the answer.
+  case LifeCard(card: Card, remaining: Int)

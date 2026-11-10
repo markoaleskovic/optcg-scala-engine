@@ -123,8 +123,9 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
     case (q: Question.ReturnDon, Action.ReturnDon(from)) =>
       if !q.options.contains(from) then Left(GameError.NoDonThere(from))
       else Right(returnOneDon(cleared, who, from).flatMap(returnDon(_, who, q.remaining - 1, p.rest)))
-    case (q: Question.LifeTrigger, Action.Yes) => Right(activateLifeTrigger(cleared, who, q, p.rest))
-    case (q: Question.LifeTrigger, Action.No)  => Right(declineLifeTrigger(cleared, who, q, p.rest))
+    case (q: Question.LifeCard, Action.Yes) =>
+      q.card.trigger.toRight(GameError.NoTrigger).map(activateLifeTrigger(cleared, who, q, _, p.rest))
+    case (q: Question.LifeCard, Action.No)  => Right(declineLifeTrigger(cleared, who, q, p.rest))
     case (q: Question.PlaceCards, Action.PlaceNext(i)) =>
       if q.remaining.indices.contains(i) then Right(placeNext(cleared, who, q, i, p.rest)) else Left(GameError.NoSuchOption(i))
     case (Question.OrderTriggers(options), Action.ResolveFirst(i)) =>
@@ -136,7 +137,8 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
 def pendingActions(p: Pending): List[Action] =
   def doneIf(sel: Selection[?]) = if sel.canStop then List(Action.DoneSelecting) else Nil
   p.question match
-    case Question.YesNo(_, _) | Question.LifeTrigger(_, _, _) => List(Action.Yes, Action.No)
+    case Question.YesNo(_, _)             => List(Action.Yes, Action.No)
+    case q: Question.LifeCard             => q.card.trigger.map(_ => Action.Yes).toList :+ Action.No
     case Question.ChooseTargets(sel, _)   => sel.options.map(c => Action.Select(c.owner, c.ref)) ++ doneIf(sel)
     case Question.Search(_, sel, _)       => sel.options.map(Action.Pick(_)) ++ doneIf(sel)
     case q: Question.ChooseCards          => q.sel.options.map(Action.Pick(_)) ++ doneIf(q.sel)

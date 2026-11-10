@@ -10,7 +10,7 @@ class DoubleAttackTest extends EngineSuite:
   val attack = Action.Attack(CardRef.Char("p1a"), CardRef.Leader)
 
   def hitWith(p2: Player): GameState =
-    run(midGame(p1 = player(board = List(inPlay("p1a", card = doubler))), p2 = p2), attack, Action.NoCounter)
+    takeAllLife(run(midGame(p1 = player(board = List(inPlay("p1a", card = doubler))), p2 = p2), attack, Action.NoCounter))
 
   test("a Double Attack hit moves the top 2 life cards to hand, top first"):
     val life = List(counter1k, counter2k, vanilla, vanilla, vanilla)
@@ -47,5 +47,5 @@ class DoubleAttackTest extends EngineSuite:
 
   test("a Leader can have Double Attack too"):
     val dblLeader = player().withLeader(leader.copy(keywords = Set(Keyword.DoubleAttack)))
-    val s = run(midGame(p1 = dblLeader), Action.Attack(CardRef.Leader, CardRef.Leader), Action.NoCounter)
+    val s = run(midGame(p1 = dblLeader), Action.Attack(CardRef.Leader, CardRef.Leader), Action.NoCounter, TakeLife, TakeLife)
     assertEquals(p2(s).life.size, 3)

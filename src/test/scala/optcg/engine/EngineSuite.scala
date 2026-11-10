@@ -202,6 +202,15 @@ abstract class EngineSuite extends munit.FunSuite:
       seed = 0L
     )
 
+  // Every life card taken by damage asks its owner (Question.LifeCard); No adds it to the hand (10-1-5-2)
+  val TakeLife = Action.No
+
+  // Answer every life-card question in a row with TakeLife, e.g. after a [Double Attack] hit
+  @annotation.tailrec
+  final def takeAllLife(s: GameState): GameState = s.pending match
+    case Some(Pending(_, _: Question.LifeCard, _)) => takeAllLife(run(s, TakeLife))
+    case _                                         => s
+
   // Apply actions in order, failing the test on the first rejected one
   def run(state: GameState, actions: Action*): GameState =
     actions.foldLeft(state) { (s, a) =>

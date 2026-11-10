@@ -22,7 +22,7 @@ class AttackTriggerTest extends EngineSuite:
 
   test("[When Attacking] +1000 for this battle turns a losing attack into a hit"):
     val weak = charWith("WEAK", 4000, ability(Timing.WhenAttacking, 1000)) // 4000 + 1000 ties 5000
-    val s = run(attackFrom(player(board = List(inPlay("p1a", card = weak)))), Action.NoCounter)
+    val s = run(attackFrom(player(board = List(inPlay("p1a", card = weak)))), Action.NoCounter, TakeLife)
     assertEquals(p2(s).life.size, 4)
     assertEquals(s.modifiers, Nil) // the battle-length modifier ended with the battle
 

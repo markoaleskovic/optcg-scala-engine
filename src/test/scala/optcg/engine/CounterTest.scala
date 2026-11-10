@@ -25,7 +25,7 @@ class CounterTest extends EngineSuite:
     assertEquals(s.battle, None)
 
   test("a counter that falls short still loses the battle"):
-    val s = run(underAttack(List(counter1k)), Action.Counter("K1", CardRef.Leader), Action.NoCounter)
+    val s = run(underAttack(List(counter1k)), Action.Counter("K1", CardRef.Leader), Action.NoCounter, TakeLife)
     assertEquals(p2(s).life.size, 4)
 
   test("a counter saves a leader with no life left"):
@@ -66,7 +66,7 @@ class CounterTest extends EngineSuite:
     )
     assertEquals(powerOf(s0, P2, CardRef.Char("p2a")), Some(5000))
     assertEquals(powerOf(s0, P2, CardRef.Leader), Some(5000))
-    assertEquals(p2(run(s0, Action.NoCounter)).life.size, 4) // leader still got hit
+    assertEquals(p2(run(s0, Action.NoCounter, TakeLife)).life.size, 4) // leader still got hit
 
   test("the boost ends with the battle"):
     val s = run(underAttack(List(counter2k)), Action.Counter("K2", CardRef.Leader), Action.NoCounter)

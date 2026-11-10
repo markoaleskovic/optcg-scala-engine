@@ -211,7 +211,7 @@ class DeterminismTest extends EngineSuite:
         assertEquals(legalActions(s).isEmpty, isOver(s), where)
         if s.pending.isEmpty then assert(isOver(s) || s.players.values.forall(_.resolving.isEmpty), where)
         s.pending match
-          case Some(Pending(_, Question.LifeTrigger(_, _, more), _)) if more > 0 =>
+          case Some(Pending(_, Question.LifeCard(_, more), _)) if more > 0 =>
             resumed += 1
             val legal = legalActions(s).toSet
             for a <- candidateActions(s) if !legal.contains(a) do

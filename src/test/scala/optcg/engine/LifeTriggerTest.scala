@@ -4,8 +4,9 @@ import optcg.model.*
 import PlayerId.{P1, P2}
 import GameEvent.{CardsDrawn, LeaderDamaged, TriggerCardTrashed, TriggerRevealed}
 
-// Life [Trigger] (10-1-5, 4-6-3, 7-1-4-1-1-2, 8-6-2): damage moves life cards one at a time, and a
-// card with a [Trigger] pauses it with a question for the damaged player
+// Life [Trigger] (10-1-5, 4-6-3, 7-1-4-1-1-2, 8-6-2): damage moves life cards one at a time, and
+// every life card pauses it with a question for the damaged player, so a pause doesn't give away
+// that the card has a [Trigger] (C10)
 class LifeTriggerTest extends EngineSuite:
 
   def trig(effect: Effect, id: String = "TR"): Character =
@@ -26,6 +27,24 @@ class LifeTriggerTest extends EngineSuite:
     assertEquals(s.pending.map(_.decider), Some(P2))
     assertEquals(legalActions(s), List(Action.Yes, Action.No))
     assertEquals(p2(s).life.size, 2)
+
+  test("a life card without [Trigger] asks too, with only \"add to hand\""):
+    val s = run(hit(List(vanilla, vanilla)), Action.NoCounter)
+    assertEquals(s.pending.map(p => (p.decider, p.question)), Some((P2, Question.LifeCard(vanilla, 0))))
+    assertEquals(legalActions(s), List(TakeLife))
+    assertEquals(rejected(s, Action.Yes), GameError.NoTrigger)
+    assertEquals(p2(s).life.size, 2) // still on top of life until the answer
+    assertEquals(events(s, TakeLife), List(LeaderDamaged(P2, 1, banished = false)))
+    val after = run(s, TakeLife)
+    assertEquals((p2(after).hand, p2(after).life.size, after.pending, after.battle), (List(vanilla), 1, None, None))
+
+  test("Double Attack asks once per life card, with or without [Trigger]"):
+    val s0 = run(hit(List(vanilla, vanilla, vanilla), keywords = Set(Keyword.DoubleAttack)), Action.NoCounter)
+    assertEquals(s0.pending.map(_.question), Some(Question.LifeCard(vanilla, 1)))
+    val s1 = run(s0, TakeLife)
+    assertEquals(s1.pending.map(_.question), Some(Question.LifeCard(vanilla, 0)))
+    val s2 = run(s1, TakeLife)
+    assertEquals((p2(s2).life.size, s2.pending), (1, None))
 
   test("No: the card goes to the hand without being revealed (10-1-5-2)"):
     val s0 = run(hit(List(drawTrig, vanilla)), Action.NoCounter)
@@ -58,20 +77,22 @@ class LifeTriggerTest extends EngineSuite:
     assertEquals(p2(s0).life, List(second)) // not reached yet
     val s1 = run(s0, Action.Select(P1, CardRef.Char("p1b")))
     s1.pending match
-      case Some(Pending(P2, Question.LifeTrigger(card, _, 0), _)) => assertEquals(card, second)
+      case Some(Pending(P2, Question.LifeCard(card, 0), _)) => assertEquals(card, second)
       case other                                        => fail(s"expected the second [Trigger] question, got $other")
     val s = run(s1, Action.Yes)
     assertEquals((p2(s).life, p2(s).trash, p2(s).hand.size), (Nil, List(koTrig, second), 1))
 
-  test("a card without [Trigger] after one with: damage continues on its own"):
-    val s = run(hit(List(drawTrig, vanilla, vanilla), keywords = Set(Keyword.DoubleAttack)), Action.NoCounter, Action.No)
+  test("a card without [Trigger] after one with asks too, with only \"add to hand\""):
+    val s0 = run(hit(List(drawTrig, vanilla, vanilla), keywords = Set(Keyword.DoubleAttack)), Action.NoCounter, Action.No)
+    assertEquals(s0.pending.map(_.question), Some(Question.LifeCard(vanilla, 0)))
+    val s = run(s0, TakeLife)
     assertEquals((p2(s).hand, p2(s).life.size, s.pending), (List(drawTrig, vanilla), 1, None))
 
   test("auto effects caused during damage wait until all damage is done (8-6-2)"):
     val onKO = Character("OK", "Drawer", Set(Color.Red), cost = 1, power = 1000, abilities = List(Ability(Timing.OnKO, Effect.Draw(1))))
     val s0 = run(hit(List(koTrig, drawTrig), keywords = Set(Keyword.DoubleAttack), p1Board = List(inPlay("p1k", card = onKO))),
                  Action.NoCounter, Action.Yes, Action.Select(P1, CardRef.Char("p1k")))
-    assert(s0.pending.exists(_.question.isInstanceOf[Question.LifeTrigger])) // the second life card first
+    assert(s0.pending.exists(_.question.isInstanceOf[Question.LifeCard])) // the second life card first
     assertEquals(p1(s0).hand, Nil)                                 // [On K.O.] hasn't resolved yet
     val s = run(s0, Action.No)
     assertEquals(p1(s).hand.size, 1)                               // now it has

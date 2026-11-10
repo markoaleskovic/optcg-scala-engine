@@ -21,37 +21,37 @@ class OncePerTurnTest extends EngineSuite:
   val atkB = Action.Attack(CardRef.Char("p1b"), CardRef.Leader)
 
   test("a [Once Per Turn] ability works once per turn, however often it triggers (10-2-13-1, 10-2-13-3)"):
-    val s = run(game(inPlay("p2w", card = watcher(Effect.Draw(1)))), atkA, Action.NoCounter, atkB, Action.NoCounter)
+    val s = run(game(inPlay("p2w", card = watcher(Effect.Draw(1)))), atkA, Action.NoCounter, TakeLife, atkB, Action.NoCounter, TakeLife)
     // P2's hand: 1 card drawn by the effect (first attack only) + 2 life cards from the two hits
     assertEquals(p2(s).hand.size, 3)
     assertEquals(s.usedOnce, Set(OnceKey(P2, CardRef.Char("p2w"), 0)))
 
   test("without [Once Per Turn] it works every time"):
     val once  = run(game(inPlay("p2w", card = watcher(Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn)))),
-                    atkA, Action.NoCounter, atkB, Action.NoCounter)
+                    atkA, Action.NoCounter, TakeLife, atkB, Action.NoCounter, TakeLife)
     val every = run(game(inPlay("p2w", card = watcher(Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn), once = false))),
-                    atkA, Action.NoCounter, atkB, Action.NoCounter)
+                    atkA, Action.NoCounter, TakeLife, atkB, Action.NoCounter, TakeLife)
     assertEquals((once.modifiers.size, every.modifiers.size), (1, 2))
 
   test("it can be used again in a later turn"):
     val card = watcher(Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn))
-    val s0 = run(game(inPlay("p2w", card = card)), atkA, Action.NoCounter)
+    val s0 = run(game(inPlay("p2w", card = card)), atkA, Action.NoCounter, TakeLife)
     val nextP1Turn = run(s0, Action.EndTurn, Action.EndTurn)
     assertEquals(nextP1Turn.usedOnce, Set.empty)
-    val s = run(nextP1Turn, atkA, Action.NoCounter)
+    val s = run(nextP1Turn, atkA, Action.NoCounter, TakeLife)
     assertEquals(s.modifiers.size, 1)
 
   test("each card has its own use (10-2-13-2)"):
     val card = watcher(Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn))
     // both trigger on the first attack (P2 picks their order); neither triggers on the second
     val s = run(game(inPlay("p2w", card = card), inPlay("p2x", card = card)),
-                atkA, Action.ResolveFirst(0), Action.NoCounter, atkB, Action.NoCounter)
+                atkA, Action.ResolveFirst(0), Action.NoCounter, TakeLife, atkB, Action.NoCounter, TakeLife)
     assertEquals(s.modifiers.size, 2)
     assertEquals(s.usedOnce.size, 2)
 
   test("answering No to \"you may\" doesn't use it up (8-1-2)"):
     val s0 = run(game(inPlay("p2w", card = watcher(Effect.May(Effect.Draw(1))))), atkA)
-    val s1 = run(s0, Action.No, Action.NoCounter, atkB)
+    val s1 = run(s0, Action.No, Action.NoCounter, TakeLife, atkB)
     assertEquals(s1.pending.map(_.decider), Some(P2)) // asked again on the second attack
     assertEquals(s1.usedOnce, Set.empty)
     val s2 = run(s1, Action.Yes)
@@ -63,7 +63,7 @@ class OncePerTurnTest extends EngineSuite:
                   player(hand = List(vanilla, counter1k), board = List(inPlay("p2w", card = card)))))
     val s0 = run(start, atkA, Action.Yes)
     assertEquals(s0.usedOnce.size, 1) // still choosing which card to trash
-    val s1 = run(s0, Action.Pick(0), Action.NoCounter, atkB)
+    val s1 = run(s0, Action.Pick(0), Action.NoCounter, TakeLife, atkB)
     assertEquals(s1.pending, None) // not asked again
 
   test("a card that leaves and comes back is a new card: it can be used again (10-2-13-4)"):

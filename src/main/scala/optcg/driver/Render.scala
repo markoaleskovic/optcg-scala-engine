@@ -74,11 +74,11 @@ def describe(state: GameState, action: Action): String =
     case Action.Mulligan          => "Mulligan (redraw 5)"
     case Action.Yes               => state.pending.map(p => (p.question, p.rest)) match
       case Some((Question.YesNo(effect, _), rest)) => s"Yes: ${showEffect(effect, selfName(rest.source))}"
-      case Some((Question.LifeTrigger(card, effect, _), _)) =>
-        s"Yes: reveal ${card.name} and activate its [Trigger]: ${showEffect(effect, "This card")}"
+      case Some((Question.LifeCard(card, _), _)) =>
+        s"Yes: reveal ${card.name} and activate its [Trigger]: ${card.trigger.fold("")(showEffect(_, "This card"))}"
       case _                                       => "Yes"
     case Action.No                => question match
-      case Some(Question.LifeTrigger(card, _, _)) => s"No: add ${card.name} to your hand"
+      case Some(Question.LifeCard(card, _)) => s"${if card.trigger.isDefined then "No: add" else "Add"} ${card.name} to your hand"
       case _                                      => "No"
     case Action.Select(owner, ref) => question match
       case Some(_: Question.ChooseTrashToPlay) => s"Trash ${showRef(state.players(owner), ref)} to make room"
@@ -188,10 +188,13 @@ def selfName(source: CardRef): String = source match
 def renderPending(state: GameState, p: Pending): String =
   val who = p.decider
   p.question match
-    case Question.LifeTrigger(card, effect, remaining) =>
+    case Question.LifeCard(card, remaining) =>
       val more = if remaining > 0 then s" (${remaining} more damage after this)" else ""
-      s"DECISION for $who: your life card ${card.name} has [Trigger] ${showEffect(effect, "This card")} " +
-        s"Activate it instead of adding the card to your hand?$more"
+      card.trigger match
+        case Some(effect) =>
+          s"DECISION for $who: your life card ${card.name} has [Trigger] ${showEffect(effect, "This card")} " +
+            s"Activate it instead of adding the card to your hand?$more"
+        case None => s"DECISION for $who: your life card ${card.name} goes to your hand$more"
     case Question.YesNo(_, _) =>
       s"DECISION for $who: an effect of ${showRef(state.players(p.rest.controller), p.rest.source)} asks \"you may\""
     case Question.ChooseTargets(sel, effect) =>
@@ -237,7 +240,7 @@ def stepName(state: GameState, b: Battle): String = b.step match
   case BattleStep.Block       => "Block Step"
   case BattleStep.Counter     => "Counter Step"
   case BattleStep.EndOfBattle =>
-    if state.pending.exists(_.question.isInstanceOf[Question.LifeTrigger]) then "Damage Step" else "End of the Battle"
+    if state.pending.exists(_.question.isInstanceOf[Question.LifeCard]) then "Damage Step" else "End of the Battle"
 
 def render(state: GameState): String =
   val acting = actingPlayer(state)

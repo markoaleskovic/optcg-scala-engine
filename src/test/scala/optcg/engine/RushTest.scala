@@ -16,7 +16,7 @@ class RushTest extends EngineSuite:
   test("a Rush character can attack the turn it's played"):
     val (s, ref) = playedRusher()
     assert(attacks(s).contains(Action.Attack(ref, CardRef.Leader)))
-    val hit = run(s, Action.Attack(ref, CardRef.Leader), Action.NoCounter)
+    val hit = run(s, Action.Attack(ref, CardRef.Leader), Action.NoCounter, TakeLife)
     assertEquals(p2(hit).life.size, 4)
 
   test("Rush doesn't lift the first-turn rule (6-5-6-1)"):
@@ -27,7 +27,7 @@ class RushTest extends EngineSuite:
 
   test("a Rush character still attacks only once"):
     val (s, ref) = playedRusher()
-    val after = run(s, Action.Attack(ref, CardRef.Leader), Action.NoCounter)
+    val after = run(s, Action.Attack(ref, CardRef.Leader), Action.NoCounter, TakeLife)
     assertEquals(rejected(after, Action.Attack(ref, CardRef.Leader)), GameError.IllegalAttacker(ref))
 
   test("Rush doesn't override CantAttack"):

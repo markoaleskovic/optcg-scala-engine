@@ -26,7 +26,7 @@ class ModifierTest extends EngineSuite:
   test("turn-length modifiers last through battles and end in the End Phase (6-6-1-3)"):
     val s0 = withMods(Modifier(P1, CardRef.Leader, 3000, ThisTurn))()
     assertEquals(powerOf(s0, P1, CardRef.Leader), Some(8000))
-    val afterBattle = run(s0, leaderAttack, Action.NoCounter)
+    val afterBattle = run(s0, leaderAttack, Action.NoCounter, TakeLife)
     assertEquals(afterBattle.modifiers, s0.modifiers)
     assertEquals(run(afterBattle, Action.EndTurn).modifiers, Nil)
 

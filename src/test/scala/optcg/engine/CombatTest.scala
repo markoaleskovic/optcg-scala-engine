@@ -64,14 +64,14 @@ class CombatTest extends EngineSuite:
 
   test("a hit on the leader moves the top life card to hand"):
     val before = midGame(p1 = player(leaderDon = 1))
-    val s = run(before, leaderAttack, Action.NoCounter)
+    val s = run(before, leaderAttack, Action.NoCounter, TakeLife)
     assertEquals(p2(s).life, p2(before).life.tail)
     assertEquals(p2(s).hand, List(p2(before).life.head))
     assertEquals(s.battle, None)
     assertEquals(actingPlayer(s), P1)
 
   test("ties go to the attacker"):
-    val s = run(midGame(), leaderAttack, Action.NoCounter)
+    val s = run(midGame(), leaderAttack, Action.NoCounter, TakeLife)
     assertEquals(p2(s).life.size, 4)
 
   test("a weaker attack does nothing"):

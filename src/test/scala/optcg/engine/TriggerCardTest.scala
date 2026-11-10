@@ -30,7 +30,7 @@ class TriggerCardTest extends EngineSuite:
 
   test("its [On Play] fires, but only after all damage is done (8-6-2)"):
     val s0 = run(hit(List(playMe, playMe), doubleAttack = true), Action.Yes)
-    assert(s0.pending.exists(_.question.isInstanceOf[Question.LifeTrigger])) // the second life card first
+    assert(s0.pending.exists(_.question.isInstanceOf[Question.LifeCard])) // the second life card first
     assertEquals(p2(s0).hand, Nil)                                 // no draw yet
     val s = run(s0, Action.No)
     assertEquals(p2(s).hand.size, 2)                               // the second card, then the draw

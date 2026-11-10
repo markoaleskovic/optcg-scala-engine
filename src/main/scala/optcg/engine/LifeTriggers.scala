@@ -4,8 +4,9 @@ import optcg.model.*
 
 // Damage to a Leader, one life card at a time (7-1-4-1-1-2, 7-1-4-1-1-3, 4-6-2), with [Trigger]
 // (10-1-5):
-// - a life card with a [Trigger] stops damage processing with a question for its owner (8-6-2-1)
-//   - Yes: the card is revealed and leaves the life area for no area (10-1-5-3); its [Trigger]
+// - every life card stops damage processing with a question for its owner (8-6-2-1), with a
+//   [Trigger] or not, so the pause doesn't give the card away (C10)
+//   - Yes (only with a [Trigger]): the card is revealed and leaves the life area for no area (10-1-5-3); its [Trigger]
 //     resolves for its owner; then it's trashed, and the remaining damage continues
 //   - No: it goes to the hand unrevealed (10-1-5-2), and the damage continues
 // - [Banish] trashes the card and never asks (10-1-3-1)
@@ -19,28 +20,24 @@ import optcg.model.*
 def takeLife(state: GameState, player: PlayerId, n: Int, banish: Boolean, rest: Continuation): Outcome =
   state.players(player).life match
     case top :: others if n > 0 =>
-      top.trigger match
-        case Some(effect) if !banish =>
-          ask(state, player, Question.LifeTrigger(top, effect, n - 1), rest)
-        case _ =>
-          val moved = updatePlayer(state, player)(p =>
-            if banish then p.copy(life = others, trash = p.trash :+ top)
-            else p.copy(life = others, hand = p.hand :+ top))
-          Outcome(moved).emit(GameEvent.LeaderDamaged(player, 1, banish))
-            .flatMap(takeLife(_, player, n - 1, banish, rest))
+      if !banish then ask(state, player, Question.LifeCard(top, n - 1), rest)
+      else
+        val moved = updatePlayer(state, player)(p => p.copy(life = others, trash = p.trash :+ top))
+        Outcome(moved).emit(GameEvent.LeaderDamaged(player, 1, banished = true))
+          .flatMap(takeLife(_, player, n - 1, banish, rest))
     case _ => resolveList(state, rest)
 
 // Yes: reveal the top life card, put it in no area, resolve its [Trigger], trash it, continue
-def activateLifeTrigger(state: GameState, player: PlayerId, q: Question.LifeTrigger, rest: Continuation): Outcome =
+def activateLifeTrigger(state: GameState, player: PlayerId, q: Question.LifeCard, effect: Effect, rest: Continuation): Outcome =
   val revealed = updatePlayer(state, player)(p => p.copy(life = p.life.drop(1), resolving = Some(q.card)))
   // the effect's source: a fresh instance id, like an Event's (nothing in play is "this card")
   val (id, withId) = mintInstanceId(revealed)
-  val steps = List(q.effect, Effect.TrashTriggerCard, Effect.ContinueDamage(q.remaining)) ++ rest.remaining
+  val steps = List(effect, Effect.TrashTriggerCard, Effect.ContinueDamage(q.remaining)) ++ rest.remaining
   Outcome(withId).emit(GameEvent.TriggerRevealed(player, q.card))
     .flatMap(resolveList(_, Continuation(player, CardRef.Char(id), steps)))
 
 // No: the card goes to the hand without being revealed, and the damage continues
-def declineLifeTrigger(state: GameState, player: PlayerId, q: Question.LifeTrigger, rest: Continuation): Outcome =
+def declineLifeTrigger(state: GameState, player: PlayerId, q: Question.LifeCard, rest: Continuation): Outcome =
   val taken = updatePlayer(state, player)(p => p.copy(life = p.life.drop(1), hand = p.hand :+ q.card))
   Outcome(taken).emit(GameEvent.LeaderDamaged(player, 1, banished = false))
     .flatMap(takeLife(_, player, q.remaining, banish = false, rest))
