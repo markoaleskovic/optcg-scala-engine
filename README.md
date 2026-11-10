@@ -17,7 +17,7 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
 | Size | about 3010 lines of engine, driver and catalog code, about 4390 lines of tests (478 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress (4a–4f done, 4g left): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) in progress: steps 1–4 of 6 done (the catalog; deck lists in the simulator's text format; the driver plays decks from files; deck-construction text). |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress (4a–4f done, 4g left): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) in progress: steps 1–5 of 6 done (the catalog; deck lists in the simulator's text format; the driver plays decks from files; deck-construction text; the gap list). |
 
 ```mermaid
 flowchart LR
@@ -79,7 +79,7 @@ Numbers like `7-1-2-1` in code comments, tests and this README are rule numbers 
 |---|---|
 | Version | **1.2.1**, last updated 8/28/2026 |
 | Source | [official PDF](https://en.onepiece-cardgame.com/pdf/rule_comprehensive.pdf), also mirrored at [onepiece.gg](https://onepiece.gg/rules/comprehensive-rules/) |
-| Checked | all 171 rule numbers cited in `src/` exist in v1.2.1 (checked mechanically on 2026-11-10). Each one was looked up in the rules when its code was written. |
+| Checked | all 179 rule numbers cited in `src/` exist in v1.2.1, and every number in the rule list does too (checked mechanically on 2026-11-10). The rule list covers 254 of the 481 numbered rules; the others are headings and definitions that need no code (checked by reading each one). |
 | Full list | **[All rules](#all-rules)** at the end: every rule the engine follows or plans to, what it means for the engine, and whether it's implemented. Every rule table in this README is generated from the list in `src/main/scala/optcg/docs/Rules.scala` by `scala-cli run . --main-class optcg.docs.regenTables`: edit the list, not the tables. `RulesTest` fails if a rule number cited in `src/` has no row, or if the tables are out of date. |
 
 **Reading a number.** Each dash goes one level deeper, from chapter down to a single rule:
@@ -971,6 +971,14 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Phase 4g step 5: the gap list (`44c7c85`)
+**What:** the rule list now records every mechanic the rules define that the engine can't do yet. 154 rules: 126 ✅, 5 ⚠️, 23 ❌.
+**How:**
+- Every numbered rule of v1.2.1 (481) was compared with the rule list, and each one no row covered was read. Headings and definitions stay unlisted. Rules already implemented but unnamed were folded into their rows (8-3-2-3 to 8-3-2-5, 8-4-1-2 to 8-4-1-5, 10-2-17-2, 3-6-3).
+- 19 new ❌ rows, among them: names, types or attributes from card text (2-1-3, 2-4-4, 2-5-7), targeting a Stage in play (2-2-6-1), cost, Life and counter changes (2-7-6, 2-9-4, 2-10-3), shuffling by an effect (3-2-4), face-up Life (3-10-2-1), "draw up to X" (4-5-4), effect damage (4-6-1), "base" values (4-9), « Set Power to 0 » (4-12), "at the start of the Main Phase" (6-5-1), "at the end of the battle" (7-1-5-2), valid/invalid effects (8-2), added or replaced costs and conditions (8-3-1-2, 8-3-1-7, 8-3-2-2), move timings (8-4-5) and [Counter] activated by an effect (10-2-4-1-2). The replacement-effect and infinite-loop rows now cover all their sub-rules.
+- Card effects with no rule number (giving a keyword, "can't" effects with a duration, giving or changing DON!! by effect, power per count) are listed under [Card effects not supported yet](#card-effects-not-supported-yet).
+- Every number in the rule list was checked to exist in the rulebook; the list now covers 254 of 481 numbered rules.
+
 ### [Rush: Character] (`db2f204`)
 **What:** the last keyword of chapter 10 (10-1-6-1): a Character with [Rush: Character] may attack the turn it's played, but only the opponent's rested Characters, never the Leader. With it, every keyword effect (10-1) and keyword (10-2) of the rules is implemented. 478 tests.
 **How:**
@@ -1286,6 +1294,19 @@ Fixed in `d816d83`:
 | # | Rule | Fix |
 |---|---|---|
 | R4 | Deck building (5-1-2) | exactly 50 Characters/Events/Stages, max 4 per card number, every card color on the leader. Checked by `deckErrors`; `Setup.newGame` only takes a `ValidDeck`. See [Deck validation](#deck-validation) |
+
+### Card effects not supported yet
+
+The rule list's ❌ rows (see [All rules](#all-rules)) are what the *rules* define that the engine can't do yet. Some things real cards do have no rule number of their own: they are just effect wording. Those are listed here.
+
+| Effect | Example wording | What it needs |
+|---|---|---|
+| Giving a keyword | "This Character gains [Blocker] during this turn" | keywords from effects, with a duration, read wherever `keywords` is |
+| "Can't" effects with a duration | "can't attack", "can't block", "can't be K.O.'d" (10-2-1-3) "until the end of your opponent's next turn" | statuses set by effects that expire (C7: today nothing sets them and they never expire) |
+| Giving DON!! by effect | "Give up to 1 rested DON!! card to your Leader" | a DON!! effect beside `AddDon` |
+| Changing DON!! state | "Set up to 2 of your DON!! cards as active", "Rest 1 of your opponent's DON!! cards" | DON!! effects on the cost area |
+| Power per count | "+1000 power for every 2 cards in your hand" | a power amount computed when applied |
+| Choosing a player or a number | "Your opponent chooses …", "choose a cost" | new kinds of questions |
 
 ### Code-level issues
 
@@ -1645,8 +1666,8 @@ stateDiagram-v2
 | 2 | **Deck lists:** the `NxCARDNUMBER` parser over the catalog, `_pN` art suffixes, Leader detection, line-numbered errors, then `ValidDeck`; the sample deck as a deck-list file | ✅ `0afa8e0` |
 | 3 | **Driver:** both decks from files on the command line, the sample deck by default | ✅ `0141e9a` |
 | 4 | **Deck-construction text (5-1-2-4):** a per-card copy limit plugs into `MaxCopies` | ✅ `5b29077` |
-| 5 | **Effect gap list:** effect families real cards use that the engine doesn't support yet, as rows in the rule list | next |
-| 6 | **README** | |
+| 5 | **Effect gap list:** effect families real cards use that the engine doesn't support yet, as rows in the rule list | ✅ `44c7c85` |
+| 6 | **README** | next |
 
 ## Critical constraints and risks
 
