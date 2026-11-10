@@ -1114,12 +1114,12 @@ Abilities can now cost something: rest this card, ① (rest DON!!), DON!! −X (
 
 | Rule | Says | What it means for the engine |
 |---|---|---|
-| 3-1-5 | open areas are seen by both players, secret areas aren't | events say which cards both players saw (the trash is open) |
+| 3-1-5 | open areas are seen by both players, secret areas aren't | events say which cards both players saw (the trash is open); each player gets a view with the open areas in full and the secret ones counted |
 | 3-1-7 | cards placed together: the owner decides their order | a question per card for the order |
 | 3-1-8 | the other player can't see that order | events carry only the count |
 | 3-2-2 | the deck is secret; nobody checks or reorders it unless told to | only effects look at or reorder the deck |
 | 3-2-3 | several deck cards move one at a time | bottom and top placement go one card at a time |
-| 3-4-2 | the hand is secret to everyone but its owner | the hand's owner chooses cards from it |
+| 3-4-2, 3-4-3 | the hand is secret to everyone but its owner | the hand's owner chooses cards from it; only the owner's view shows it |
 | 3-5 | the trash is open | the effect's player chooses from either trash |
 | 6-5-4-1 | the turn player activates [Main] and [Activate: Main] effects | `Activate(ref, index)` and `ActivateEvent(cardId)` in the Main Phase |
 | 8-3-1 | the text before ":" is the activation cost | `Ability.cost: List[Cost]` |
@@ -1750,6 +1750,16 @@ enum PendingView:
 | 5 | **Driver:** `Render` takes a `PlayerView`; the driver shows the acting player's view, and a "pass to P2" screen when the deciding player changes | `RenderTest` on views; a secret question reads like "P2 is looking at the top 5 cards of their deck" | |
 | 6 | **README and rule list:** C10 fixed; 3-1-5, 3-1-8, 11-3-1 ⚠️ → ✅; new rows 3-1-4, 3-2-2, 3-4-2/3-4-3, 3-10-2; a views section; a Phase 5 summary | `RulesTest` | |
 
+**Rules in Phase 5:**
+
+| Rule | Says | What it means for the engine |
+|---|---|---|
+| 3-1-4 | how many cards each area holds is open to both players at any time | a secret area is still counted in every view |
+| 3-1-5 | open areas are seen by both players, secret areas aren't | events say which cards both players saw (the trash is open); each player gets a view with the open areas in full and the secret ones counted |
+| 3-2-2 | the deck is secret; nobody checks or reorders it unless told to | only effects look at or reorder the deck |
+| 3-4-2, 3-4-3 | the hand is secret to everyone but its owner | the hand's owner chooses cards from it; only the owner's view shows it |
+| 3-10-2 | life is a secret area: face-down, nobody checks or reorders it; a card leaves from the top | damage takes the top card; a view only counts life, the owner's too |
+
 **Known leaks that stay:** that a decision is pending, and who makes it, is visible to both players (a real table shows that too). A choice the engine makes by itself because there's only one way to make it (`forcedPick`, e.g. trashing from a hand of identical cards) skips the pause. That only tells the other player something the event right after reveals anyway.
 
 ## Critical constraints and risks
@@ -1794,7 +1804,7 @@ Every rule the engine follows, plans to follow, or knows it doesn't follow yet, 
 
 | Mark | Meaning | Rows |
 |---|---|---:|
-| ✅ | implemented | 126 |
+| ✅ | implemented | 128 |
 | ⚠️ | partly implemented or simplified (the cell says what's missing) | 5 |
 | ⏳ | planned (the cell says when) | 0 |
 | ❌ | not implemented and not planned yet | 23 |
@@ -1841,14 +1851,15 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 
 | Rule | Says | What it means for the engine | Implemented? |
 |---|---|---|---|
-| 3-1-5 | open areas are seen by both players, secret areas aren't | events say which cards both players saw (the trash is open) | ⚠️ `TrashedFromDeck` lists the cards; the state itself is still fully visible until per-player views (C10) |
+| 3-1-4 | how many cards each area holds is open to both players at any time | a secret area is still counted in every view | ✅ `Cards.Hidden(count)`, `viewFor` |
+| 3-1-5 | open areas are seen by both players, secret areas aren't | events say which cards both players saw (the trash is open); each player gets a view with the open areas in full and the secret ones counted | ⚠️ `TrashedFromDeck` lists the cards; `viewFor` hides hands, decks and life; questions still show their cards to both (Phase 5 step 3) |
 | 3-1-6 | a card that leaves the Character or Stage area is a new card; effects on it don't carry over | new instance id if it comes back; its modifiers, DON!! and [Once Per Turn] use are gone | ✅ `dropStaleModifiers`, instance ids never reused, `OnceKey` uses the instance |
 | 3-1-7 | cards placed together: the owner decides their order | a question per card for the order | ✅ `Question.PlaceCards`, `DeckEffects.placeNext` |
 | 3-1-8 | the other player can't see that order | events carry only the count | ⚠️ `PlacedOnDeck` has no order; hiding it in the state waits for per-player views (C10) |
-| 3-2-2 | the deck is secret; nobody checks or reorders it unless told to | only effects look at or reorder the deck | ✅ no action reads the deck; only deck effects change its order |
+| 3-2-2 | the deck is secret; nobody checks or reorders it unless told to | only effects look at or reorder the deck | ✅ no action reads the deck; only deck effects change its order; a view only counts it, for both players (`viewFor`) |
 | 3-2-3 | several deck cards move one at a time | bottom and top placement go one card at a time | ✅ `placeNext` |
 | 3-2-4 | shuffling a deck when an effect says so | randomness through the seed, like the mulligan | ❌ not supported as an effect (`Rng.shuffle` exists for setup) |
-| 3-4-2 | the hand is secret to everyone but its owner | the hand's owner chooses cards from it | ✅ `ZoneEffects.startMove` |
+| 3-4-2, 3-4-3 | the hand is secret to everyone but its owner | the hand's owner chooses cards from it; only the owner's view shows it | ✅ `ZoneEffects.startMove`; `viewFor`: `Cards.Shown` for the owner, `Cards.Hidden` for the opponent |
 | 3-5 | the trash is open | the effect's player chooses from either trash | ✅ `ZoneEffects.startMove` |
 | 3-6, 3-6-3 | the Leader area: each player's Leader, face-up, for the whole game; no effect or rule moves it | the Leader, Characters and the Stage are all a card in play of the same shape (`InPlay`): rested, DON!! given, statuses | ✅ `InPlay[C]`, `findInPlay`, `updateInPlay`, `allInPlay` |
 | 3-7-4 | a played card can't attack the turn it's played, unless its text says otherwise | `playedThisTurn` keeps a new Character from attacking; [Rush] and [Rush: Character] are the exceptions | ✅ `attackers`, `targetsFor`; reset in refresh |
@@ -1856,6 +1867,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 3-7-6, 3-7-6-1 | at most 5 Characters; to play a 6th, trash one of yours first | `PlayCharacter(id, replacing)`; playing by effect asks which to trash | ✅ `playCharacter`, `placeCharacter`, `playOne` |
 | 3-7-6-1-1 | that trash is rule processing, so no effect applies | it isn't a K.O.: no [On K.O.] | ✅ trashed directly, no `CharacterKOd` event |
 | 3-8, 3-8-3 to 3-8-5-1 | one Stage area; a Stage enters active; a new Stage trashes the old one first | `Player.stage`; replacing a Stage is a rule trash, not a K.O. | ✅ `placeStage` (4f step 3) |
+| 3-10-2 | life is a secret area: face-down, nobody checks or reorders it; a card leaves from the top | damage takes the top card; a view only counts life, the owner's too | ✅ `takeLife`; `viewFor`: `Cards.Hidden` |
 | 3-10-2-1, 3-10-3 | Life cards can be added face-up; effects can look at Life cards | face-up Life cards are open information; looking at Life | ❌ not supported: Life is only taken by damage |
 
 ### Chapter 4: Basic game terms
