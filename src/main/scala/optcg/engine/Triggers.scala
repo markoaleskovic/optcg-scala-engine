@@ -185,14 +185,15 @@ def donGivenTo(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
     case CardRef.Stage(id) => p.stage.filter(_.instanceId == id).map(_ => 0) // a Stage is never given DON!!
 
 // Run effects in order (8-3-1-1). Rule processing is immediate (9-1-2): once the game is over
-// the rest doesn't happen. If an effect waits for a decision, the effects after it are added to
-// that decision's continuation, so they run once it's answered.
+// nothing more happens, so callers can always hand the rest of an effect here. If an effect waits
+// for a decision, the effects after it are added to that decision's continuation, so they run once
+// it's answered.
 def resolveList(state: GameState, c: Continuation): Outcome = c.remaining match
+  case _ if isOver(state) => Outcome(state)
   case Nil => Outcome(state)
   case e :: rest =>
     val o = resolve(state, c.controller, c.source, e)
-    if isOver(o.state) then o
-    else o.state.pending match
+    o.state.pending match
       case Some(p) => o.map(_.copy(pending = Some(p.andThen(rest))))
       case None    => o.flatMap(resolveList(_, c.copy(remaining = rest)))
 

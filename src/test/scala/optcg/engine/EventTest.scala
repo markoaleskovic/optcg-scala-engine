@@ -7,11 +7,6 @@ import GameEvent.*
 // Events for the turn structure and damage: what a GUI, network client or AI sees
 class EventTest extends EngineSuite:
 
-  def events(s: GameState, actions: Action*): List[GameEvent] =
-    actions.foldLeft((s, List.empty[GameEvent])) { case ((st, acc), a) =>
-      stepWithEvents(st, a).fold(e => fail(s"$a was rejected: $e"), o => (o.state, acc ++ o.events))
-    }._2
-
   test("a new turn: TurnStarted, the Draw Phase draw, then DON!! added"):
     assertEquals(events(midGame(p2 = player(don = 6, activeDon = 0)), Action.EndTurn),
                  List(EndPhase(P1), TurnStarted(P2, 4), CardsDrawn(P2, 1), DonAdded(P2, 2)))

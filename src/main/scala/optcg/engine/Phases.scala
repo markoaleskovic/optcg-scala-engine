@@ -22,7 +22,7 @@ def enterPhase(phase: Phase, state: GameState): Outcome = phase match
   case Phase.Draw =>
     // the first player doesn't draw on their first turn (6-3-1). An empty deck can't get here:
     // checkDefeat ends the game as soon as a deck hits 0
-    val drawn = if isFirstPlayerFirstTurn(state) then Outcome(state) else drawCards(state, state.turn, 1)
+    val drawn = if isFirstTurn(state) then Outcome(state) else drawCards(state, state.turn, 1)
     drawn.flatMap(enterPhase(Phase.Don, _))
 
   case Phase.Don =>
@@ -55,9 +55,8 @@ def updateActive(state: GameState)(f: Player => Player): GameState =
 def updateOpponent(state: GameState)(f: Player => Player): GameState =
   updatePlayer(state, opponent(state.turn))(f)
 
-def isFirstPlayerFirstTurn(state: GameState): Boolean = state.turnCount == 1
-// both expressions are the same but still for clarity becaues of draw and refresh phase
-def isFirstTurn(state: GameState): Boolean =  state.turnCount == 1
+// Turn 1 is always the first player's first turn: no draw (6-3-1), and 1 DON!! (6-4-1)
+def isFirstTurn(state: GameState): Boolean = state.turnCount == 1
 
 def opponent(id: PlayerId): PlayerId = id match
   case PlayerId.P1 => PlayerId.P2

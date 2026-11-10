@@ -24,11 +24,6 @@ class PlayEffectTest extends EngineSuite:
     val card = Character("EFF", "Effect", Set(Color.Red), cost = 1, power = 2000, abilities = List(Ability(Timing.OnPlay, effect)))
     run(midGame(p1 = p1.copy(hand = card :: p1.hand)), Action.PlayCharacter("EFF"))
 
-  def events(s: GameState, actions: Action*): List[GameEvent] =
-    actions.foldLeft((s, List.empty[GameEvent])) { case ((st, acc), a) =>
-      stepWithEvents(st, a).fold(e => fail(s"$a was rejected: $e"), o => (o.state, acc ++ o.events))
-    }._2
-
   def played(s: GameState, name: String): CardInPlay =
     p1(s).board.find(_.card.name == name).getOrElse(fail(s"$name is not on the board"))
 

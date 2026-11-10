@@ -11,7 +11,6 @@ class MainEventTest extends EngineSuite:
     Event(id, s"Event $id", Set(Color.Red), cost, abilities = List(Ability(timing, effect, Nil, extra)))
 
   val act = Action.ActivateEvent("EV")
-  def events(s: GameState, a: Action): List[GameEvent] = stepWithEvents(s, a).fold(e => fail(e.toString), _.events)
   def withHand(hand: List[Card], activeDon: Int = 10, deck: Int = 30): GameState =
     midGame(p1 = player(hand = hand, activeDon = activeDon, deck = deck), p2 = player(board = List(inPlay("p2a"))))
 

@@ -17,8 +17,6 @@ class ActivateTest extends EngineSuite:
   def withActivator(card: Character, p1: Player = player()): GameState =
     midGame(p1 = p1.copy(board = p1.board :+ inPlay("p1a", card = card)))
 
-  def events(s: GameState, a: Action): List[GameEvent] = stepWithEvents(s, a).fold(e => fail(e.toString), _.events)
-
   // --- Listing and activating ---
 
   test("listed as an action, and activating pays the cost then resolves, without a question"):

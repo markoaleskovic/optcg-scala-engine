@@ -22,7 +22,3 @@ case class Outcome(state: GameState, events: List[GameEvent] = Nil):
 
   def emit(more: GameEvent*): Outcome = copy(events = events ++ more)
 
-object Outcome:
-  // Lifts an existing GameState-returning handler, for actions that emit no events yet
-  extension (result: Either[GameError, GameState])
-    def noEvents: Either[GameError, Outcome] = result.map(Outcome(_))

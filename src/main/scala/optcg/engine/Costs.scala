@@ -55,7 +55,7 @@ def donSources(p: Player): List[DonSource] =
 def returnDon(state: GameState, player: PlayerId, n: Int, rest: Continuation): Outcome =
   val p = state.players(player)
   val sources = donSources(p)
-  if n <= 0 || sources.isEmpty then continueAfter(state, rest)
+  if n <= 0 || sources.isEmpty then resolveList(state, rest)
   else if sources.size == 1 || p.don <= n then
     returnOneDon(state, player, sources.head).flatMap(returnDon(_, player, n - 1, rest))
   else Outcome(state.copy(pending = Some(Pending.ReturnDon(player, n, sources, rest))))

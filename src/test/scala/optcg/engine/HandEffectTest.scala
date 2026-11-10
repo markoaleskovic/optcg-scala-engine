@@ -22,7 +22,6 @@ class HandEffectTest extends EngineSuite:
     val card = Character("EFF", "Effect", Set(Color.Red), cost = 1, power = 2000, abilities = List(Ability(Timing.OnPlay, effect)))
     run(midGame(p1 = p1.copy(hand = card :: p1.hand), p2 = p2), Action.PlayCharacter("EFF"))
 
-  def events(s: GameState, a: Action): List[GameEvent] = stepWithEvents(s, a).fold(e => fail(e.toString), _.events)
   def names(cards: List[Card]): List[String] = cards.map(_.name)
 
   // --- Trash from hand ---

@@ -12,7 +12,6 @@ class AddDonTest extends EngineSuite:
   val play = Action.PlayCharacter("ADD")
   def game(effect: Effect, don: Int = 5): GameState =
     midGame(p1 = player(hand = List(adder(effect)), don = don, activeDon = don))
-  def events(s: GameState, a: Action): List[GameEvent] = stepWithEvents(s, a).fold(e => fail(e.toString), _.events)
 
   test("rested: one more DON!!, not usable this turn"):
     val s0 = game(Effect.AddDon(1, rested = true, upTo = false))

@@ -37,7 +37,7 @@ def startMove(state: GameState, controller: PlayerId, m: Effect.Move, rest: Cont
   val sameZone = (m.from, m.to) match
     case (Zone.Hand, Destination.Hand) | (Zone.Trash, Destination.Trash) => true
     case _                                                            => false
-  if max == 0 || sameZone then continueAfter(state, rest)
+  if max == 0 || sameZone then resolveList(state, rest)
   else if forcedPick(cards, candidates, min, max) then finishMove(state, owner, m.from, m.to, cards, candidates.take(max), rest)
   else Outcome(state.copy(pending = Some(
     Pending.ChooseCards(chooser, owner, m.from, cards, candidates, min, max, Nil, m.to, rest))))
@@ -71,7 +71,7 @@ def moveAll(state: GameState, owner: PlayerId, from: Zone, to: Destination, card
       case Destination.Field(_)   => emptied // played one by one by playCards, never here
   }
   val o = if moved.isEmpty then Outcome(updated) else Outcome(updated).emit(GameEvent.CardsMoved(owner, moved, from, to))
-  o.map(checkDefeat).flatMap(continueAfter(_, rest))
+  o.map(checkDefeat).flatMap(resolveList(_, rest))
 
 // Play the chosen Character cards one at a time, in the order chosen, without paying their cost.
 // Each goes through placeCharacter, so [On Play] fires (10-2-6-1). On a full board the player
@@ -81,7 +81,7 @@ def playCards(state: GameState, owner: PlayerId, from: Zone, cards: List[Charact
               rest: Continuation): Outcome =
   if isOver(state) then Outcome(state)
   else cards match
-    case Nil => continueAfter(state, rest)
+    case Nil => resolveList(state, rest)
     case card :: more =>
       val board = state.players(owner).board
       if board.size < 5 then playOne(state, owner, from, card, rested, None).flatMap(playCards(_, owner, from, more, rested, rest))

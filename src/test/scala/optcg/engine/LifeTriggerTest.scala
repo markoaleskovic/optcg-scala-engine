@@ -19,7 +19,6 @@ class LifeTriggerTest extends EngineSuite:
     val s0 = midGame(p1 = player(board = inPlay("p1a", card = atk) :: p1Board),
                      p2 = player(deck = p2Deck).copy(life = life))
     run(s0, Action.Attack(CardRef.Char("p1a"), CardRef.Leader))
-  def events(s: GameState, a: Action): List[GameEvent] = stepWithEvents(s, a).fold(e => fail(e.toString), _.events)
 
   test("a life card with [Trigger] asks the damaged player; it stays in life until the answer"):
     val s0 = hit(List(drawTrig, vanilla))

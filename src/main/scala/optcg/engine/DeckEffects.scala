@@ -40,7 +40,7 @@ def finishSearch(state: GameState, p: Pending.Search, chosen: List[Int]): Outcom
 def placeRemaining(state: GameState, player: PlayerId, remaining: List[Card], to: Placement, rest: Continuation): Outcome =
   to match
     case Placement.Trash =>
-      trashFromTop(state, player, remaining.size).map(checkDefeat).flatMap(continueAfter(_, rest))
+      trashFromTop(state, player, remaining.size).map(checkDefeat).flatMap(resolveList(_, rest))
     case Placement.Bottom | Placement.Top =>
       if orderMatters(remaining) then Outcome(state.copy(pending = Some(Pending.PlaceCards(player, remaining, Nil, to, rest))))
       else finishPlacing(state, player, remaining, Nil, to, rest)
@@ -61,7 +61,7 @@ def finishPlacing(state: GameState, player: PlayerId, remaining: List[Card], pla
   val allPlaced = placed ++ remaining
   val laidOut = relayout(state, player, remaining, placed, Nil, allPlaced, to)
   val o = if allPlaced.isEmpty then Outcome(laidOut) else Outcome(laidOut).emit(GameEvent.PlacedOnDeck(player, allPlaced.size, to))
-  o.flatMap(continueAfter(_, rest))
+  o.flatMap(resolveList(_, rest))
 
 // The deck while placing: the cards still to place stay on top; placed cards are already in
 // their spot (Top: under the undecided ones, last placed first; Bottom: at the end, in order)
@@ -79,9 +79,6 @@ def relayout(state: GameState, player: PlayerId, oldRemaining: List[Card], oldPl
     p.copy(deck = deck)
   }
 
-// After a deck effect: the rest of the effect, unless the game is over
-def continueAfter(state: GameState, rest: Continuation): Outcome =
-  if isOver(state) then Outcome(state) else resolveList(state, rest)
 
 // Does the order of these cards matter? Identical cards can't be told apart.
 def orderMatters(cards: List[Card]): Boolean = cards.distinct.size > 1

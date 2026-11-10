@@ -11,9 +11,6 @@ class TriggerTest extends EngineSuite:
     Character(id, s"Draws $n", Set(Color.Red), cost = 1, power = 1000,
               abilities = List(Ability(Timing.OnPlay, Effect.Draw(n))))
 
-  def events(s: GameState, a: Action): List[GameEvent] =
-    stepWithEvents(s, a).fold(err => fail(s"$a was rejected: $err"), _.events)
-
   // --- [On Play] ---
 
   test("[On Play] Draw fires once when the character is played"):

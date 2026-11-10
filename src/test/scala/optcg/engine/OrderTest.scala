@@ -11,11 +11,6 @@ class OrderTest extends EngineSuite:
   def card(id: String, abilities: Ability*): Character =
     Character(id, id, Set(Color.Red), cost = 1, power = 2000, abilities = abilities.toList)
 
-  def events(s: GameState, actions: Action*): List[GameEvent] =
-    actions.foldLeft((s, List.empty[GameEvent])) { case ((st, acc), a) =>
-      stepWithEvents(st, a).fold(e => fail(s"$a was rejected: $e"), o => (o.state, acc ++ o.events))
-    }._2
-
   val draw1 = Ability(Timing.OnPlay, Effect.Draw(1))
   val draw2 = Ability(Timing.OnPlay, Effect.Draw(2))
 

@@ -212,6 +212,12 @@ abstract class EngineSuite extends munit.FunSuite:
         case Left(err)   => fail(s"$a was rejected: $err")
     }
 
+  // The events of applying actions in order, failing the test on the first rejected one
+  def events(state: GameState, actions: Action*): List[GameEvent] =
+    actions.foldLeft((state, List.empty[GameEvent])) { case ((s, acc), a) =>
+      stepWithEvents(s, a).fold(err => fail(s"$a was rejected: $err"), o => (o.state, acc ++ o.events))
+    }._2
+
   // Expect the action to be rejected and return the error
   def rejected(state: GameState, action: Action): GameError =
     step(state, action) match

@@ -12,7 +12,6 @@ class StageTest extends EngineSuite:
   def play(id: String = "ST") = Action.PlayStage(id)
   def stageOf(s: GameState, id: PlayerId = P1): Option[StageInPlay] = s.players(id).stage
   def stageRef(s: GameState): CardRef = CardRef.Stage(stageOf(s).get.instanceId)
-  def events(s: GameState, a: Action): List[GameEvent] = stepWithEvents(s, a).fold(e => fail(e.toString), _.events)
 
   // --- Playing ---
 

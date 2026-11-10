@@ -43,29 +43,38 @@ def showLeaderCheck(where: List[Predicate]): String =
     case Predicate.Not(inner)      => s"isn't (${check(inner)})"
   s"your Leader ${where.map(check).mkString(" and ")}"
 
-// What a search takes: "{Navy} type Character card other than [Nami] with a cost of 3 or less"
-def showDeckCards(where: List[Predicate], plural: Boolean): String =
-  val s = if plural then "s" else ""
+// Words for a group of cards around a noun: "{Navy} type <noun> with a cost of 3 or less". Shared by
+// filters on cards in play (showFilter) and by cards in a deck, hand or trash (showDeckCards); the
+// predicates keep their order, adjectives before the noun and the rest after it.
+def describeCards(where: List[Predicate], noun: String, plural: Boolean): String =
+  val (their, isnt) = if plural then ("their", "that aren't") else ("its", "that isn't")
   val before = where.collect {
     case Predicate.HasType(t)      => s"{${t.label}} type"
     case Predicate.Named(n)        => s"[$n]"
     case Predicate.HasColor(c)     => c.toString.toLowerCase
     case Predicate.HasAttribute(a) => s"<${a.label}>"
+    case Predicate.Rested          => "rested"
+    case Predicate.Active          => "active"
   }
+  val after = where.collect {
+    case Predicate.Not(Predicate.Named(n)) => s"other than [$n]"
+    case Predicate.Not(p)                  => s"$isnt ${showDeckCards(List(p), plural)}"
+    case Predicate.CostAtMost(n)           => s"with a cost of $n or less"
+    case Predicate.PowerAtMost(n)          => s"with $n power or less"
+    case Predicate.TypeContains(p)         => s"with a type including \"$p\""
+    case Predicate.NameContains(p)         => s"with \"$p\" in $their name"
+  }
+  (before ++ List(noun) ++ after).mkString(" ")
+
+// Cards outside play, named by their category: "{Navy} type Character card other than [Nami]"
+def showDeckCards(where: List[Predicate], plural: Boolean): String =
+  val s = if plural then "s" else ""
   val noun = where.collectFirst { case Predicate.OfCategory(c) => c } match
     case Some(Category.Character) => s"Character card$s"
     case Some(Category.Event)     => s"Event$s"
     case Some(Category.Stage)     => s"Stage$s"
     case None                     => s"card$s"
-  val after = where.collect {
-    case Predicate.Not(Predicate.Named(n)) => s"other than [$n]"
-    case Predicate.Not(p)                  => s"that isn't ${showDeckCards(List(p), plural = false)}"
-    case Predicate.CostAtMost(n)           => s"with a cost of $n or less"
-    case Predicate.PowerAtMost(n)          => s"with $n power or less"
-    case Predicate.TypeContains(p)         => s"with a type including \"$p\""
-    case Predicate.NameContains(p)         => s"with \"$p\" in its name"
-  }
-  (before ++ List(noun) ++ after).mkString(" ")
+  describeCards(where, noun, plural)
 
 // "If <cond> and <cond>, <text>" for non-bracket conditions
 def withIfs(conditions: List[Condition], text: String): String =
@@ -85,34 +94,18 @@ def showTiming(t: Timing): String = t match
   case Timing.Main               => "[Main]"
   case Timing.Counter            => "[Counter]"
 
-// "your opponent's {Navy} type Characters with a cost of 3 or less"
+// Cards in play: "your opponent's {Navy} type Characters with a cost of 3 or less"
 def showFilter(f: CardFilter, plural: Boolean = true): String =
   val whose = f.side match
-    case Side.Yours     => "your "
-    case Side.Opponents => "your opponent's "
-    case Side.Either    => ""
+    case Side.Yours     => List("your")
+    case Side.Opponents => List("your opponent's")
+    case Side.Either    => Nil
   val kind =
     if f.kinds == Set(Kind.Leader) then "Leader"
     else if f.kinds == Set(Kind.Character) then (if plural then "Characters" else "Character")
     else if plural then "Leader or Character cards" else "Leader or Character card"
-  val before = f.where.collect {
-    case Predicate.HasType(t)      => s"{${t.label}} type"
-    case Predicate.Named(n)        => s"[$n]"
-    case Predicate.HasColor(c)     => c.toString.toLowerCase
-    case Predicate.HasAttribute(a) => s"<${a.label}>"
-    case Predicate.Rested          => "rested"
-    case Predicate.Active          => "active"
-  }
-  val after = f.where.collect {
-    case Predicate.CostAtMost(n)   => s"with a cost of $n or less"
-    case Predicate.PowerAtMost(n)  => s"with $n power or less"
-    case Predicate.TypeContains(p) => s"with a type including \"$p\""
-    case Predicate.NameContains(p) => s"with \"$p\" in their name"
-    case Predicate.Not(Predicate.Named(n)) => s"other than [$n]"
-    case Predicate.Not(p)          => s"that aren't ${showDeckCards(List(p), plural = true)}"
-    case Predicate.OfCategory(c)   => s"(${c.toString} cards)"
-  }
-  (List(whose.trim).filter(_.nonEmpty) ++ before ++ List(kind) ++ after).mkString(" ")
+  val category = f.where.collect { case Predicate.OfCategory(c) => s"(${c.toString} cards)" }
+  ((whose :+ describeCards(f.where, kind, plural)) ++ category).mkString(" ")
 
 // `self` is how the card refers to itself: "This Character" or "This Leader"
 def showTarget(t: Target, self: String): String = t match

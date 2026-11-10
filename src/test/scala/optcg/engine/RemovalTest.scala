@@ -20,8 +20,6 @@ class RemovalTest extends EngineSuite:
   def play(effect: Effect, p1: Player = player(), p2: Player = player()): GameState =
     run(midGame(p1 = p1.copy(hand = p1.hand :+ withOnPlay(effect)), p2 = p2), Action.PlayCharacter("EFF"))
 
-  def events(s: GameState, a: Action): List[GameEvent] = stepWithEvents(s, a).fold(e => fail(e.toString), _.events)
-
   // --- K.O. ---
 
   test("K.O. up to 1 of your opponent's Characters: trashed, with the CharacterKOd event"):

@@ -28,11 +28,6 @@ class DeckEffectTest extends EngineSuite:
 
   def play(effect: Effect, cards: List[Card] = deck): GameState = run(start(effect, cards), Action.PlayCharacter("EFF"))
 
-  def events(s: GameState, actions: Action*): List[GameEvent] =
-    actions.foldLeft((s, List.empty[GameEvent])) { case ((st, acc), act) =>
-      stepWithEvents(st, act).fold(err => fail(s"$act was rejected: $err"), o => (o.state, acc ++ o.events))
-    }._2
-
   def names(cards: List[Card]): List[String] = cards.map(_.name)
 
   // --- Searching ---

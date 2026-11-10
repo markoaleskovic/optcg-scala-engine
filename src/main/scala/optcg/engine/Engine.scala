@@ -1,7 +1,6 @@
 package optcg.engine
 
 import optcg.model.*
-import Outcome.noEvents
 
 // The engine's entry point: the new state plus everything that happened, in order.
 // For a GUI, network server or AI. Events are never kept in the state.
@@ -70,7 +69,7 @@ def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = act
   case Action.PlayCharacter(cardId, replacing) => playCharacter(state, cardId, replacing)
   case Action.PlayStage(cardId)                => playStage(state, cardId)
   case Action.Attack(a, t)                     => attackWith(state, a, t)
-  case Action.AttachDon(target)                => attachDon(state, target).noEvents
+  case Action.AttachDon(target)                => attachDon(state, target)
   case Action.Activate(ref, index)             => activateAbility(state, ref, index)
   case Action.ActivateEvent(cardId)            => activateEvent(state, state.turn, cardId, Timing.Main)
   case Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter => Left(GameError.NoBattle)
@@ -157,7 +156,7 @@ def battleStep(state: GameState, battle: Battle, action: Action): Either[GameErr
   (battle.step, action) match
     case (BattleStep.Block, Action.Block(id))             => block(state, battle, id)
     case (BattleStep.Block, Action.NoBlock)               => Right(Outcome(state.copy(battle = Some(battle.copy(step = BattleStep.Counter)))))
-    case (BattleStep.Counter, Action.Counter(id, target)) => playCounter(state, battle, id, target).noEvents
+    case (BattleStep.Counter, Action.Counter(id, target)) => playCounter(state, battle, id, target)
     case (BattleStep.Counter, Action.NoCounter)           => Right(resolveBattle(state, battle))
     case (BattleStep.Counter, Action.ActivateEvent(id))   => activateEvent(state, opponent(state.turn), id, Timing.Counter)
     case (step, Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter | Action.ActivateEvent(_)) =>
@@ -306,7 +305,7 @@ def attackActions(state: GameState, active: Player): List[Action] =
       t <- targets(foe)
     yield Action.Attack(a,t)
 
-def playCounter(state: GameState, battle: Battle, cardId: String, target: CardRef): Either[GameError, GameState] =
+def playCounter(state: GameState, battle: Battle, cardId: String, target: CardRef): Either[GameError, Outcome] =
   val defender = state.players(opponent(state.turn))
   for
     card <- defender.hand.collectFirst{ case c: Character if c.id == cardId => c }
@@ -315,7 +314,7 @@ def playCounter(state: GameState, battle: Battle, cardId: String, target: CardRe
     _ <- Either.cond(ownCards(defender).contains(target), (), GameError.IllegalTarget(target))
   yield
     val paid = updateOpponent(state)(p => p.copy(hand = removeFirst(p.hand, card), trash = p.trash :+ card))
-    addModifier(paid, Modifier(opponent(state.turn), target, card.counter, Duration.ThisBattle))
+    Outcome(addModifier(paid, Modifier(opponent(state.turn), target, card.counter, Duration.ThisBattle)))
 
 // A player's leader and characters
 def ownCards(p: Player): List[CardRef] =
@@ -327,18 +326,18 @@ def donActions(active: Player): List[Action] =
   if active.activeDon <= 0 then Nil
   else donTargets(active).map(Action.AttachDon(_))
 
-def attachDon(state: GameState, target: CardRef): Either[GameError, GameState] =
+def attachDon(state: GameState, target: CardRef): Either[GameError, Outcome] =
   val active = state.players(state.turn)
   for
     _ <- Either.cond(active.activeDon > 0, (), GameError.NotEnoughDon(1, active.activeDon))
     _ <- Either.cond(donTargets(active).contains(target), (), GameError.IllegalTarget(target))
-  yield updateActive(state) { p =>
+  yield Outcome(updateActive(state) { p =>
     val attached = target match
       case CardRef.Leader => p.copy(leaderDon = p.leaderDon + 1)
       case CardRef.Char(id) => updateChar(p, id)(c => c.copy(attachedDon = c.attachedDon + 1))
       case CardRef.Stage(_) => p // never reached: donTargets has no Stage (6-5-5-1)
     attached.copy(activeDon = p.activeDon - 1)
-  }
+  })
 
 def rest(p: Player, ref: CardRef): Player = ref match
   case CardRef.Leader => p.copy(leaderRested = true)

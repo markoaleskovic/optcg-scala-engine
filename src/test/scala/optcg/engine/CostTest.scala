@@ -15,11 +15,6 @@ class CostTest extends EngineSuite:
   def play(card: Character, p1: Player = player()): GameState =
     run(midGame(p1 = p1.copy(hand = card :: p1.hand)), Action.PlayCharacter("EFF"))
 
-  def events(s: GameState, actions: Action*): List[GameEvent] =
-    actions.foldLeft((s, List.empty[GameEvent])) { case ((st, acc), a) =>
-      stepWithEvents(st, a).fold(e => fail(s"$a was rejected: $e"), o => (o.state, acc ++ o.events))
-    }._2
-
   val (a, b) = (Character("A", "A", Set(Color.Red), cost = 1, power = 1000), Character("B", "B", Set(Color.Red), cost = 1, power = 1000))
   val draw2 = Effect.Draw(2)
   def newChar(s: GameState): CardRef = CardRef.Char(p1(s).board.find(_.card.id == "EFF").map(_.instanceId).getOrElse(fail("not played")))
