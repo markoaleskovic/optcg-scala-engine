@@ -20,11 +20,8 @@ def showCard(c: Card): String =
   c match
     case ch: Character =>
       s"${ch.name} [${ch.id}] cost ${ch.cost}, power ${ch.power}, counter ${ch.counter}${showKeywords(ch.keywords)}$identity"
-    case e: Event =>
-      s"${e.name} [${e.id}] Event, cost ${e.cost}$identity"
-    case s: Stage =>
-      s"${s.name} [${s.id}] Stage, cost ${s.cost}$identity"
-    case other => s"${other.name} [${other.id}]$identity"
+    case other => // an Event or Stage shows its kind and cost; a Leader has no cost
+      s"${other.name} [${other.id}]${costOf(other).fold("")(cost => s" ${kindName(other)}, cost $cost")}$identity"
 
 // A card's text, one indented line per ability, under its summary line
 def textLines(c: Card, indent: String): List[String] = cardText(c).map(indent + "  " + _)
@@ -62,11 +59,7 @@ def describe(state: GameState, action: Action): String =
         s"Activate the Event ${e.name}$text"
       }
     case Action.Activate(ref, i)  =>
-      val text = (ref match
-        case CardRef.Leader   => me.leader.abilities.lift(i)
-        case CardRef.Char(id) => me.board.find(_.instanceId == id).flatMap(_.card.abilities.lift(i))
-        case CardRef.Stage(id) => me.stage.filter(_.instanceId == id).flatMap(_.card.abilities.lift(i))
-      ).fold(s"ability ${i + 1}")(showAbility(_, selfName(ref)))
+      val text = abilitiesOf(state, state.turn, ref).flatMap(_.lift(i)).fold(s"ability ${i + 1}")(showAbility(_, selfName(ref)))
       s"Activate ${showRef(me, ref)}: $text"
     case Action.Attack(a,t)       => s"Attack ${showRef(foe, t)} with ${showRef(me, a)}"
     case Action.Counter(id, t)    => s"Counter with ${nameIn(foe.hand, id)} on ${showRef(foe, t)}"

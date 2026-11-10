@@ -372,11 +372,7 @@ def permanentPower(state: GameState, owner: PlayerId, ref: CardRef): Int =
   val target = Chosen(owner, ref)
   val before: PowerLookup = powerBeforePermanents(state, _, _)
   def permanentsOf(controller: PlayerId, source: CardRef): List[Permanent] =
-    val p = state.players(controller)
-    source match
-      case CardRef.Leader   => p.leader.permanents
-      case CardRef.Char(id) => p.board.find(_.instanceId == id).toList.flatMap(_.card.permanents)
-      case CardRef.Stage(id) => p.stage.filter(_.instanceId == id).toList.flatMap(_.card.permanents)
+    cardAt(state, Chosen(controller, source)).toList.flatMap(_.permanents)
   val bonuses = for
     controller <- PlayerId.values.toList
     source     <- cardsInPlay(state, controller)
@@ -390,11 +386,7 @@ def permanentPower(state: GameState, owner: PlayerId, ref: CardRef): Int =
 
 // None if `ref` doesn't point at one of `owner`'s cards in play, like powerOf
 def keywordsOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Set[Keyword]] =
-  val p = state.players(owner)
-  ref match
-    case CardRef.Leader   => Some(p.leader.keywords)
-    case CardRef.Char(id) => p.board.find(_.instanceId == id).map(_.card.keywords)
-    case CardRef.Stage(_) => None // a Stage never battles
+  cardAt(state, Chosen(owner, ref)).map(_.keywords)
 
 // --- Modifiers: continuous power changes with a duration ---
 

@@ -6,6 +6,13 @@ sealed trait Card:
   def name: String          // 2-1
   def colors: Set[Color]    // 2-3
   def types: List[CardType] // 2-4, in printed order ("Impel Down/Straw Hat Crew")
+  // What any kind of card can carry, so code reads it without asking which kind it is. A kind that
+  // can't have one returns the empty value (see each case class).
+  def abilities: List[Ability]
+  def permanents: List[Permanent]
+  def trigger: Option[Effect]     // [Trigger] (2-11), on cards that can be life cards
+  def keywords: Set[Keyword]
+  def attributes: Set[Attribute]  // only Leaders and Characters have attributes (2-5-5)
 
 // Printed keyword abilities (section 10). The Set is only used for membership checks.
 enum Keyword:
@@ -15,11 +22,11 @@ enum Keyword:
   case Blocker      // 10-1-4-1: rest it in the Block Step to become the target of an attack on one of your other cards
   case Unblockable  // 10-1-7-1: the opponent can't activate [Blocker] against this card's attacks
 
-// Only Leaders and Characters have attributes (2-5-5)
 case class Leader(id: String, name: String, colors: Set[Color], life: Int, power: Int, maxDon: Int = 10,
                   keywords: Set[Keyword] = Set.empty, abilities: List[Ability] = Nil,
                   permanents: List[Permanent] = Nil,
-                  types: List[CardType] = Nil, attributes: Set[Attribute] = Set.empty) extends Card
+                  types: List[CardType] = Nil, attributes: Set[Attribute] = Set.empty) extends Card:
+  def trigger: Option[Effect] = None // a Leader is never a life card
 
 // `trigger`: the card's [Trigger] (2-11, 10-1-5), activated instead of taking it as a life card
 case class Character(id: String, name: String, colors: Set[Color], cost: Int, power: Int, counter: Int = 0,
@@ -31,12 +38,17 @@ case class Character(id: String, name: String, colors: Set[Color], cost: Int, po
 // An Event's effects are activated by trashing it from the hand (2-2-5). Abilities use the timings
 // [Main] and [Counter]; an Event has at most one ability per timing, as printed cards do.
 case class Event(id: String, name: String, colors: Set[Color], cost: Int, types: List[CardType] = Nil,
-                 abilities: List[Ability] = Nil, trigger: Option[Effect] = None) extends Card
+                 abilities: List[Ability] = Nil, trigger: Option[Effect] = None) extends Card:
+  def permanents: List[Permanent] = Nil
+  def keywords: Set[Keyword]      = Set.empty
+  def attributes: Set[Attribute]  = Set.empty
 
 // A Stage is played to the Stage area (2-2-6, 3-8); its text only works there (2-8-2). No power (2-6-2).
 case class Stage(id: String, name: String, colors: Set[Color], cost: Int, types: List[CardType] = Nil,
                  abilities: List[Ability] = Nil, permanents: List[Permanent] = Nil,
-                 trigger: Option[Effect] = None) extends Card
+                 trigger: Option[Effect] = None) extends Card:
+  def keywords: Set[Keyword]     = Set.empty
+  def attributes: Set[Attribute] = Set.empty
 
 // What may go in the 50-card deck (5-1-2-1). Leaders can't: Deck(leader, List(leader)) won't compile.
 type DeckCard = Character | Event | Stage

@@ -1,7 +1,6 @@
 package optcg.driver
 
 import optcg.model.*
-import optcg.engine.{attributesOf, triggerOf}
 
 // Card text from ability data, in the style of printed cards:
 //   "[DON!! x1] [When Attacking] This Character gains +1000 power during this battle."
@@ -219,14 +218,18 @@ def showPermanent(p: Permanent, self: String): String =
 // Attributes in declaration order, so the output never depends on Set iteration order.
 def showIdentity(c: Card): String =
   val types = c.types.map(_.label).mkString("/")
-  val attrs = attributesOf(c).toList.sortBy(_.ordinal).map(a => s"<${a.label}>").mkString
+  val attrs = c.attributes.toList.sortBy(_.ordinal).map(a => s"<${a.label}>").mkString
   List(types, attrs).filter(_.nonEmpty).mkString(" ")
 
 // Every line of text on a card, triggered abilities first
 def cardText(c: Card): List[String] =
-  val trigger = triggerOf(c).toList.map(e => s"[Trigger] ${showEffect(e, "This card")}")
-  c match
-    case ch: Character => ch.abilities.map(showAbility(_, "This Character")) ++ ch.permanents.map(showPermanent(_, "This Character")) ++ trigger
-    case l: Leader     => l.abilities.map(showAbility(_, "This Leader")) ++ l.permanents.map(showPermanent(_, "This Leader"))
-    case e: Event      => e.abilities.map(showAbility(_, "This Event")) ++ trigger
-    case s: Stage      => s.abilities.map(showAbility(_, "This Stage")) ++ s.permanents.map(showPermanent(_, "This Stage")) ++ trigger
+  val self = s"This ${kindName(c)}"
+  c.abilities.map(showAbility(_, self)) ++ c.permanents.map(showPermanent(_, self)) ++
+    c.trigger.toList.map(e => s"[Trigger] ${showEffect(e, "This card")}")
+
+// How card text names the kind of card ("This Character", "Stage")
+def kindName(c: Card): String = c match
+  case _: Leader    => "Leader"
+  case _: Character => "Character"
+  case _: Event     => "Event"
+  case _: Stage     => "Stage"

@@ -18,14 +18,9 @@ def hasType(c: Card, t: CardType): Boolean = c.types.contains(t)
 // "part" of a type refers to cards with a type whose printed label contains it (2-4-3-1)
 def typeContains(c: Card, part: String): Boolean = c.types.exists(_.label.contains(part))
 
-// Attributes only exist on Leaders and Characters (2-5-5)
-def attributesOf(c: Card): Set[Attribute] = c match
-  case l: Leader    => l.attributes
-  case ch: Character => ch.attributes
-  case _: Event | _: Stage => Set.empty
 
 // <Attribute> refers to cards with it; a card with several has all of them (2-5-4, 2-5-6)
-def hasAttribute(c: Card, a: Attribute): Boolean = attributesOf(c).contains(a)
+def hasAttribute(c: Card, a: Attribute): Boolean = c.attributes.contains(a)
 
 // For checking card data: does a partial type in some card text match any known type at all?
 // A "contains" string that matches nothing is almost certainly a typo.

@@ -74,8 +74,8 @@ class IdentityTest extends EngineSuite:
   test("only Leaders and Characters have attributes (2-5-5)"):
     val leaderWith = leader.copy(attributes = Set(Wisdom))
     assert(hasAttribute(leaderWith, Wisdom))
-    assertEquals(attributesOf(event), Set.empty)
-    assertEquals(attributesOf(stage), Set.empty)
+    assertEquals(event.attributes, Set.empty)
+    assertEquals(stage.attributes, Set.empty)
 
   test("cards made without identity get empty defaults"):
     assertEquals((vanilla.types, vanilla.attributes), (Nil, Set.empty))

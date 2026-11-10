@@ -14,18 +14,12 @@ import optcg.model.*
 // Damage is resumable because the rest of it is an internal effect, ContinueDamage, in the
 // [Trigger]'s continuation, the same way costs run before an effect (`Effect.Pay`).
 
-def triggerOf(card: Card): Option[Effect] = card match
-  case c: Character => c.trigger
-  case e: Event     => e.trigger
-  case s: Stage     => s.trigger
-  case _: Leader    => None
-
 // Move up to `n` life cards of `player`, then run `rest`. An empty life area moves nothing more:
 // the 0-life win was already decided when damage was determined (7-1-4-1-1-1).
 def takeLife(state: GameState, player: PlayerId, n: Int, banish: Boolean, rest: Continuation): Outcome =
   state.players(player).life match
     case top :: others if n > 0 =>
-      triggerOf(top) match
+      top.trigger match
         case Some(effect) if !banish =>
           Outcome(state.copy(pending = Some(Pending.LifeTrigger(player, top, effect, n - 1, rest))))
         case _ =>
