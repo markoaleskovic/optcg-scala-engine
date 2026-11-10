@@ -16,7 +16,7 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | about 3000 lines of engine, driver and catalog code, about 4350 lines of tests (472 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
+| Size | about 3010 lines of engine, driver and catalog code, about 4390 lines of tests (478 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
 | Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress (4a–4f done, 4g left): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) in progress: steps 1–4 of 6 done (the catalog; deck lists in the simulator's text format; the driver plays decks from files; deck-construction text). |
 
 ```mermaid
@@ -716,7 +716,7 @@ The deck rules are in [Deck validation](#deck-validation).
 - The Block step is skipped when `blockers` is empty, so `Battle.step` defaults to `Counter`.
 - The sample deck has two Blockers and an Unblockable card. The random-playout deck has the same, and `candidateActions` generates `Block`/`NoBlock`.
 - Seven planted bugs (rested or `CantBlock` blockers allowed, Unblockable ignored, target not changed, Blocker not rested, repeated blocks, Block step never skipped) are all caught. Removing `Block` from `candidateActions` is caught by the coverage check.
-- Not done yet: [Rush: Character] (10-1-6-1). Also, the "card left the field" checks at the end of the Attack and Block steps (7-1-1-4, 7-1-2-3) are only handled at the Damage step. That's enough until effects can remove cards. (7-1-1-4 was done later, in 4d; 7-1-2-3 is still open, see R8.)
+- Not done yet: [Rush: Character] (10-1-6-1; done later, `db2f204`). Also, the "card left the field" checks at the end of the Attack and Block steps (7-1-1-4, 7-1-2-3) are only handled at the Damage step. That's enough until effects can remove cards. (7-1-1-4 was done later, in 4d; 7-1-2-3 is still open, see R8.)
 
 **Rules in 4b:**
 
@@ -971,6 +971,14 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### [Rush: Character] (`db2f204`)
+**What:** the last keyword of chapter 10 (10-1-6-1): a Character with [Rush: Character] may attack the turn it's played, but only the opponent's rested Characters, never the Leader. With it, every keyword effect (10-1) and keyword (10-2) of the rules is implemented. 478 tests.
+**How:**
+- `Keyword.RushCharacter`. `attackers` lets a just-played Character attack if it has [Rush] or [Rush: Character]; `targetsFor(attacker)` is the one place that says what an attacker may attack (only Characters for a card attacking the turn it's played without [Rush]), and both the attack list and `attackWith` use it. The first-turn rule (6-5-6-1) still applies; [Rush] wins on a card with both.
+- One test-deck card has it: 20 random games offer such an attack in 11 states and make 3, and the illegal-action check confirms attacking the Leader with it is rejected there.
+- The rule list gained the rows for rules that were implemented but not listed: 3-7-4 (a played card can't attack that turn), 10-2-10 (DON!! −X), 10-2-14 ("Trash"). 135 rules.
+- Five planted bugs were caught: unable to attack at all, allowed to hit the Leader, [Rush] losing on a card with both, the restriction lasting past its turn, the attack check ignoring it.
+
 ### Phase 4g step 4: deck-construction text (`5b29077`)
 **What:** cards can change the deck rules (5-1-2-4, 5-1-2-4-1). 472 tests.
 **How:**
@@ -1183,7 +1191,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `PlayCharacterTest` | 11 | cost payment, instance ids, not-in-hand, too expensive, full board: trash to replace, DON!! on the trashed card, `BoardNotFull`, `placeCharacter` for either owner |
 | `DonTest` | 6 | attaching, +1000 only on owner's turn, DON!! returning after KO |
 | `CombatTest` | 18 | attack legality, rest, battle opening, damage, ties, KO, winning, `powerOf` for missing cards, attacker or target gone mid-battle (7-1-3-1-3), winning in battle closes the battle |
-| `RushTest` | 5 | attack the turn it's played, not on turns 1–2, only once, `CantAttack` still applies, no Rush still waits |
+| `RushTest` | 10 | [Rush]: attack the turn it's played, not on turns 1–2, only once, `CantAttack` still applies, no Rush still waits; [Rush: Character] (10-1-6-1): only rested Characters the turn it's played, nothing to attack, like any card the next turn, not on turns 1–2, [Rush] wins on a card with both |
 | `DoubleAttackTest` | 6 | 2 life cards to hand in order, 1 life doesn't win, 0 life wins, no extra effect on characters, no damage if the defender wins, Leader with Double Attack |
 | `BanishTest` | 4 | life card to trash, with Double Attack trashes 2, 0 life still wins, no change against characters |
 | `BlockerTest` | 14 | when the Block step happens (rested, `CantBlock`, Unblockable, the attacked card), redirecting the attack, Blocker wins or loses, counters on the Blocker, Double Attack/Banish vs a Blocker, one block per battle, step and blocker rejections |
@@ -1221,7 +1229,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `CatalogTest` (`optcg.cards`) | 7 | finding every card by number, Leaders, a duplicate card number (with its sets), the card number format (no `_`, spaces or lowercase), every problem at once, every card's text renders, only `Catalog.from` builds one |
 | `DeckListTest` (`optcg.cards`) | 9 | a simulator deck list (pasted as exported), the Leader by kind, art variants and copies by card number (2-14-2), lenient input, line-numbered errors, Leader rules, `load` with deck checks (5-1-2), `write` round trip, the sample deck file |
 | `RulesTest` (`optcg.docs`) | 5 | every cited rule number has a row, the README's rule tables are up to date, rows are well-formed, "a to b" ranges, no raw `<Tag>` text or single `~` in the README |
-| `RenderTest` (`optcg.driver`) | 19 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text, hand and trash text, play-by-effect text, cost text, [Once Per Turn] text, [Activate: Main] text and action, Event and add-DON!! text, [Counter] text and the defender's action, Stage text, action, board line and log, [Trigger] text, question and answers, [Trigger] card-effect text, battle step names, deck-construction text |
+| `RenderTest` (`optcg.driver`) | 20 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text, hand and trash text, play-by-effect text, cost text, [Once Per Turn] text, [Activate: Main] text and action, Event and add-DON!! text, [Counter] text and the defender's action, Stage text, action, board line and log, [Trigger] text, question and answers, [Trigger] card-effect text, battle step names, deck-construction text, [Rush: Character] keyword text |
 | `SampleDeckTest` (`optcg.driver`) | 2 | the sample deck file loads as the driver loads it; 20 random games with it finish cleanly and reach all nine kinds of decision |
 | `DeckFilesTest` (`optcg.driver`) | 6 | the command line (seed and up to two files), which deck goes to which player, the sample file, two files, every problem listed with its file, every message |
 | `CardTextTest` (`optcg.driver`) | 6 | card text for abilities, combined effects, permanent effects, leaders, the type line and attributes |
