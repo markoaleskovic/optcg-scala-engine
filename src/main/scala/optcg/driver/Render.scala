@@ -175,8 +175,9 @@ def donFromWord(p: Player, from: DonSource): String = from match
   case DonSource.Given(ref)  => s"given to ${showRef(p, ref)}"
 
 def zoneWord(z: Zone): String = z match
-  case Zone.Hand  => "hand"
-  case Zone.Trash => "the trash"
+  case Zone.Hand   => "hand"
+  case Zone.Trash  => "the trash"
+  case Zone.NoArea => "its [Trigger]"
 
 def placeWord(to: Placement): String = to match
   case Placement.Bottom => "at the bottom of the deck"

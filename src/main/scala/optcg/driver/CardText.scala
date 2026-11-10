@@ -155,6 +155,8 @@ def showEffect(e: Effect, self: String): String = e match
   case Effect.Pay(cost)                       => s"${showCost(cost, self).capitalize}."
   // internal steps of damage processing, shown only if a log or prompt ever prints them
   case Effect.TrashTriggerCard                => "Trash the [Trigger] card."
+  case Effect.PlayThis                        => "Play this card."
+  case Effect.ActivateThisMain                => "Activate this card's [Main] effect."
   case Effect.ContinueDamage(n)               => s"Take the remaining damage ($n)."
   case Effect.AddDon(n, rested, upTo)         =>
     val many = if n == 1 then "card" else "cards"
@@ -164,8 +166,9 @@ def showEffect(e: Effect, self: String): String = e match
     val upToText = if upTo then "up to " else ""
     val what = showDeckCards(where, plural = count != 1)
     val zone = from match
-      case Zone.Hand  => "hand"
-      case Zone.Trash => "trash"
+      case Zone.Hand   => "hand"
+      case Zone.Trash  => "trash"
+      case Zone.NoArea => "[Trigger] card"
     val (yours, theirs) = if whose == Side.Opponents then ("their", "Your opponent") else ("your", "")
     (from, to) match
       case (Zone.Hand, Destination.Trash) if whose == Side.Opponents => s"$theirs trashes $upToText$count $what from their hand."

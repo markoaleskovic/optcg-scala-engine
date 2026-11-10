@@ -211,6 +211,8 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
   case m: Effect.Move         => startMove(state, controller, m, Continuation(controller, source, Nil))
   case Effect.Pay(cost)       => payCost(state, controller, source, cost)
   case Effect.TrashTriggerCard     => trashTriggerCard(state, controller)
+  case Effect.PlayThis             => playTriggerCard(state, controller, source)
+  case Effect.ActivateThisMain     => activateTriggerMain(state, controller, source)
   case Effect.ContinueDamage(n)    => takeLife(state, controller, n, banish = false, Continuation(controller, source, Nil))
   case Effect.AddDon(n, rested, upTo) =>
     val available = donDeck(state.players(controller))
@@ -289,7 +291,7 @@ def applyTo(state: GameState, effect: Effect, targets: List[Chosen]): Outcome =
         case CardRef.Leader | CardRef.Stage(_) => Outcome(s)) // a Leader stays; Stages aren't returned yet
     case Effect.Draw(_) | Effect.All(_) | Effect.May(_) | Effect.If(_, _) | Effect.LookAtTop(_, _, _) |
          Effect.TrashFromTop(_) | Effect.Move(_, _, _, _, _, _) | Effect.Pay(_) | Effect.AddDon(_, _, _) |
-         Effect.TrashTriggerCard | Effect.ContinueDamage(_) => Outcome(state) // these have no targets in play
+         Effect.TrashTriggerCard | Effect.ContinueDamage(_) | Effect.PlayThis | Effect.ActivateThisMain => Outcome(state) // these have no targets in play
 
 // Move `owner`'s character to their hand (3-1-6: it's a new card from then on). Its DON!! go
 // back to the cost area rested (6-5-5-4): `don` is unchanged and `activeDon` doesn't go up.

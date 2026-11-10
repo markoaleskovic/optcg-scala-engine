@@ -85,14 +85,15 @@ abstract class EngineSuite extends munit.FunSuite:
   val poolKeywords: Map[Int, Set[Keyword]] =
     Map(1 -> Set(Keyword.Blocker), 3 -> Set(Keyword.Rush), 6 -> Set(Keyword.DoubleAttack),
         9 -> Set(Keyword.Banish), 11 -> Set(Keyword.Blocker), 12 -> Set(Keyword.Unblockable))
-  // [Trigger]s (4f): a K.O. with a choice, draws, "+1000 during this battle", and a DON!! (T06 also has
-  // Double Attack, so its hits can reach a second [Trigger])
+  // [Trigger]s (4f): a K.O. with a choice, draws, "+1000 during this battle", a DON!! (T06 also has
+  // Double Attack, so its hits can reach a second [Trigger]), and "Play this card" (T01)
   val poolTriggers: Map[Int, Effect] =
     Map(2 -> Effect.KO(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3))), 1, upTo = true)),
         5 -> Effect.Draw(1),
         7 -> Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle),
         0 -> Effect.Draw(1),
-        6 -> Effect.AddDon(1, rested = true))
+        6 -> Effect.AddDon(1, rested = true),
+        1 -> Effect.PlayThis)
   val deckPool: List[Character] = List.tabulate(13) { i =>
     Character(f"T$i%02d", s"Test $i", Set(Color.Red),
               cost = i % 5 + 1, power = 2000 + 1000 * (i % 5), counter = if i % 2 == 0 then 1000 else 0,
@@ -103,7 +104,8 @@ abstract class EngineSuite extends munit.FunSuite:
   // E3 has both [Main] ("up to 2" DON!!, two questions) and [Counter]; E4 is a [Counter] with a target
   val poolEvents: List[Event] = List(
     Event("E0", "Test Event 0", Set(Color.Red), cost = 1, abilities = List(Ability(Timing.Main,
-      Effect.All(List(Effect.Draw(1), Effect.AddDon(1, rested = true)))))),
+      Effect.All(List(Effect.Draw(1), Effect.AddDon(1, rested = true))))),
+      trigger = Some(Effect.ActivateThisMain)),
     Event("E1", "Test Event 1", Set(Color.Red), cost = 2, abilities = List(Ability(Timing.Main,
       Effect.KO(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3))), 1, upTo = true)),
       cost = List(Cost.TrashFromHand(1))))),
@@ -125,7 +127,8 @@ abstract class EngineSuite extends munit.FunSuite:
   val poolStages: List[Stage] = List(
     Stage("S0", "Test Stage 0", Set(Color.Red), cost = 1, abilities = List(Ability(Timing.ActivateMain,
       Effect.PowerMod(Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = true), 1000,
-                      Duration.ThisTurn), Nil, List(Cost.RestThis)))),
+                      Duration.ThisTurn), Nil, List(Cost.RestThis))),
+      trigger = Some(Effect.PlayThis)),
     Stage("S1", "Test Stage 1", Set(Color.Red), cost = 2,
       abilities = List(Ability(Timing.OnPlay, Effect.Draw(1)),
                        Ability(Timing.EndOfYourTurn, Effect.AddDon(1, rested = true)),

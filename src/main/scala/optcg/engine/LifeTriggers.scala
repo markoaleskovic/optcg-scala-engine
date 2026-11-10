@@ -58,3 +58,22 @@ def trashTriggerCard(state: GameState, player: PlayerId): Outcome =
     case Some(card) =>
       Outcome(updatePlayer(state, player)(p => p.copy(resolving = None, trash = p.trash :+ card)))
         .emit(GameEvent.TriggerCardTrashed(player, card))
+
+// "Play this card" (as a [Trigger]): the card in no area goes into play without paying, and so isn't
+// trashed afterwards. A Character goes through playCards, so a full board asks which Character
+// to trash first (3-7-6-1) and its [On Play] fires; a Stage replaces the one in the Stage area.
+// The [On Play] waits until all damage is done (8-6-2), like any auto effect caused meanwhile.
+def playTriggerCard(state: GameState, player: PlayerId, source: CardRef): Outcome =
+  state.players(player).resolving match
+    case Some(c: Character) => playCards(state, player, Zone.NoArea, List(c), rested = false, Continuation(player, source, Nil))
+    case Some(s: Stage)     => placeStage(updatePlayer(state, player)(_.copy(resolving = None)), player, s)
+    case _                  => Outcome(state) // an Event can't be played; nothing in no area: nothing to play
+
+// "Activate this card's [Main] effect" (10-2-3-1-1): an Event's [Main] resolves from no area,
+// without paying the Event's cost. Its own "You may [cost]:" still asks (withCost). It isn't card
+// activation, which means using an Event from the hand (8-5-2), so no EventActivated.
+def activateTriggerMain(state: GameState, player: PlayerId, source: CardRef): Outcome =
+  state.players(player).resolving match
+    case Some(e: Event) =>
+      mainAbility(e).fold(Outcome(state))(a => withCost(state, player, source, None, a, OnceKey(player, source, 0)))
+    case _ => Outcome(state)

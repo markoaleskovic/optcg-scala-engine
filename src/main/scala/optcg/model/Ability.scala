@@ -41,6 +41,10 @@ enum Effect:
   // card goes to the trash (10-1-5-3), then the remaining damage continues (8-6-2-1).
   case TrashTriggerCard
   case ContinueDamage(lifeCards: Int)
+  // [Trigger] effects that use the card itself, while it's in no area (10-1-5-3). Afterwards it isn't
+  // trashed ("unless otherwise specified"). Elsewhere they do nothing.
+  case PlayThis         // "Play this card": a Character to the field, a Stage to the Stage area, without paying
+  case ActivateThisMain // "Activate this card's [Main] effect": an Event's [Main], without paying its cost (10-2-3-1-1)
   // Choose cards in a hand or trash and move them: "Trash 1 card from your hand", "Add up to 1
   // {Navy} type card from your trash to your hand", "Place 1 card from your hand at the bottom of
   // your deck". `whose` hand or trash, seen from the controller.
@@ -54,6 +58,7 @@ case class Take(count: Int, where: List[Predicate] = Nil)
 // (3-5): the effect's player chooses.
 enum Zone:
   case Hand, Trash
+  case NoArea // the [Trigger] card being resolved (Player.resolving, 10-1-5-3); "Play this card" moves it from here
 
 // Where a Move puts the chosen cards. DeckBottom: in the order chosen, each under the previous one.
 // Field: the chosen Character cards are played (without paying their cost), in the order chosen;

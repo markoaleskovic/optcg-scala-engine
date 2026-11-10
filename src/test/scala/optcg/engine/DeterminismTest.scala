@@ -187,15 +187,17 @@ class DeterminismTest extends EngineSuite:
             assert(step(s, a).isLeft, s"$a is not legal but was accepted at $where")
     assert(fullBoardQuestions > 0, "the swarm deck never reached a full-board play")
 
-  // Every card has a [Trigger] (one with a choice, so a question can come up while a card is in no
-  // area) and every Character has [Double Attack] and high power. Random games with it reach a
+  // Every card has a [Trigger] (a K.O. with a choice, so a question can come up while a card is in no
+  // area, or "Play this card", which can meet a full board) and every Character has [Double Attack]. Random games with it reach a
   // second life card after a [Trigger] (8-6-2-1), which the mixed deck almost never does.
   val triggerDeck: Deck =
     val pool = List.tabulate(13) { i =>
       Character(f"D$i%02d", s"Double $i", Set(Color.Red), cost = 1 + i % 3, power = 5000 + 1000 * (i % 3),
                 keywords = Set(Keyword.DoubleAttack),
-                trigger = Some(if i % 2 == 0 then Effect.Draw(1)
-                               else Effect.KO(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true))))
+                trigger = Some(i % 3 match
+                  case 0 => Effect.Draw(1)
+                  case 1 => Effect.KO(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true))
+                  case _ => Effect.PlayThis))
     }
     Deck(leader, pool.flatMap(c => List.fill(4)(c)).take(50))
 

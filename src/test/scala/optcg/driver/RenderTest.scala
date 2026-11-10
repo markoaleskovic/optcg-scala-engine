@@ -136,3 +136,10 @@ class RenderTest extends EngineSuite:
     assertEquals(describe(s, Action.Yes), "Yes: reveal Lucky and activate its [Trigger]: Draw 1 card.")
     assertEquals(describe(s, Action.No), "No: add Lucky to your hand")
     assertEquals(describeEvent(s, GameEvent.TriggerRevealed(PlayerId.P2, tr)), "P2 reveals Lucky from their life and activates its [Trigger]")
+
+  test("[Trigger] card-effect text"):
+    val c = Character("PM", "Play Me", Set(Color.Red), cost = 4, power = 5000, trigger = Some(Effect.PlayThis))
+    val e = Event("EV", "Draw Event", Set(Color.Red), cost = 2,
+      abilities = List(Ability(Timing.Main, Effect.Draw(2))), trigger = Some(Effect.ActivateThisMain))
+    assertEquals(cardText(c), List("[Trigger] Play this card."))
+    assertEquals(cardText(e), List("[Main] Draw 2 cards.", "[Trigger] Activate this card's [Main] effect."))

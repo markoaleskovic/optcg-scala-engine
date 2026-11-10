@@ -12,21 +12,28 @@ import optcg.model.*
 //   goes under the previous one, so the last chosen ends at the very bottom.
 
 def zoneCards(state: GameState, owner: PlayerId, zone: Zone): List[Card] = zone match
-  case Zone.Hand  => state.players(owner).hand
-  case Zone.Trash => state.players(owner).trash
+  case Zone.Hand   => state.players(owner).hand
+  case Zone.Trash  => state.players(owner).trash
+  case Zone.NoArea => state.players(owner).resolving.toList
+
+// A secret zone (3-1-5): its owner chooses from it, and may choose nothing even if a card matches
+// (8-4-4-2). The trash is open (3-5); the [Trigger] card in no area has been revealed (10-1-5-1).
+def isSecret(zone: Zone): Boolean = zone match
+  case Zone.Hand                => true
+  case Zone.Trash | Zone.NoArea => false
 
 def startMove(state: GameState, controller: PlayerId, m: Effect.Move, rest: Continuation): Outcome =
   val owner = if m.whose == Side.Opponents then opponent(controller) else controller
   val cards = zoneCards(state, owner, m.from)
-  // only Character cards can be played to the field (Stages come with 4f)
+  // only Character cards can be played to the field this way (a Stage from a [Trigger] uses PlayThis)
   val playable: Card => Boolean = m.to match
     case Destination.Field(_) => c => cardHolds(c, Predicate.OfCategory(Category.Character))
     case _                    => _ => true
   val candidates = cards.indices.toList.filter(i => playable(cards(i)) && m.where.forall(cardHolds(cards(i), _)))
   val max = m.count min candidates.size
-  val secretByProperty = m.from == Zone.Hand && m.where.nonEmpty // 8-4-4-2
+  val secretByProperty = isSecret(m.from) && m.where.nonEmpty // 8-4-4-2
   val min = if m.upTo || secretByProperty then 0 else max
-  val chooser = if m.from == Zone.Hand then owner else controller
+  val chooser = if isSecret(m.from) then owner else controller
   val sameZone = (m.from, m.to) match
     case (Zone.Hand, Destination.Hand) | (Zone.Trash, Destination.Trash) => true
     case _                                                            => false
@@ -54,8 +61,9 @@ def moveAll(state: GameState, owner: PlayerId, from: Zone, to: Destination, card
   val left = cards.indices.toList.filterNot(chosen.contains).map(cards)
   val updated = updatePlayer(state, owner) { p =>
     val emptied = from match
-      case Zone.Hand  => p.copy(hand = left)
-      case Zone.Trash => p.copy(trash = left)
+      case Zone.Hand   => p.copy(hand = left)
+      case Zone.Trash  => p.copy(trash = left)
+      case Zone.NoArea => p.copy(resolving = left.headOption)
     to match
       case Destination.Hand       => emptied.copy(hand = emptied.hand ++ moved)
       case Destination.Trash      => emptied.copy(trash = emptied.trash ++ moved)
@@ -85,8 +93,9 @@ def playOne(state: GameState, owner: PlayerId, from: Zone, card: Character, rest
             replacing: Option[String]): Outcome =
   val taken = updatePlayer(state, owner) { p =>
     from match
-      case Zone.Hand  => p.copy(hand = removeFirst(p.hand, card))
-      case Zone.Trash => p.copy(trash = removeFirst(p.trash, card))
+      case Zone.Hand   => p.copy(hand = removeFirst(p.hand, card))
+      case Zone.Trash  => p.copy(trash = removeFirst(p.trash, card))
+      case Zone.NoArea => p.copy(resolving = p.resolving.filterNot(_ == card))
   }
   Outcome(taken).emit(GameEvent.CardsMoved(owner, List(card), from, Destination.Field(rested)))
     .flatMap(placeCharacter(_, owner, card, replacing, rested))
