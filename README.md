@@ -14,7 +14,7 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | about 2780 lines of engine/driver code, about 4100 lines of tests (443 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
+| Size | about 2780 lines of engine/driver code, about 4100 lines of tests (444 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
 | Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress (4a–4f done, 4g left): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. Next: a cleanup step (no new behaviour), then 4g (card database). |
 
 ```mermaid
@@ -203,7 +203,7 @@ classDiagram
     usedOnce: Set~OnceKey~
   }
   class Player {
-    leader: Leader
+    leader: InPlay~Leader~
     hand: List~Card~
     deck: List~Card~
     life: List~Card~
@@ -211,8 +211,6 @@ classDiagram
     trash: List~Card~
     don: Int
     activeDon: Int
-    leaderRested: Boolean
-    leaderDon: Int
     stage: Option~StageInPlay~
     resolving: Option~Card~
   }
@@ -244,9 +242,9 @@ classDiagram
     ChooseOrder(chooser)
     Mulligan(decider)
   }
-  class CardInPlay {
+  class InPlay~C~ {
     instanceId: String
-    card: Character
+    card: C
     rested: Boolean
     playedThisTurn: Boolean
     attachedDon: Int
@@ -339,11 +337,6 @@ classDiagram
     abilities: List~Ability~
     permanents: List~Permanent~
   }
-  class StageInPlay {
-    instanceId: String
-    card: Stage
-    rested: Boolean
-  }
   class CardRef {
     <<enum>>
     Leader
@@ -365,12 +358,10 @@ classDiagram
   Character --> Permanent
   Modifier --> Duration
   Battle --> BattleStep
-  Player *-- "0..5" CardInPlay
-  Player *-- "0..1" StageInPlay
-  Player --> Leader
+  Player *-- "1 Leader, 0..5 Characters, 0..1 Stage" InPlay
   Leader --> Keyword
   Character --> Keyword
-  CardInPlay --> Character
+  InPlay --> Card
   Battle --> CardRef
   Card <|-- Leader
   Card <|-- Character
@@ -380,7 +371,7 @@ classDiagram
 
 Notes on the model:
 
-- **DON!! is stored as counts, not cards.** `don` is how many DON!! the player has in play, and `activeDon` is how many are still unspent this turn. DON!! attached to cards is held in `leaderDon` and `CardInPlay.attachedDon`. The DON!! deck is implicit: `leader.maxDon - don`. Attached DON!! goes back automatically because Refresh sets `activeDon = don` and clears the attachments.
+- **DON!! is stored as counts, not cards.** `don` is how many DON!! the player has in play, and `activeDon` is how many are still unspent this turn. DON!! attached to cards is held in each card's `InPlay.attachedDon` (the Leader's included). The DON!! deck is implicit: `leader.card.maxDon - don`. Attached DON!! goes back automatically because Refresh sets `activeDon = don` and clears the attachments.
 - **Only cards on the board have identity.** A card played from hand gets a unique `instanceId` (`"c0"`, `"c1"`, …) minted from `nextInstanceId`. Cards in hand, deck, life and trash are plain card definitions, and actions refer to them by card id (`PlayCharacter("SCOUT")`).
 - **`CardRef`** refers to a card in play from a player's point of view: their `Leader`, or a `Char(instanceId)`. Which player is meant comes from context (the turn player or their opponent).
 - **`turnCount`** counts both players' turns. Turn 1 is the first player's first turn, turn 2 is the second player's first turn, and attacks are allowed from turn 3. Either P1 or P2 can be the first player.
@@ -962,6 +953,14 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Cleanup step 6: one shape for cards in play (`bff23b5`)
+**What:** the Leader, Characters and the Stage are all an `InPlay[C]`, read and changed through one lookup and one update. No behaviour change: 40 random games (9,177 steps) give the same events, legal actions and cards in play at every step, and a driver game with the same input prints the same output.
+**How:**
+- `case class InPlay[+C <: Card](instanceId, card, rested, playedThisTurn, attachedDon, statuses)`; `CardInPlay` and `StageInPlay` are now names for `InPlay[Character]` and `InPlay[Stage]`. `Player.leader` is an `InPlay[Leader]`, so `leaderRested` and `leaderDon` are gone.
+- `findInPlay(p, ref)`, `updateInPlay(p, ref)(f)` (changes the state, never the card) and `allInPlay(p)` are what `cardAt`, `isRested`, `donGivenTo`, `rest`, giving and returning DON!!, power, dropping old modifiers, `cardsInPlay`, the rested-DON!! count and the DON!! sources all go through; about 20 three-way matches are gone, and so is `updateChar`. Refresh treats the three areas the same. `printedPower` is the one place "only Leaders and Characters have power" lives. The lookup is called `findInPlay` because the tests have a helper named `inPlay`.
+- Tests: the `player(leaderRested, leaderDon)` helper keeps its parameters, a `withLeader(card)` helper replaces `.copy(leader = card)`, and a few lines read `leader.rested` / `leader.attachedDon`. `RulesTest` flagged the new citation of 3-6 (the Leader area), which got a row.
+- **A test gap from before this step:** a planted bug making the rested-DON!! count forget DON!! given to the Leader went unnoticed (the old formula had the same blind spot in its tests). A new `CostTest` test catches it; its first version was wrong itself (its last assertion played a card, which rests a real DON!!) and was fixed. Five other planted bugs were caught: updates losing DON!! changes, updating the wrong Stage, the Leader missing from all cards in play, refresh skipping the Leader, the DON!! bonus ignored. 444 tests.
+
 ### Cleanup step 5: `TargetedEffect` (`75d4d1e`)
 **What:** the effects that apply to chosen cards in play are their own type. No behaviour change: 40 random games (9,177 steps) give the same events at every step and the same final states before and after.
 **How:**
@@ -1152,7 +1151,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `HandEffectTest` | 10 | discarding (yours, the opponent's), 8-4-4-1 vs 8-4-4-2, no question without a real choice, empty hand, "up to 2", trash to hand, hand to the bottom in order, continuation, rejections |
 | `PlayEffectTest` | 10 | from hand (no cost, Characters only), [On Play] fires, from trash rested, can't attack yet, 8-4-4-2, the full-board question, rule trash vs K.O., "up to 2" filling the board, rejections, the 8-6-3 order |
 | `ActivateTest` | 12 | activating and its event order, a Leader's ability, [Once Per Turn] then next turn, repeat while payable, unpayable (8-3-1-3), conditions, only your own cards, not in battle or while a decision is pending (10-2-2-1), bad position or wrong timing, played this turn, an effect with a choice, triggered effects afterwards (8-6-3) |
-| `CostTest` | 14 | the question and No (8-3-1-4), the hand cost, unpayable costs (8-3-1-3), costs with a property, rest this card, ①, DON!! −X with no choice / a choice / from a card / all / too many, order (8-3-1-1), [On K.O.], rejections |
+| `CostTest` | 15 | the question and No (8-3-1-4), the hand cost, unpayable costs (8-3-1-3), costs with a property, rest this card, ①, DON!! −X with no choice / a choice / from a card / all / too many, order (8-3-1-1), [On K.O.], rejections, DON!! given to a card isn't also counted as rested |
 | `OncePerTurnTest` | 8 | once per turn, control without it, reset next turn, each card separately (10-2-13-2), No vs Yes (8-1-2), Yes to a cost (10-2-13-5), a returning card is new (10-2-13-4), the check at activation |
 | `OnKOTest` | 9 | fires for the owner, event snapshot, resolves from the trash, not on a rule trash, [DON!! xX] and turn conditions at K.O. time, a K.O.'d Blocker, `EndOfBattle` order, `koCharacter` with an owner |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
@@ -1255,8 +1254,8 @@ Fixed in `d816d83`:
 | 3 | **`Pending(decider, question, rest)`, `Selection[A]`, `ask`** (C13) | `decider` / `andThen`, the six copies of the "pick a few" checks, the 17 `copy(pending = …)` | 60–80 | medium | ✅ `a7ae573` (−20 lines) |
 | 4 | **Validation once** (C14) | one `payFromHand`, action lists built from the same check `step` uses, one `wrongMoment(state, action)` | 40–60 | medium | ✅ `d76d7ca` (+12 lines, see below) |
 | 5 | **`TargetedEffect`** | the 13-case list in `applyTo`; `ChooseTargets` only holds effects that can target | 20–30 | low | ✅ `75d4d1e` |
-| 6 | **Generic `InPlay[C]`** for the Leader, Characters and the Stage | about 20 three-case lookups become one `inPlay(p, ref)` and one `updateInPlay`; a new kind of card in play touches 2 functions instead of 22 | 70–100 | high: 13 test files use the Leader's fields | next |
-| 7 | **Split `Engine.scala`** (C15) | dispatch, battle, playing and power in their own files; `updatePlayer` / `opponent` out of `Phases.scala` | 0 (moves) | low | |
+| 6 | **Generic `InPlay[C]`** for the Leader, Characters and the Stage | about 20 three-case lookups become one `inPlay(p, ref)` and one `updateInPlay`; a new kind of card in play touches 2 functions instead of 22 | 70–100 | high: 13 test files use the Leader's fields | ✅ `bff23b5` |
+| 7 | **Split `Engine.scala`** (C15) | dispatch, battle, playing and power in their own files; `updatePlayer` / `opponent` out of `Phases.scala` | 0 (moves) | low | next |
 
 The goal is one source of truth for each rule and each kind of thing, so a new kind of card, question or targeted effect touches one place. Fewer lines are a side effect, not the aim; a step may even add a few.
 
