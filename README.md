@@ -14,7 +14,7 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | about 2820 lines of engine/driver code, about 4100 lines of tests (443 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
+| Size | about 2800 lines of engine/driver code, about 4100 lines of tests (443 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
 | Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress (4a–4f done, 4g left): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. Next: a cleanup step (no new behaviour), then 4g (card database). |
 
 ```mermaid
@@ -947,6 +947,14 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Cleanup step 2: shared members on `Card` (`1ec2d4e`)
+**What:** every kind of card carries the same fields, so code reads them without asking which kind it is. No behaviour change: all 443 tests pass untouched, and all 174 lines of card text in both decks are identical before and after.
+**How:**
+- The `Card` trait declares `abilities`, `permanents`, `trigger`, `keywords` and `attributes`. A kind that can't have one returns the empty value, once, in its own class: a Leader has no [Trigger]; an Event has no permanent effects, keywords or attributes; a Stage has no keywords or attributes.
+- `abilitiesOf`, `keywordsOf` and the permanent-effect lookup lose their three-case matches and read the field through `cardAt`. `triggerOf` and `attributesOf` are gone. `cardText` is one expression with `kindName`, `showCard` has one case for Events and Stages, and the [Activate: Main] action text uses `abilitiesOf`.
+- `costOf`, `categoryOf` and the power check stay matches: they are real per-kind facts, and a trait member `cost` would clash with the `cost: Int` field.
+- −15 lines. Four planted bugs were caught: keywords ignored in battle, permanent effects ignored, [Trigger] never read, card text naming the wrong kind.
+
 ### Cleanup step 1: small things (`331c7fb`)
 **What:** the first step of the [cleanup plan](#cleanup-plan). No behaviour change: all 443 tests pass untouched.
 **How:**
@@ -1200,8 +1208,8 @@ Fixed in `d816d83`:
 | # | Step | What it removes | Saving | Risk | Status |
 |---|---|---|---:|---|---|
 | 1 | **Small things** | the twin `isFirstTurn` / `isFirstPlayerFirstTurn`; `.noEvents` (`attachDon` and `playCounter` return `Outcome` like the rest); `continueAfter` (`resolveList` checks for game over itself); two of the three predicate-to-English switches in the driver become one; the `events(s, a)` helper copied into 14 test files | 40–60 lines | low | ✅ `331c7fb` (−15 engine/driver lines, −32 test lines) |
-| 2 | **Shared members on `Card`** | `abilities`, `permanents`, `trigger`, cost on the trait (defaults for kinds without them): `triggerOf`, `costOf` and friends become field reads, `cardText` one expression | 30–40 | low | next |
-| 3 | **`Pending(chooser, question, rest)`, `Selection[A]`, `ask`** (C13) | `decider` / `andThen`, the six copies of the "pick a few" checks, the 17 `copy(pending = …)` | 60–80 | medium | |
+| 2 | **Shared members on `Card`** | `abilities`, `permanents`, `trigger`, cost on the trait (defaults for kinds without them): `triggerOf`, `costOf` and friends become field reads, `cardText` one expression | 30–40 | low | ✅ `1ec2d4e` (−15 lines) |
+| 3 | **`Pending(chooser, question, rest)`, `Selection[A]`, `ask`** (C13) | `decider` / `andThen`, the six copies of the "pick a few" checks, the 17 `copy(pending = …)` | 60–80 | medium | next |
 | 4 | **Validation once** (C14) | one `payFromHand`, action lists built from the same check `step` uses, one `wrongMoment(state, action)` | 40–60 | medium | |
 | 5 | **`TargetedEffect`** | the 13-case list in `applyTo`; `ChooseTargets` only holds effects that can target | 20–30 | low | |
 | 6 | **Generic `InPlay[C]`** for the Leader, Characters and the Stage | about 20 three-case lookups become one `inPlay(p, ref)` and one `updateInPlay`; a new kind of card in play touches 2 functions instead of 22 | 70–100 | high: 13 test files use the Leader's fields | |
