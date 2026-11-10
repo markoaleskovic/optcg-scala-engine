@@ -657,7 +657,7 @@ flowchart TD
 |---|---|---|
 | 1-2-1-1-2 | a player with 0 cards in their deck loses | deck-out is checked after every action |
 | 2-7-2 | Character: reveal it, rest active DON!! equal to its cost, then play it | `PlayCharacter` pays with active DON!!; Characters, Stages and Events are paid the same way |
-| 3-6 | the Leader area: each player's Leader, face-up, for the whole game | the Leader, Characters and the Stage are all a card in play of the same shape (`InPlay`): rested, DON!! given, statuses |
+| 3-6, 3-6-3 | the Leader area: each player's Leader, face-up, for the whole game; no effect or rule moves it | the Leader, Characters and the Stage are all a card in play of the same shape (`InPlay`): rested, DON!! given, statuses |
 | 3-7-4 | a played card can't attack the turn it's played, unless its text says otherwise | `playedThisTurn` keeps a new Character from attacking; [Rush] and [Rush: Character] are the exceptions |
 | 3-7-5 | a card placed in the Character area enters active unless the effect says otherwise | played Characters are active, by action or by effect (including a [Trigger]) |
 | 3-7-6, 3-7-6-1 | at most 5 Characters; to play a 6th, trash one of yours first | `PlayCharacter(id, replacing)`; playing by effect asks which to trash |
@@ -1105,7 +1105,7 @@ Abilities can now cost something: rest this card, ① (rest DON!!), DON!! −X (
 | 8-3-1-4 | costs can be optional ("you may"); not paying means no effect | "you may [cost]:" asks first |
 | 8-3-1-5 | ① means rest that many active DON!! | — |
 | 8-3-1-6 | DON!! −X means return X DON!! from the field to the DON!! deck | the player picks where each comes from when it matters |
-| 8-4-1, 8-4-1-1 | to activate: check conditions, pay costs, activate, resolve | the same path for auto and [Activate: Main] abilities |
+| 8-4-1 to 8-4-1-5 | to activate: check conditions, pay costs, activate, resolve | the same path for auto and [Activate: Main] abilities |
 | 8-4-4-2 | from a secret area a player may choose nothing | hand and deck choices always allow 0 |
 | 8-6-3 | effects caused by activating a card or effect wait until it has resolved | — |
 | 10-2-2-1 | [Activate: Main]: in the Main Phase, not in battle | listed only when conditions, cost and [Once Per Turn] allow it |
@@ -1164,8 +1164,8 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | 8-1-3-3, 8-1-3-3-2 | permanent effects apply while valid, some only with conditions | calculated in `powerOf` from both players' cards |
 | 8-1-3-3-5 | the order permanent effects are applied in when they affect each other | — |
 | 8-1-4-2 | continuous effects last a stated time | `Modifier(owner, target, amount, until)` |
-| 8-3-2, 8-3-2-1 | [DON!! xX], [Your Turn], [Opponent's Turn] are conditions, and all must hold | `Ability.conditions` |
-| 8-4-1, 8-4-1-1 | to activate: check conditions, pay costs, activate, resolve | the same path for auto and [Activate: Main] abilities |
+| 8-3-2, 8-3-2-1, 8-3-2-3 to 8-3-2-5 | [DON!! xX], [Your Turn], [Opponent's Turn] are conditions, and all must hold | `Ability.conditions` |
+| 8-4-1 to 8-4-1-5 | to activate: check conditions, pay costs, activate, resolve | the same path for auto and [Activate: Main] abilities |
 | 8-4-4-3 | no stated target: the card itself, or the effect's player | `Target.This` |
 | 8-6, 8-6-1 | effects due at the same time: the turn player's first | one trigger group per player, turn player first |
 | 8-6-1-1 | effects caused while resolving wait for the effects already due | new groups go to the back of the queue |
@@ -1178,7 +1178,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | 10-2-11-1, 10-2-12-1 | [Your Turn] / [Opponent's Turn] | — |
 | 10-2-15-1 | [On Block]: when you activate [Blocker] | — |
 | 10-2-16-1 | [On Your Opponent's Attack]: after the attacker's [When Attacking] | — |
-| 10-2-17-1 | [On K.O.]: conditions checked on the field, then it resolves from the trash | the card is kept as it was on the field |
+| 10-2-17-1, 10-2-17-2 | [On K.O.]: conditions checked on the field, then it resolves from the trash | the card is kept as it was on the field |
 
 ---
 
@@ -1693,7 +1693,7 @@ Every rule the engine follows, plans to follow, or knows it doesn't follow yet, 
 | ✅ | implemented | 126 |
 | ⚠️ | partly implemented or simplified (the cell says what's missing) | 5 |
 | ⏳ | planned (the cell says when) | 0 |
-| ❌ | not implemented and not planned yet | 4 |
+| ❌ | not implemented and not planned yet | 23 |
 
 Tests name the rule they check in most cases (`grep -rn "7-1-2-1" src/test` finds them); the basic setup, turn and combat rules are covered by `SetupTest`, `TurnTest`, `DonTest`, `CombatTest` and `DeckTest` without always citing the number.
 
@@ -1712,17 +1712,24 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 |---|---|---|---|
 | 2-1, 2-1-2 | `[Name]` in text means a card with exactly that name | names stay plain strings; matching is exact and case-sensitive | ✅ `Predicate.Named`, `Identity.scala` |
 | 2-1-2-1 | a name part in quotes means a name containing it | substring match, case-sensitive | ✅ `Predicate.NameContains` |
+| 2-1-3 | some cards get a card name from their text, even during deck construction | a card whose name comes from its text | ❌ not supported: `Card.name` is the printed name |
 | 2-2, 2-2-3-1, 2-2-4-1 | five card categories; "Leader" / "Character" in text means that card in its area | cards in play are matched by `Kind`, cards elsewhere by `Category` | ✅ `CardFilter.kinds`, `Predicate.OfCategory` |
+| 2-2-6-1, 2-2-6-2 | "Stage" in text means a Stage card (in play: the Stage area) | effects that choose or target a Stage in play | ❌ not supported: filters and targets only pick Leaders and Characters (`kindOf`); a Stage card in a hand or trash can be chosen |
 | 2-3, 2-3-5 | a multicolor card counts as every color it has | `colors: Set[Color]`; a Red/Green card is also Green | ✅ `DeckRules.scala` color check, `Predicate.HasColor` |
 | 2-4, 2-4-2, 2-4-3 | a card can have several types, split by "/"; `{Type}` in text means a card with that type | types are a closed `CardType` enum, so a typo can't compile | ✅ `CardType.fromLabel`, `Predicate.HasType` |
 | 2-4-3-1 | a type part in quotes means a type containing it | substring match on the printed type label | ✅ `Predicate.TypeContains` |
+| 2-4-4 | some cards get types from their text | a card whose types come from its text | ❌ not supported: `types` is the printed type line |
 | 2-5, 2-5-2 to 2-5-6 | six attributes; a card can have several and counts as all of them; only Leaders and Characters have them; `<Attribute>` in text | `Attribute` enum, `attributes` only on `Leader` and `Character` | ✅ `Predicate.HasAttribute`, `attributesOf` |
+| 2-5-7 | some cards get attributes from their text | a card whose attributes come from its text | ❌ not supported |
 | 2-6-2 | only Leaders and Characters have power | power filters never match Events or Stages; a Stage in play has no power and isn't a "Leader or Character" | ✅ `Filters.cardHolds`, `kindOf`, `powerOf` gives None for a Stage |
 | 2-6-3 | effects can change power | power = printed + DON!! + modifiers + permanent effects | ✅ `powerOf` |
 | 2-7-2 | Character: reveal it, rest active DON!! equal to its cost, then play it | `PlayCharacter` pays with active DON!!; Characters, Stages and Events are paid the same way | ✅ `payFromHand`, `playCharacter` |
 | 2-2-5, 2-7-3 | Event: reveal it, rest DON!! equal to its cost, trash it, then resolve its effect | the Event is already in the trash while its effect asks questions | ✅ `activateEvent` (4f step 1) |
 | 2-2-6, 2-7-4 | Stage: reveal it, rest DON!! equal to its cost, play it | paid like a Character | ✅ `playStage` (4f step 3) |
+| 2-7-6 | an effect may make a cost greater or less than the written value | cost changes, for playing and in filters | ❌ not supported: `costOf` is the printed cost |
 | 2-8-2 | text on a Leader, Character or Stage only works in its own area | abilities and permanent effects only come from cards in play ([On K.O.] is the stated exception) | ✅ `cardsInPlay` (Leader, Characters, the Stage) |
+| 2-9-4 | an effect may raise the Life value | — | ❌ not supported: `Leader.life` is the printed value |
+| 2-10-3 | an effect may change a card's counter value | — | ❌ not supported: `Character.counter` is the printed value |
 | 2-11 | [Trigger] can be activated instead of adding the life card to hand | a `trigger` on Characters, Events and Stages | ✅ `triggerOf`, `takeLife` (4f step 4) |
 | 2-14-2 | at most 4 cards with the same card number | `Card.id` must stay the card number (alternate arts share it) | ✅ counted by `Card.id` in `DeckRules.scala` |
 
@@ -1736,23 +1743,29 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 3-1-8 | the other player can't see that order | events carry only the count | ⚠️ `PlacedOnDeck` has no order; hiding it in the state waits for per-player views (C10) |
 | 3-2-2 | the deck is secret; nobody checks or reorders it unless told to | only effects look at or reorder the deck | ✅ no action reads the deck; only deck effects change its order |
 | 3-2-3 | several deck cards move one at a time | bottom and top placement go one card at a time | ✅ `placeNext` |
+| 3-2-4 | shuffling a deck when an effect says so | randomness through the seed, like the mulligan | ❌ not supported as an effect (`Rng.shuffle` exists for setup) |
 | 3-4-2 | the hand is secret to everyone but its owner | the hand's owner chooses cards from it | ✅ `ZoneEffects.startMove` |
 | 3-5 | the trash is open | the effect's player chooses from either trash | ✅ `ZoneEffects.startMove` |
-| 3-6 | the Leader area: each player's Leader, face-up, for the whole game | the Leader, Characters and the Stage are all a card in play of the same shape (`InPlay`): rested, DON!! given, statuses | ✅ `InPlay[C]`, `findInPlay`, `updateInPlay`, `allInPlay` |
+| 3-6, 3-6-3 | the Leader area: each player's Leader, face-up, for the whole game; no effect or rule moves it | the Leader, Characters and the Stage are all a card in play of the same shape (`InPlay`): rested, DON!! given, statuses | ✅ `InPlay[C]`, `findInPlay`, `updateInPlay`, `allInPlay` |
 | 3-7-4 | a played card can't attack the turn it's played, unless its text says otherwise | `playedThisTurn` keeps a new Character from attacking; [Rush] and [Rush: Character] are the exceptions | ✅ `attackers`, `targetsFor`; reset in refresh |
 | 3-7-5 | a card placed in the Character area enters active unless the effect says otherwise | played Characters are active, by action or by effect (including a [Trigger]) | ✅ `placeCharacter(rested = false)` by default |
 | 3-7-6, 3-7-6-1 | at most 5 Characters; to play a 6th, trash one of yours first | `PlayCharacter(id, replacing)`; playing by effect asks which to trash | ✅ `playCharacter`, `placeCharacter`, `playOne` |
 | 3-7-6-1-1 | that trash is rule processing, so no effect applies | it isn't a K.O.: no [On K.O.] | ✅ trashed directly, no `CharacterKOd` event |
 | 3-8, 3-8-3 to 3-8-5-1 | one Stage area; a Stage enters active; a new Stage trashes the old one first | `Player.stage`; replacing a Stage is a rule trash, not a K.O. | ✅ `placeStage` (4f step 3) |
+| 3-10-2-1, 3-10-3 | Life cards can be added face-up; effects can look at Life cards | face-up Life cards are open information; looking at Life | ❌ not supported: Life is only taken by damage |
 
 ### Chapter 4: Basic game terms
 
 | Rule | Says | What it means for the engine | Implemented? |
 |---|---|---|---|
 | 4-4-1, 4-4-1-2 | cards in play are active or rested | "rested" only exists in play, so it never matches a card in hand or trash | ✅ `CardInPlay.rested`, `Filters.cardHolds` |
+| 4-5-4 | "draw up to X cards": the player may stop after each card | a question per card, like adding DON!! "up to" | ❌ not supported: `Effect.Draw` always draws X |
+| 4-6-1 | damage can also be dealt by an effect | effect damage goes through the same life-card processing, [Trigger] included | ❌ not supported: only battles deal damage |
 | 4-6-2 to 4-6-3-1 | damage moves the top life card once per point; a life card with [Trigger] taken this way may activate it, unless it can't go to the hand | a question for each such life card | ✅ `Question.LifeTrigger` (4f step 4); no effect stops a life card going to the hand yet |
+| 4-9 | "base" power or cost: the printed value, which some effects set | — | ❌ not supported |
 | 4-10, 4-10-1 | if an "if" clause fails, what follows it in that text fails too | `Effect.If(conditions, effect)` | ✅ `Triggers.resolve` |
 | 4-10-2 | a failed "then" clause doesn't stop the next one | `All` carries on after a failed part | ✅ `Triggers.resolveList` |
+| 4-12 | « Set Power to 0 »: lower power by its current amount for a while, nothing if already negative | — | ❌ not supported |
 
 ### Chapter 5: Game setup
 
@@ -1777,6 +1790,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 6-2, 6-2-3, 6-2-4 | given DON!! go back to the cost area; everything rested becomes active | refresh resets DON!! and rested flags, the Stage's too | ✅ `enterPhase(Refresh)` |
 | 6-3-1 | draw 1; the first player skips it on their first turn | — | ✅ `enterPhase(Draw)` |
 | 6-4, 6-4-1 to 6-4-3 | add 2 DON!! (1 on the first player's first turn), fewer if the DON!! deck runs out | capped at the Leader's `maxDon`; effects that add DON!! use the same rule | ✅ `addDonFromDeck`, `DonAdded` |
+| 6-5-1 | "at the start of the Main Phase" effects activate | a new timing at the start of the Main Phase | ❌ not supported |
 | 6-5-3-1 | in Main: play Characters and Stages, activate [Main] Events | one action per kind of card | ✅ `PlayCharacter`, `PlayStage`, `ActivateEvent` |
 | 6-5-4-1 | the turn player activates [Main] and [Activate: Main] effects | `Activate(ref, index)` and `ActivateEvent(cardId)` in the Main Phase | ✅ `Activate.scala`, `EventCards.scala` |
 | 6-5-5, 6-5-5-1 to 6-5-5-3 | give an active DON!! to your Leader or a Character: +1000 power during your turn, as often as you like | `AttachDon(target)`; never to a Stage | ✅ `attachDon`, `powerOf` |
@@ -1809,6 +1823,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 7-1-4-1-2 | a Character that loses is K.O.'d | the battle waits while [On K.O.] resolves | ✅ `koCharacter`, `BattleStep.EndOfBattle` |
 | 7-1-4-2 | a weaker attacker loses and nothing happens | — | ✅ `resolveBattle` |
 | 7-1-5, 7-1-5-3, 7-1-5-4 | End of the Battle: "during this battle" effects end | — | ✅ `endBattle`, `expire(ThisBattle)` |
+| 7-1-5-2 | "at the end of the battle" and "if this … battles" effects activate | a new timing at the End of the Battle | ❌ not supported |
 
 ### Chapter 8: Activating and resolving effects
 
@@ -1819,22 +1834,25 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 8-1-3-1-3 | if the source moved before activation, it doesn't activate | — | ✅ checked in `activate` |
 | 8-1-3-3, 8-1-3-3-2 | permanent effects apply while valid, some only with conditions | calculated in `powerOf` from both players' cards | ✅ `permanentPower` |
 | 8-1-3-3-5 | the order permanent effects are applied in when they affect each other | — | ⚠️ simplified: their filters read power without permanent effects, so none depends on another |
-| 8-1-3-4 | replacement effects ("instead") | must act before an event happens, not after | ❌ not started |
+| 8-1-3-4 to 8-1-3-4-7 | replacement effects ("instead") | must act before an event happens, not after | ❌ not started |
 | 8-1-4-2 | continuous effects last a stated time | `Modifier(owner, target, amount, until)` | ✅ `Duration.ThisBattle`, `Duration.ThisTurn` |
+| 8-2, 8-2-1 to 8-2-4 | effects that make other effects valid or invalid | — | ❌ not supported |
 | 8-3-1 | the text before ":" is the activation cost | `Ability.cost: List[Cost]` | ✅ `Costs.scala` |
 | 8-3-1-1 | several costs are paid in order from the top | pay each cost, then the effect | ✅ `Effect.Pay` before the effect in one `All` |
+| 8-3-1-2, 8-3-1-7, 8-3-2-2 | costs or conditions added, or a cost replaced, by other effects | — | ❌ not supported: costs and conditions are only the printed ones |
 | 8-3-1-3 | if any part can't be paid, none of it can | an unpayable ability isn't activated and nobody is asked | ✅ `canPay` (shared resources counted together) |
 | 8-3-1-4 | costs can be optional ("you may"); not paying means no effect | "you may [cost]:" asks first | ✅ `withCost` |
 | 8-3-1-5 | ① means rest that many active DON!! | — | ✅ `Cost.RestDon` |
 | 8-3-1-6 | DON!! −X means return X DON!! from the field to the DON!! deck | the player picks where each comes from when it matters | ✅ `Cost.DonMinus`, `Question.ReturnDon` |
-| 8-3-2, 8-3-2-1 | [DON!! xX], [Your Turn], [Opponent's Turn] are conditions, and all must hold | `Ability.conditions` | ✅ `conditionMet` |
+| 8-3-2, 8-3-2-1, 8-3-2-3 to 8-3-2-5 | [DON!! xX], [Your Turn], [Opponent's Turn] are conditions, and all must hold | `Ability.conditions` | ✅ `conditionMet` |
 | 8-3-3 | an "if" clause stops what follows while it isn't met | — | ✅ `Effect.If` |
-| 8-4-1, 8-4-1-1 | to activate: check conditions, pay costs, activate, resolve | the same path for auto and [Activate: Main] abilities | ✅ `withCost`, `activateAbility` |
+| 8-4-1 to 8-4-1-5 | to activate: check conditions, pay costs, activate, resolve | the same path for auto and [Activate: Main] abilities | ✅ `withCost`, `activateAbility` |
 | 8-4-2 | activating an Event: trash it, then do its effect | — | ✅ `activateEvent` (4f step 1) |
 | 8-4-4 | choices are made while the effect resolves | the engine stops with a question and the rest of the work | ✅ `Pending` and `Continuation` |
 | 8-4-4-1 | choose as many as possible up to the number; "up to" also allows 0 | a minimum and a maximum on each choice | ✅ `Question.ChooseTargets`, `Question.ChooseCards` |
 | 8-4-4-2 | from a secret area a player may choose nothing | hand and deck choices always allow 0 | ✅ `startSearch`, `startMove` |
 | 8-4-4-3 | no stated target: the card itself, or the effect's player | `Target.This` | ✅ `Triggers.fixedTargets` |
+| 8-4-5 | auto effects on a card moving to an area only activate if that area is open | matters once there are "when a card is trashed"-style timings | ❌ not supported: no move timings yet |
 | 8-5, 8-5-2, 8-5-4 | using an Event is "card activation", not "effect activation" | an `EventActivated` event for "when you activate an Event"; the card can be used even if its effect's cost can't be paid | ✅ `EventActivated` (4f step 1); nothing listens to it yet |
 | 8-6, 8-6-1 | effects due at the same time: the turn player's first | one trigger group per player, turn player first | ✅ `collectTriggers`, `enqueue` |
 | 8-6-1-1 | effects caused while resolving wait for the effects already due | new groups go to the back of the queue | ✅ `enqueue` |
@@ -1865,6 +1883,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 10-2-2-1 | [Activate: Main]: in the Main Phase, not in battle | listed only when conditions, cost and [Once Per Turn] allow it | ✅ `activateActions`, `usableNow` |
 | 10-2-3, 10-2-3-1, 10-2-3-1-1 | [Main] Events: Main Phase, not in battle (or when a [Trigger] says so) | `ActivateEvent` only in the Main Phase with no battle open; a [Trigger] can activate it without paying (10-2-3-1-1) | ✅ `activateEvent` (4f step 1), `Effect.ActivateThisMain` (4f step 5) |
 | 10-2-4, 10-2-4-1 | [Counter] Events: only in the opponent's Counter Step | in a battle `ActivateEvent` is the defender's; the Block Step and the Main Phase refuse a [Counter] | ✅ `battleStep`, `activateEvent` (4f step 2) |
+| 10-2-4-1-1, 10-2-4-1-2 | an effect (e.g. a [Trigger]) may activate a [Counter], only if it says "activate [Counter]" | — | ❌ not supported: [Main] can be activated this way (`ActivateThisMain`), [Counter] can't |
 | 10-2-5-1 | [When Attacking]: when you declare an attack | `AttackDeclared` event | ✅ `collectTriggers` |
 | 10-2-6-1 | [On Play]: when the card is played | `CharacterPlayed` event, also when played by an effect | ✅ `collectTriggers`, `placeCharacter` |
 | 10-2-7-1, 10-2-8-1 | [End of Your Turn] / [End of Your Opponent's Turn] | — | ✅ `EndPhase` event |
@@ -1878,13 +1897,13 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 10-2-14, 10-2-14-1 | "Trash": choose a card from your hand and put it in the trash | a cost or an effect choosing from the hand; the hand's owner chooses | ✅ `Cost.TrashFromHand`, `Move(Hand → Trash)` |
 | 10-2-15-1 | [On Block]: when you activate [Blocker] | — | ✅ `Blocked` event |
 | 10-2-16-1 | [On Your Opponent's Attack]: after the attacker's [When Attacking] | — | ✅ `collectTriggers` order |
-| 10-2-17-1 | [On K.O.]: conditions checked on the field, then it resolves from the trash | the card is kept as it was on the field | ✅ `CharacterKOd(owner, card)`, `TriggerSource.KOd` |
+| 10-2-17-1, 10-2-17-2 | [On K.O.]: conditions checked on the field, then it resolves from the trash | the card is kept as it was on the field | ✅ `CharacterKOd(owner, card)`, `TriggerSource.KOd` |
 
 ### Chapter 11: Other
 
 | Rule | Says | What it means for the engine | Implemented? |
 |---|---|---|---|
-| 11-1 | infinite loops | a loop must end or be declared | ❌ not handled; random-game tests cap the number of steps |
+| 11-1 to 11-1-1-3 | infinite loops | a loop must end or be declared | ❌ not handled; random-game tests cap the number of steps |
 | 11-2-1 | a card moved from one secret area to another is revealed | a deck card going to the hand is shown | ✅ `RevealedToHand` event |
 | 11-3-1 | looking at secret cards is for the effect's player only | — | ⚠️ `LookedAtTop` names the player; hiding the cards from the other one waits for per-player views (C10) |
 | 11-3-2 | looked-at cards stay in the deck | the 50-card count holds at every step | ✅ `Question.Search` holds a copy; the deck doesn't change until the end |
