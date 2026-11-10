@@ -231,7 +231,16 @@ def renderBattle(state: GameState, b: Battle): String =
   val foe = state.players(opponent(state.turn))
   val atk = showPower(state, state.turn, b.attacker)
   val dfn = showPower(state, opponent(state.turn), b.target)
-  s"BATTLE (${b.step} step): ${showRef(me, b.attacker)} $atk vs ${showRef(foe, b.target)} $dfn"
+  s"BATTLE (${stepName(state, b)}): ${showRef(me, b.attacker)} $atk vs ${showRef(foe, b.target)} $dfn"
+
+// The battle step as the rules name it (7-1). EndOfBattle is the engine's point after the damage: a
+// decision there comes from the Damage Step (a [Trigger], 7-1-4-1-1-2) or from what it caused (an [On K.O.]).
+def stepName(state: GameState, b: Battle): String = b.step match
+  case BattleStep.Attack      => "Attack Step"
+  case BattleStep.Block       => "Block Step"
+  case BattleStep.Counter     => "Counter Step"
+  case BattleStep.EndOfBattle =>
+    if state.pending.exists(_.isInstanceOf[Pending.LifeTrigger]) then "Damage Step" else "End of the Battle"
 
 def render(state: GameState): String =
   val acting = actingPlayer(state)

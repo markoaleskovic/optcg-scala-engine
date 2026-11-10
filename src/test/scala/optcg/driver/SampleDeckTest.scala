@@ -31,4 +31,4 @@ class SampleDeckTest extends EngineSuite:
       assert(isOver(end), s"seed $seed did not finish")
     // the deck exercises every kind of decision
     assertEquals(decisions.toSet, Set("YesNo", "ChooseTargets", "OrderTriggers", "Search", "PlaceCards",
-                                      "ChooseCards", "ChooseTrashToPlay", "ReturnDon"))
+                                      "ChooseCards", "ChooseTrashToPlay", "ReturnDon", "LifeTrigger"))

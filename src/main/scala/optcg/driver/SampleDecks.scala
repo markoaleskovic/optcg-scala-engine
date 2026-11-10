@@ -14,8 +14,8 @@ object SampleDecks:
 
   private def redChar(id: String, name: String, cost: Int, power: Int, counter: Int = 0,
                       keywords: Set[Keyword] = Set.empty, abilities: List[Ability] = Nil,
-                      permanents: List[Permanent] = Nil): Character =
-    Character(id, name, Set(Color.Red), cost, power, counter, keywords, abilities, permanents)
+                      permanents: List[Permanent] = Nil, trigger: Option[Effect] = None): Character =
+    Character(id, name, Set(Color.Red), cost, power, counter, keywords, abilities, permanents, trigger = trigger)
 
   // Gives a card its type line and attributes
   extension (c: Character)
@@ -30,15 +30,16 @@ object SampleDecks:
     Target.Choose(CardFilter(side, kinds, where), 1, upTo = true)
 
   val pool: List[Character] = List(
-    redChar("R-01", "Deckhand",   1, 2000, 1000).is(StrawHatCrew)(Strike),
+    redChar("R-01", "Deckhand",   1, 2000, 1000, trigger = Some(Effect.PlayThis)).is(StrawHatCrew)(Strike),
     redChar("R-02", "Lookout",    1, 1000, keywords = Set(Keyword.Blocker),
             abilities = List(Ability(Timing.OnPlay, Effect.Draw(1), List(Condition.CountAtLeast(CardFilter(Side.Yours), 3)))))
       .is(StrawHatCrew)(Ranged),
-    redChar("R-03", "Scout",      1, 2000, keywords = Set(Keyword.Rush)).is(Supernovas)(Slash),
+    redChar("R-03", "Scout",      1, 2000, keywords = Set(Keyword.Rush), trigger = Some(Effect.Draw(1))).is(Supernovas)(Slash),
     redChar("R-04", "Brawler",    2, 3000, 1000,
             permanents = List(Permanent(PermanentEffect.Power(Target.This, 1000), List(Condition.DonAtLeast(1), Condition.YourTurn))))
       .is(StrawHatCrew, Supernovas)(Strike),
-    redChar("R-05", "Cook",       2, 3000, 2000, abilities = List(thisBattle(Timing.OnOpponentsAttack, 1000, Target.YourLeader)))
+    redChar("R-05", "Cook",       2, 3000, 2000, abilities = List(thisBattle(Timing.OnOpponentsAttack, 1000, Target.YourLeader)),
+            trigger = Some(Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle)))
       .is(StrawHatCrew)(Strike),
     redChar("R-06", "Navigator",  2, 3000, abilities = List(Ability(Timing.OnPlay, Effect.Draw(1)))).is(StrawHatCrew)(Special),
     redChar("R-07", "Gunner",     3, 4000, 1000, abilities = List(
@@ -80,6 +81,29 @@ object SampleDecks:
       .is(Navy)(Special, Wisdom)
   )
 
-  // The expensive and the strongest cards × 2, the other 14 × 3: 4 × 2 + 14 × 3 = 50
-  private val twoCopies = Set("R-11", "R-13", "R-16", "R-17")
-  val red: Deck = Deck(leader, pool.flatMap(c => List.fill(if twoCopies(c.id) then 2 else 3)(c)))
+  // 4f: Events ([Main], [Counter], adding DON!!) and a Stage, most with a [Trigger]
+  val events: List[Event] = List(
+    Event("E-01", "Rally", Set(Color.Red), cost = 1, types = List(StrawHatCrew),
+          abilities = List(Ability(Timing.Main, Effect.All(List(Effect.Draw(1), Effect.AddDon(1, rested = true))))),
+          trigger = Some(Effect.ActivateThisMain)),
+    Event("E-02", "Parry", Set(Color.Red), cost = 1, types = List(StrawHatCrew),
+          abilities = List(Ability(Timing.Counter, Effect.PowerMod(upTo1(Side.Yours, Set(Kind.Leader, Kind.Character)), 3000,
+                                                                   Duration.ThisBattle))),
+          trigger = Some(Effect.KO(upTo1(Side.Opponents, where = List(Predicate.CostAtMost(2)))))),
+    Event("E-03", "Broadside", Set(Color.Red), cost = 3, types = List(Supernovas),
+          abilities = List(Ability(Timing.Main, Effect.KO(upTo1(Side.Opponents, where = List(Predicate.CostAtMost(4)))),
+                                   cost = List(Cost.TrashFromHand(1)))))
+  )
+  val stages: List[Stage] = List(
+    Stage("S-01", "Flagship", Set(Color.Red), cost = 1, types = List(StrawHatCrew),
+          abilities = List(Ability(Timing.ActivateMain,
+            Effect.PowerMod(upTo1(Side.Yours, where = List(Predicate.HasType(StrawHatCrew))), 1000, Duration.ThisTurn),
+            cost = List(Cost.RestThis))),
+          trigger = Some(Effect.PlayThis))
+  )
+
+  // 22 card numbers: the cheap staples and Parry × 3, everything else × 2: 6 × 3 + 16 × 2 = 50
+  private val threeCopies = Set("R-01", "R-05", "R-06", "R-09", "R-14", "E-02")
+  // widen the first list, so ++ keeps the deck's union type instead of the common supertype Card
+  private val cards: List[DeckCard] = (pool: List[DeckCard]) ++ events ++ stages
+  val red: Deck = Deck(leader, cards.flatMap(c => List.fill(if threeCopies(c.id) then 3 else 2)(c)))

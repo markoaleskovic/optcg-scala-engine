@@ -143,3 +143,11 @@ class RenderTest extends EngineSuite:
       abilities = List(Ability(Timing.Main, Effect.Draw(2))), trigger = Some(Effect.ActivateThisMain))
     assertEquals(cardText(c), List("[Trigger] Play this card."))
     assertEquals(cardText(e), List("[Main] Draw 2 cards.", "[Trigger] Activate this card's [Main] effect."))
+
+  test("the battle header names the step as the rules do"):
+    val tr = Character("TR", "Lucky", Set(Color.Red), cost = 1, power = 1000, trigger = Some(Effect.Draw(1)))
+    val atk = Character("ATK", "Attacker", Set(Color.Red), cost = 4, power = 6000)
+    val s0 = run(midGame(p1 = player(board = List(inPlay("p1a", card = atk))), p2 = player().copy(life = List(tr))),
+                 Action.Attack(CardRef.Char("p1a"), CardRef.Leader))
+    assert(render(s0).contains("BATTLE (Counter Step)"))
+    assert(render(run(s0, Action.NoCounter)).contains("BATTLE (Damage Step)")) // the [Trigger] question
