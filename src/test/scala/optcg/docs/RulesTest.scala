@@ -8,10 +8,11 @@ class RulesTest extends munit.FunSuite:
 
   val readme: String = Files.readString(Path.of("README.md"))
 
-  // Every rule number cited in code, tests or comments under src/: "7-1-4-1-1-3", not "2026-11-10".
+  // Every rule number cited in code, tests or comments under src/: "7-1-4-1-1-3", not "2026-11-10",
+  // and not the end of a card number ("OP12-061") or of "[A-Z0-9]": a citation never follows a letter.
   // The optcg.docs package itself (this list, its generator and this test) isn't a citation.
   val cited: Map[String, List[String]] =
-    val number = """(?<![\d\-.])(\d{1,2}(?:-\d+)+)(?![\d-])""".r
+    val number = """(?<![\w\-.])(\d{1,2}(?:-\d+)+)(?![\d-])""".r
     val files = Files.walk(Path.of("src")).iterator.asScala
       .filter(f => f.toString.endsWith(".scala") && !f.toString.contains("/optcg/docs/")).toList
     files.flatMap(f => number.findAllMatchIn(Files.readString(f)).map(m => m.group(1) -> f.getFileName.toString))
