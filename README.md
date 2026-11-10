@@ -14,8 +14,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | about 2800 lines of engine/driver code, about 4070 lines of tests (442 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress: 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) in progress: steps 1–5 of 6 done ([Main] Events, adding DON!! from the DON!! deck; [Counter] Events; Stages; life [Trigger]; "Play this card" and "activate this card's [Main]"). |
+| Size | about 2830 lines of engine/driver code, about 4130 lines of tests (443 tests), plus about 830 lines for the rule list behind the README's rule tables (`optcg.docs`) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 in progress (4a–4f done, 4g left): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. Next: a cleanup step (no new behaviour), then 4g (card database). |
 
 ```mermaid
 flowchart LR
@@ -178,7 +178,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
 | | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `PlayStage(cardId)`, `Attack`, `AttachDon`, `Activate(ref, index)`, `ActivateEvent(cardId)`, `Counter(cardId, target)`, `Block(instanceId)`, `NoBlock`, `NoCounter`, `Yes`, `No`, `Select(owner, ref)`, `DoneSelecting`, `ResolveFirst(index)`, `Pick(index)`, `PlaceNext(index)`, `ReturnDon(from)`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
 | | `GameError.scala` | `GameError` enum |
-| `optcg.driver` | `Main.scala`, `Render.scala`, `CardText.scala`, `SampleDecks.scala` | text driver with an event log, card text built from ability data, and a legal 50-card red sample deck (18 card numbers: a card for every timing, permanent effects, and a card for each 4e feature) |
+| `optcg.driver` | `Main.scala`, `Render.scala`, `CardText.scala`, `SampleDecks.scala` | text driver with an event log, card text built from ability data, and a legal 50-card red sample deck (22 card numbers: a card for every timing, permanent effects, each 4e feature, [Main] and [Counter] Events, a Stage, and [Trigger]s) |
 | `optcg.docs` | `Rules.scala`, `RegenTables.scala` | the rule list behind every rule table in this README (`Rule` rows with a `Status` and `Phase` enum: what each rule says, what it means for the engine, whether and how it's implemented) and `regenTables`, which rewrites those tables from it. Not part of the engine; `project.scala` pins the driver as the main class so `scala-cli run .` still plays |
 
 ---
@@ -947,6 +947,17 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Phase 4f step 6: 4f cards in the sample deck (`9464085`)
+**What:** the driver's sample deck uses every 4f feature, so they can be played by hand. 443 tests. **This completes 4f.**
+**How:**
+- New cards: Rally ([Main] draw and add a rested DON!!; [Trigger] activates its [Main]), Parry ([Counter] +3000; [Trigger] K.O. a cost-2-or-less Character), Broadside ([Main] "You may trash 1:" K.O. a cost-4-or-less Character), the Stage Flagship (rest it: a {Straw Hat Crew} Character +1000; [Trigger] play it), and [Trigger]s on Deckhand (play itself), Scout (draw) and Cook (Leader +1000 this battle). 22 card numbers, 6 × 3 and 16 × 2, still 50.
+- `SampleDeckTest` now requires all nine kinds of decision, the [Trigger] question included. In its 15 games Events are used 56 times (16 as counters), Flagship is played 20 times and activated 45 times, and every [Trigger] card is answered both Yes and No.
+- Three full driver games with random input (seeds 3, 7, 11) finish with a winner and never print the driver's "BUG" line (a listed action rejected).
+- From that run: the battle header showed the engine's internal "EndOfBattle step" during a [Trigger] question. It now uses the rules' names (Attack Step, Block Step, Counter Step, Damage Step, End of the Battle).
+
+### Phase 4f in summary
+Every card category is playable now. [Main] Events are used from the hand in the Main Phase, [Counter] Events by the defender in the Counter Step, both by paying DON!! and trashing the card before the effect (2-7-3). Stages go to their own area, one at a time, and their text only works there. Life cards with [Trigger] pause damage with a question; a revealed card is in no area while its [Trigger] resolves, then trashed, unless it plays itself or activates its own [Main]. Effects can add DON!! from the DON!! deck. Along the way: an `if`/`else` that treated a Stage as a Character was found by a property test and replaced by an exhaustive match (and two similar `if`s on zones), a third special-deck property was added because random games never reached paused damage, and the README's rule tables got a typed source in Scala with a test that every cited rule has a row. 4f added 67 tests (376 → 443); 48 planted bugs were all caught, one of them only after a new test.
+
 ### Phase 4e in summary
 Abilities can now cost something: rest this card, ① (rest DON!!), DON!! −X (the player picks where each DON!! comes from) and trashing from hand (8-3-1). An unpayable cost means the ability doesn't activate, and a cost is always paid in full, in order, before the effect. [Once Per Turn] is tracked per card instance and ability, and only counts once the ability is really activated (10-2-13). [Activate: Main] abilities are Main phase actions, listed only when they can be used. Effects can work on the deck and hand: search the top cards (looked-at cards stay in the deck until the effect is done, and the owner orders what goes to the bottom one card at a time), trash from the top, choose cards from a hand or the trash, and play Characters from the hand or trash, including on a full board. 4e added 77 tests (299 → 376). 45 planted bugs were all caught; two of them only after a new test was written (the swarm property in step 3, the direct activation check in step 5).
 
@@ -1088,8 +1099,8 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `DeterminismTest` | 8 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change, a board-flooding deck reaches full-board plays and keeps every rule, a deck of [Trigger]s and Double Attack reaches paused damage and keeps every rule |
 | `EventTest` | 6 | new turn (start, draw, DON!!), DON!! cap, first turn, leader damage with Double Attack, Banish, 1 and 0 life |
 | `RulesTest` (`optcg.docs`) | 5 | every cited rule number has a row, the README's rule tables are up to date, rows are well-formed, "a to b" ranges, no raw `<Tag>` text or single `~` in the README |
-| `RenderTest` (`optcg.driver`) | 17 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text, hand and trash text, play-by-effect text, cost text, [Once Per Turn] text, [Activate: Main] text and action, Event and add-DON!! text, [Counter] text and the defender's action, Stage text, action, board line and log, [Trigger] text, question and answers, [Trigger] card-effect text |
-| `SampleDeckTest` (`optcg.driver`) | 2 | the sample deck is legal; random games with it finish cleanly and reach all eight kinds of decision |
+| `RenderTest` (`optcg.driver`) | 18 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text, hand and trash text, play-by-effect text, cost text, [Once Per Turn] text, [Activate: Main] text and action, Event and add-DON!! text, [Counter] text and the defender's action, Stage text, action, board line and log, [Trigger] text, question and answers, [Trigger] card-effect text, battle step names |
+| `SampleDeckTest` (`optcg.driver`) | 2 | the sample deck is legal; random games with it finish cleanly and reach all nine kinds of decision |
 | `CardTextTest` (`optcg.driver`) | 6 | card text for abilities, combined effects, permanent effects, leaders, the type line and attributes |
 | `IdentityTest` | 12 | the six attributes, unique type labels that round-trip, unknown labels rejected, [Name] / partial name / {Type} / partial type / `<Attribute>` with case-sensitivity, Events and Stages, the typo check |
 
@@ -1120,7 +1131,6 @@ Checked against the official *Comprehensive Rules*.
 
 | # | Rule | Engine today | Official |
 |---|---|---|---|
-| R7 | Events and Stages | exist in the model but can't be played. They're dead cards if put in a deck | playable with their effects (4f) |
 | R8 | Leaving in the Block Step (7-1-2-3) | if an [On Block] effect removes the attacker or the target, the Counter Step is still offered; the battle then ends there without damage (7-1-3-1-3) | straight to the End of the Battle, with no Counter Step |
 
 Fixed in `7502ea9`:
@@ -1133,6 +1143,12 @@ Fixed in `7502ea9`:
 | R5 | First player (5-2-1-4) | a seeded coin flip; the winner chooses `GoFirst` or `GoSecond` before hands are drawn |
 | R6 | Counter target (7-1-3-1-1) | `Counter(id, target)` boosts your Leader or any one of your Characters for the battle, and `powerOf` includes it |
 | — | Life order (5-2-1-7) | the top card of the deck goes to the bottom of the life area |
+
+Fixed in 4f (`e9bd4bf` to `24f07b7`):
+
+| # | Rule | Fix |
+|---|---|---|
+| R7 | Events and Stages (2-2-5, 2-2-6) | [Main] and [Counter] Events are activated from the hand (`ActivateEvent`), Stages are played to the Stage area (`PlayStage`), and all three card categories can have a [Trigger] |
 
 Fixed in `d816d83`:
 
@@ -1294,11 +1310,11 @@ stateDiagram-v2
 | **4c** ✅ | Triggered abilities with **no choices** ([On Play] draw, [When Attacking] +1000), plus permanent power effects | see [4c in detail](#4c-in-detail) | Modifiers with durations (done: step 1). Pausable phases (C1) are **not** needed yet and move to 4d. | see the plan |
 | **4d** ✅ | **Choices**: "you may …", "K.O. up to 1 …", chosen targets on either side, the order of simultaneous triggers | see [4d in detail](#4d-in-detail) | `Pending` with a continuation; pausable phases and battle steps (C1); owner-aware helpers (C5) | see the plan |
 | **4e** ✅ | **Costs, once per turn, [Activate: Main], deck and hand effects** | see [4e in detail](#4e-in-detail) | Instance ids outside the board (C4) only if a cost needs them | see the plan |
-| **4f** ⏳ | **Events**, **Stages**, life **[Trigger]** | see [4f in detail](#4f-in-detail) | a place for a card that's in no area (10-1-5-3); damage that can pause | see the plan |
+| **4f** ✅ | **Events**, **Stages**, life **[Trigger]** | see [4f in detail](#4f-in-detail) | a place for a card that's in no area (10-1-5-3); damage that can pause | see the plan |
 | **Cleanup** | **No new behaviour:** C13–C15 and a review of the rest of the code | see [Code-level issues](#code-level-issues) | none | the existing property tests and planted bugs |
 | **4g** | **Card database and loader** | start with hand-written cards in a Scala `CardDb` object (no dependency). Later, a JSON file read with a library at the edge (driver). The engine only ever receives `Deck` values, validated into `ValidDeck` (R4). Deck-construction text (5-1-2-4) plugs into `maxCopies`. | none | each real card's abilities against its text. Deck validation. |
 
-4a–4e are done, plus card identity (types and attributes). **4f is next.**
+4a–4f are done, plus card identity (types and attributes). **The cleanup step is next** (see [Code-level issues](#code-level-issues)), then 4g.
 
 ### 4c in detail
 
@@ -1452,7 +1468,7 @@ stateDiagram-v2
 | 3 | **Stages:** the Stage area, `PlayStage`, replacing (3-8-5-1), `CardRef.Stage`, refresh, Stage abilities and permanent effects | ✅ `6197434` |
 | 4 | **Life [Trigger]:** damage one card at a time, the question, the card outside every zone, Banish, Double Attack asking twice in order, 8-6-2 | ✅ `003fe37` |
 | 5 | **[Trigger] effects that use the card:** "Play this card", "activate this card's [Main]" | ✅ `24f07b7` |
-| 6 | **Decks, driver, README:** Events, a Stage and [Trigger] cards in the sample and random-playout decks, `candidateActions`, prompts and card text | next |
+| 6 | **Decks, driver, README:** Events, a Stage and [Trigger] cards in the sample and random-playout decks, `candidateActions`, prompts and card text | ✅ `9464085` |
 
 **Not in 4f:** effect damage ("deal 1 damage") and its [Trigger]; replacement effects (8-1-3-4); the "when you activate an Event" timing itself (only the event is emitted); [Rush: Character] (10-1-6-1); R8 (7-1-2-3).
 
