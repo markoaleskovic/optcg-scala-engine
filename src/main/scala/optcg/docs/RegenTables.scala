@@ -1,0 +1,69 @@
+package optcg.docs
+
+import java.nio.file.{Files, Path}
+
+// Rewrites every rule table in README.md from `rules` (Rules.scala):
+// - each per-phase table (the table right after its Phase.heading line)
+// - the mark counts and the chapter tables of "All rules" (from "### Chapter 1: " to the end)
+// The rest of the README is untouched, and running it twice changes nothing.
+//   scala-cli run . --main-class optcg.docs.regenTables
+@main def regenTables(): Unit =
+  val path = Path.of("README.md")
+  val readme = Files.readString(path)
+  regenerate(readme) match
+    case Left(problem)   => println(s"README.md not changed: $problem")
+    case Right(updated) =>
+      Files.writeString(path, updated)
+      println(s"${rules.size} rules; README.md tables ${if updated == readme then "already up to date" else "regenerated"}")
+
+// The README with its rule tables rebuilt, or why it can't be (a heading the tables hang off is missing)
+def regenerate(readme: String): Either[String, String] =
+  val headings = Phase.values.toList.flatMap(p => p.heading.map(_ -> p))
+  val withPhaseTables = headings.foldLeft[Either[String, String]](Right(readme)) {
+    case (Right(text), (heading, phase)) => replaceTableAfter(text, heading + "\n\n", phaseTable(phase))
+    case (problem, _)                    => problem
+  }
+  for
+    text   <- withPhaseTables
+    counts <- replaceBetween(text, "| Mark | Meaning | Rows |", "\n\nTests name the rule", markCounts)
+    start  <- Option(counts.indexOf("### Chapter 1: ")).filter(_ >= 0).toRight("no \"### Chapter 1: \" heading")
+  yield counts.take(start) + chapterTables
+
+private def cell(text: String): String = if text.isEmpty then "—" else text
+
+def phaseTable(phase: Phase): String =
+  val rows = rules.filter(_.phases.contains(phase)).map(r => s"| ${r.numbers} | ${r.says} | ${cell(r.means)} |")
+  ("| Rule | Says | What it means for the engine |" :: "|---|---|---|" :: rows).mkString("\n")
+
+def markCounts: String =
+  def count(s: Status) = rules.count(_.status == s)
+  List(
+    "| Mark | Meaning | Rows |", "|---|---|---:|",
+    s"| ${Status.Done.mark} | implemented | ${count(Status.Done)} |",
+    s"| ${Status.Partial.mark} | partly implemented or simplified (the cell says what's missing) | ${count(Status.Partial)} |",
+    s"| ${Status.Planned.mark} | planned (the cell says when) | ${count(Status.Planned)} |",
+    s"| ${Status.NotPlanned.mark} | not implemented and not planned yet | ${count(Status.NotPlanned)} |"
+  ).mkString("\n")
+
+def chapterTables: String =
+  rules.groupBy(_.chapter).toList.sortBy(_._1).map { (chapter, rows) =>
+    (s"### Chapter $chapter: ${chapters(chapter)}" :: "" ::
+      "| Rule | Says | What it means for the engine | Implemented? |" :: "|---|---|---|---|" ::
+      rows.map(r => s"| ${r.numbers} | ${r.says} | ${cell(r.means)} | ${r.status.mark} ${r.how} |")).mkString("\n")
+  }.mkString("", "\n\n", "\n")
+
+// Replace the table (consecutive lines starting with "|") right after `marker`
+private def replaceTableAfter(text: String, marker: String, table: String): Either[String, String] =
+  val at = text.indexOf(marker)
+  if at < 0 || text.indexOf(marker, at + 1) >= 0 then Left(s"heading not found exactly once: ${marker.trim}")
+  else
+    val start = at + marker.length
+    val oldTable = text.drop(start).linesIterator.takeWhile(_.startsWith("|")).mkString("\n")
+    Right(text.take(start) + table + text.drop(start + oldTable.length))
+
+// Replace from `from` (included) up to `until` (kept)
+private def replaceBetween(text: String, from: String, until: String, replacement: String): Either[String, String] =
+  val i = text.indexOf(from)
+  val j = if i < 0 then -1 else text.indexOf(until, i)
+  if i < 0 || j < 0 then Left(s"\"$from\" ... \"$until\" not found")
+  else Right(text.take(i) + replacement + text.drop(j))
