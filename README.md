@@ -961,6 +961,14 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Cleanup step 5: `TargetedEffect` (`75d4d1e`)
+**What:** the effects that apply to chosen cards in play are their own type. No behaviour change: 40 random games (9,177 steps) give the same events at every step and the same final states before and after.
+**How:**
+- `type TargetedEffect = Effect.PowerMod | Effect.KO | Effect.Rest | Effect.ReturnToHand` is a Scala 3 union type: "one of these four". No new class and no change to card data, but `applyTo`, `withTargets`, `finishChoice` and `Question.ChooseTargets` accept only those four, so their matches cover exactly four cases. The 13-case "these have no targets" list in `applyTo` is gone.
+- The target had two sources: `resolve` passed each effect and, separately, the target inside it. `withTargets` now reads it from the effect (`targetOf`).
+- The compiler still guards it: removing a case from `applyTo`, or the `TargetedEffect` case from `resolve`, gives a warning naming the missing cases.
+- Three planted bugs were caught: K.O. aiming at the wrong target, "during this battle" power outside a battle, Rest doing nothing.
+
 ### Cleanup step 4: validation once (`d76d7ca`)
 **What:** paying a card from the hand, the action lists and the "wrong moment" errors each have one source. No behaviour change, checked beyond the tests: every error for 351,265 (state, action) pairs from random games, and every `legalActions` list in 5,615 states, are identical before and after.
 **How:**
@@ -1245,8 +1253,8 @@ Fixed in `d816d83`:
 | 2 | **Shared members on `Card`** | `abilities`, `permanents`, `trigger`, cost on the trait (defaults for kinds without them): `triggerOf`, `costOf` and friends become field reads, `cardText` one expression | 30–40 | low | ✅ `1ec2d4e` (−15 lines) |
 | 3 | **`Pending(decider, question, rest)`, `Selection[A]`, `ask`** (C13) | `decider` / `andThen`, the six copies of the "pick a few" checks, the 17 `copy(pending = …)` | 60–80 | medium | ✅ `a7ae573` (−20 lines) |
 | 4 | **Validation once** (C14) | one `payFromHand`, action lists built from the same check `step` uses, one `wrongMoment(state, action)` | 40–60 | medium | ✅ `d76d7ca` (+12 lines, see below) |
-| 5 | **`TargetedEffect`** | the 13-case list in `applyTo`; `ChooseTargets` only holds effects that can target | 20–30 | low | next |
-| 6 | **Generic `InPlay[C]`** for the Leader, Characters and the Stage | about 20 three-case lookups become one `inPlay(p, ref)` and one `updateInPlay`; a new kind of card in play touches 2 functions instead of 22 | 70–100 | high: 13 test files use the Leader's fields | |
+| 5 | **`TargetedEffect`** | the 13-case list in `applyTo`; `ChooseTargets` only holds effects that can target | 20–30 | low | ✅ `75d4d1e` |
+| 6 | **Generic `InPlay[C]`** for the Leader, Characters and the Stage | about 20 three-case lookups become one `inPlay(p, ref)` and one `updateInPlay`; a new kind of card in play touches 2 functions instead of 22 | 70–100 | high: 13 test files use the Leader's fields | next |
 | 7 | **Split `Engine.scala`** (C15) | dispatch, battle, playing and power in their own files; `updatePlayer` / `opponent` out of `Phases.scala` | 0 (moves) | low | |
 
 The goal is one source of truth for each rule and each kind of thing, so a new kind of card, question or targeted effect touches one place. Fewer lines are a side effect, not the aim; a step may even add a few.
