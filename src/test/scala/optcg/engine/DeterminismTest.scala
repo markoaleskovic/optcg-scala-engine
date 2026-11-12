@@ -132,12 +132,14 @@ class DeterminismTest extends EngineSuite:
               case GameEvent.TrashedFromDeck(`id`, cs) => cs.size
               case GameEvent.CardsMoved(`id`, cs, Zone.DeckTop, _)           => cs.size
               case GameEvent.CardsMoved(`id`, cs, _, Destination.DeckBottom) => -cs.size
+              case GameEvent.MovedFromField(`id`, _, Destination.DeckBottom, _) => -1
             }.sum
             val lifeLost = o.events.collect {
               case GameEvent.LeaderDamaged(`id`, n, _) => n
               case GameEvent.TriggerRevealed(`id`, _)  => 1 // leaves the life area for no area
               case GameEvent.CardsMoved(`id`, cs, Zone.Life, _)               => cs.size
               case GameEvent.CardsMoved(`id`, cs, _, Destination.LifeTop(_))  => -cs.size
+              case GameEvent.MovedFromField(`id`, _, Destination.LifeTop(_), _) => -1
             }.sum
             val donAdded = o.events.collect {
               case GameEvent.DonAdded(`id`, n, _) => n

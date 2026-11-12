@@ -10,6 +10,10 @@ enum GameEvent:
   case AttackDeclared(player: PlayerId, attacker: CardRef, target: CardRef) // refs from each side's view
   case Blocked(player: PlayerId, instanceId: String)
   case CharacterKOd(owner: PlayerId, card: CardInPlay) // the card as it was on the field (10-2-17-1)
+  // a replacement effect sent a card from the field somewhere else (8-1-3-4): `kod` if it was a K.O.
+  // (still K.O.'d, 10-2-1, but [On K.O.] doesn't activate outside the open trash, 8-4-5). It was in play,
+  // so it's named.
+  case MovedFromField(owner: PlayerId, card: InPlay[Card], to: Destination, kod: Boolean)
   case EndPhase(player: PlayerId)                      // `player`'s End Phase has started (6-6)
   case TurnStarted(player: PlayerId, turnCount: Int)   // Refresh Phase of a new turn (6-2)
   // DON!! from the DON!! deck: in the DON!! Phase (6-4, active) or by an effect, only if any were added

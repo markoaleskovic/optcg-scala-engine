@@ -179,6 +179,14 @@ def describeEvent(after: PlayerView, e: GameEvent): String =
     case GameEvent.CardSetActive(owner, ref)      => s"$owner's ${name(owner, ref)} is set active"
     case GameEvent.DonGiven(p, to, n)             => s"$p gives $n rested DON!! to ${name(p, to)}"
     case GameEvent.DonSetActive(p, n)             => s"$p sets $n DON!! active"
+    case GameEvent.MovedFromField(owner, c, to, kod) =>
+      val where = to match
+        case Destination.Hand        => "to their hand"
+        case Destination.Trash       => "to the trash"
+        case Destination.DeckBottom  => "to the bottom of their deck"
+        case Destination.LifeTop(up) => s"to the top of their Life${if up then ", face-up" else ""}"
+        case Destination.Field(_)    => "nowhere"
+      s"$owner's ${c.card.name} [${c.instanceId}]${if kod then " is K.O.'d and" else ""} goes $where instead"
     case GameEvent.GameStarting(c)                => s"$c chose the turn order; \"At the start of the game\" effects activate"
     case GameEvent.StagePlayed(p, id, replaced)   =>
       s"$p plays ${name(p, CardRef.Stage(id))}" + replaced.fold("")(old => s", trashing ${old.name}")

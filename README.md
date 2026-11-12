@@ -2086,6 +2086,7 @@ enum PendingView:
 | 6-5-1 | "at the start of the Main Phase" effects activate | a new timing at the start of the Main Phase |
 | 7-1-5-2 | "at the end of the battle" and "if this … battles" effects activate | a new timing at the End of the Battle |
 | 8-1-3-3-5 | the order permanent effects are applied in when they affect each other | — |
+| 8-1-3-4 to 8-1-3-4-7 | replacement effects ("instead") | must act before an event happens, not after |
 | 8-4-5 | auto effects on a card moving to an area only activate if that area is open | matters once there are "when a card is trashed"-style timings |
 
 The order follows the dependencies: durations (3) come before the timings that end them (4), statuses before the effects that set them, and replacement effects (9) and effects on effects (10) last, since they act on everything before them.
@@ -2132,10 +2133,10 @@ Every numbered rule of the Comprehensive Rules v1.2.1, by chapter (see [Rule ref
 
 | Mark | Meaning | Rows |
 |---|---|---:|
-| ✅ | implemented | 203 |
-| ⚠️ | partly implemented or simplified (the cell says what's missing) | 2 |
+| ✅ | implemented | 205 |
+| ⚠️ | partly implemented or simplified (the cell says what's missing) | 1 |
 | ⏳ | planned (the cell says when) | 0 |
-| ❌ | not implemented and not planned yet | 5 |
+| ❌ | not implemented and not planned yet | 4 |
 | ➖ | nothing to implement: a heading, a definition, or something that doesn't affect play | 7 |
 
 Tests name the rule they check in most cases (`grep -rn "7-1-2-1" src/test` finds them); the basic setup, turn and combat rules are covered by `SetupTest`, `TurnTest`, `DonTest`, `CombatTest` and `DeckTest` without always citing the number.
@@ -2247,7 +2248,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 4-5 to 4-5-3 | drawing: the top card of the deck to the hand, unrevealed, X times; 0 does nothing | — | ✅ `draw`, `Effect.Draw`; `CardsDrawn` gives only the count |
 | 4-5-4 to 4-5-4-3, 4-8-2 | "draw up to X cards": the player may stop after each card | a question per card, like adding DON!! "up to" | ✅ `Effect.Draw(n, upTo = true)`: a "you may" before each card; nothing is asked once the deck is empty |
 | 4-6-1 | damage can also be dealt by an effect | effect damage goes through the same life-card processing, [Trigger] included | ✅ `Effect.DealDamage`: `takeLife` as in battle, [Trigger] included; at 0 Life the damaged player loses (9-2-1-1); the rest of the effect stays its controller's (`Effect.Resume`) |
-| 4-6, 4-6-2 to 4-6-3-1 | damage moves the top life card once per point; a life card with [Trigger] taken this way may activate it, unless it can't go to the hand | a question for every life card, with a [Trigger] or not, so a pause doesn't give the card away (C10); "activate" only for a card with one | ✅ `Question.LifeCard` (4f step 4; every card since Phase 5 step 1); no effect stops a life card going to the hand yet |
+| 4-6, 4-6-2 to 4-6-3-1 | damage moves the top life card once per point; a life card with [Trigger] taken this way may activate it, unless it can't go to the hand | a question for every life card, with a [Trigger] or not, so a pause doesn't give the card away (C10); "activate" only for a card with one | ✅ `Question.LifeCard` (4f step 4; every card since Phase 6 step 1); no effect or replacement stops a Life card going to the hand yet (replacements cover K.O.s and removals), so 4-6-3-1 can't come up |
 | 4-7, 4-7-1 | playing a card: paying its cost and activating or playing it from the hand | — | ✅ `payFromHand` (Characters, Stages, Events) |
 | 4-7-2 | "cannot be played" means it can't be paid for and played from the hand | — | ✅ `Effect.ForbidPlayer` with `PlayerCant.PlayCards`; `payFromHand` refuses it (`GameError.CantBePlayed`), so it's never a legal action; playing by an effect without paying isn't affected |
 | 4-8, 4-8-1 | "up to X": choose between 0 and X right before the effect is processed | — | ✅ `Selection` with min 0, asked while the effect resolves |
@@ -2332,7 +2333,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 8-1-3-3 to 8-1-3-3-2, 8-1-3-3-4 | permanent effects apply while valid, some only with conditions | calculated in `powerOf` from both players' cards | ✅ `permanentPower` |
 | 8-1-3-3-3 | "under the rules" permanent effects work even from a secret area | — | ⚠️ only deck-construction text (`DeckRule`, 5-1-2-4); other "under the rules" effects aren't supported |
 | 8-1-3-3-5 | the order permanent effects are applied in when they affect each other | — | ✅ `permanentsApplied`: the turn player's effects, then the other player's, each reading the others' results, repeated until nothing changes; an effect never reads its own result, so a single self-referring effect settles (read literally, step III would never end for one) |
-| 8-1-3-4 to 8-1-3-4-7 | replacement effects ("instead") | must act before an event happens, not after | ❌ not started |
+| 8-1-3-4 to 8-1-3-4-7 | replacement effects ("instead") | must act before an event happens, not after | ✅ `PermanentEffect.Replace` for K.O.s (in battle, by an effect, by the opponent's effect) and removals by the opponent's effect; every K.O. and return goes through `happen`: only possible ones offered (8-1-3-4-5), the card's own first, then the turn player's, then the other's (8-1-3-4-2), declinable (8-1-3-4-1), never twice (8-1-3-4-3), carried out as the owner's (8-1-3-4-7), a return to hand replaceable in turn (8-1-3-4-6) |
 | 8-1-4 to 8-1-4-2 | continuous effects last a stated time | `Modifier(owner, target, amount, until)` | ✅ `Duration` in card text (this battle, this turn, until the start of your next turn, until the end of your opponent's next turn) becomes a fixed `Expiry` when applied (`expiryOf`); power, keywords and "can't" are all `Modifier`s |
 | 8-2, 8-2-1 to 8-2-4 | effects that make other effects valid or invalid | — | ❌ not supported |
 | 8-3, 8-3-1 | the text before ":" is the activation cost | `Ability.cost: List[Cost]` | ✅ `Costs.scala` |
@@ -2354,7 +2355,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 8-4-4-2 | from a secret area a player may choose nothing | hand and deck choices always allow 0; they're asked whenever the area has cards, even with nothing to choose (only Done), and never made for the player (C10) | ✅ `startSearch`, `startMove`, `payCost` |
 | 8-4-4-3 | no stated target: the card itself, or the effect's player | `Target.This` | ✅ `Triggers.fixedTargets` |
 | 8-4-4-4 | choosing cards from the deck: look at their faces | — | ✅ `Question.Search` shows the decider the cards looked at |
-| 8-4-5 | auto effects on a card moving to an area only activate if that area is open | matters once there are "when a card is trashed"-style timings | ⚠️ the only move timing is [On K.O.], and a K.O.'d card always goes to the open trash; once replacement effects can send it elsewhere (Phase 6 step 9), the check goes with them |
+| 8-4-5 | auto effects on a card moving to an area only activate if that area is open | matters once there are "when a card is trashed"-style timings | ✅ the only move timing is [On K.O.]; a card a replacement sends to the hand or deck instead (`MovedFromField`) doesn't activate it, one sent to the trash does |
 | 8-4-6 | an effect takes into account the continuous and permanent effects already applied | — | ✅ power and conditions are read from the state when the effect resolves (`powerOf`, `conditionMet`) |
 | 8-5 to 8-5-4 | using an Event is "card activation", not "effect activation" | an `EventActivated` event for "when you activate an Event"; the card can be used even if its effect's cost can't be paid | ✅ `EventActivated` (4f step 1); nothing listens to it yet |
 | 8-6, 8-6-1 | effects due at the same time: the turn player's first | one trigger group per player, turn player first | ✅ `collectTriggers`, `enqueue` |

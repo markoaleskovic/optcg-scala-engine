@@ -136,9 +136,10 @@ def resolveBattle(state: GameState, battle: Battle): Outcome =
       case CardRef.Leader =>
         val damage = if keywords.contains(Keyword.DoubleAttack) then 2 else 1
         damageLeader(damageDone, damage, banish = keywords.contains(Keyword.Banish))
-      case CardRef.Char(id) => // a Character that can't be K.O.'d in battle survives losing it (1-3-3)
-        if cant(state, opponent(state.turn), battle.target, Restriction.BeKOdInBattle) then Outcome(damageDone)
-        else koCharacter(damageDone, opponent(state.turn), id)
+      case CardRef.Char(id) => // K.O.'d, unless it can't be (1-3-3) or a replacement effect replaces it (8-1-3-4)
+        val defender = opponent(state.turn)
+        resolveList(damageDone, Continuation(defender, CardRef.Leader,
+          List(Effect.Happen(Happening.KO(Chosen(defender, CardRef.Char(id)), inBattle = true, None), Nil))))
       case CardRef.Stage(_) => Outcome(damageDone) // never reached: a Stage can't be attacked
     case Some((false, _)) => Outcome(damageDone) // the defender wins: nothing happens
     case None             => Outcome(damageDone) // 7-1-3-1-3: the attacker or target left the field, so no Damage Step

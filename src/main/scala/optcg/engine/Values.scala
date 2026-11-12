@@ -134,7 +134,7 @@ def permanentTarget(e: PermanentEffect): Option[Target] = e match // a match, so
   case PermanentEffect.BaseCost(t, _)            => Some(t)
   case PermanentEffect.PowerPerCount(t, _, _, _) => Some(t)
   case PermanentEffect.HandCost(_, _) | PermanentEffect.CounterBonus(_, _) | PermanentEffect.ExtraCounter(_, _) |
-       PermanentEffect.LifeValue(_) => None
+       PermanentEffect.LifeValue(_) | PermanentEffect.Replace(_) => None // a replacement names its cards in its situation
 
 // "for every `every` counted, `each`": e.g. +1000 for every 2 cards in your hand
 def perCount(look: Lookup, controller: PlayerId, count: Count, each: Int, every: Int): Int =

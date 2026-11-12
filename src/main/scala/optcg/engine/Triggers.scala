@@ -100,7 +100,7 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
          GameEvent.DonReturned(_, _) | GameEvent.EventActivated(_, _) | GameEvent.TriggerRevealed(_, _) |
          GameEvent.DeckShuffled(_) | GameEvent.Conceded(_) | GameEvent.CardSetActive(_, _) |
          GameEvent.DonGiven(_, _, _) | GameEvent.DonSetActive(_, _) | GameEvent.LookedAtLife(_, _, _) |
-         GameEvent.LifeArranged(_, _, _) |
+         GameEvent.LifeArranged(_, _, _) | GameEvent.MovedFromField(_, _, _, _) | // 8-4-5: no [On K.O.] outside the trash
          GameEvent.TriggerCardTrashed(_, _) => Nil
   }
   // a [Once Per Turn] ability already used this turn can't activate (10-2-13-3), so it isn't
@@ -291,6 +291,8 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
     val players = List(state.turn, opponent(state.turn)).filter(sidesFor(controller, whose).contains)
     resolveList(state, Continuation(controller, source, players.map(Effect.AsPlayer(_, effect))))
   case Effect.AsPlayer(player, effect) => resolve(state, player, source, effect)
+  case Effect.Happen(what, used)       => happen(state, what, used)
+  case Effect.SendFromField(card, to, kod) => sendFromField(state, card, to, kod)
   case Effect.DealDamage(whose, n) =>
     resolveList(state, Continuation(controller, source, sidesFor(controller, whose).map(Effect.DamageTo(_, n))))
   // 9-2-1-1: damage to a Leader at 0 Life is a defeat condition (decided once, when the damage is
@@ -410,11 +412,10 @@ def applyTo(state: GameState, controller: PlayerId, source: CardRef, effect: Tar
     case Effect.PowerPerCount(_, count, each, every, until) =>
       val amount = perCount(current(state), controller, count, each, every)
       modify(until)((_, _) => Some(Change.Power(amount)))
+    // one card at a time, since a replacement effect may ask (8-1-3-4); only Characters are K.O.'d (10-2-1-2)
     case Effect.KO(_) =>
-      each((s, c) => c.ref match
-        // [On K.O.] fires for the card's owner; one that can't be K.O.'d by effects stays (1-3-3)
-        case CardRef.Char(id) => if cant(s, c.owner, c.ref, Restriction.BeKOdByEffects) then Outcome(s) else koCharacter(s, c.owner, id)
-        case CardRef.Leader | CardRef.Stage(_) => Outcome(s)) // only Characters are K.O.'d (10-2-1-2)
+      val characters = targets.filter(_.ref.isInstanceOf[CardRef.Char])
+      resolveList(state, Continuation(controller, source, characters.map(c => Effect.Happen(Happening.KO(c, inBattle = false, Some(controller)), Nil))))
     case Effect.Rest(_) =>
       each((s, c) =>
         if isRested(s, c) then Outcome(s) // already rested: nothing happens (1-3-2-1)
@@ -426,10 +427,9 @@ def applyTo(state: GameState, controller: PlayerId, source: CardRef, effect: Tar
     case Effect.GiveDon(_, n, upTo) => // one target at a time, since "up to" asks; DON!! only go to a Leader or Character
       val givable = targets.filterNot(_.ref.isInstanceOf[CardRef.Stage])
       resolveList(state, Continuation(controller, source, givable.map(Effect.GiveDonTo(_, n, upTo))))
-    case Effect.ReturnToHand(_) =>
-      each((s, c) => c.ref match
-        case CardRef.Char(_) | CardRef.Stage(_) => returnToHand(s, c.owner, c.ref)
-        case CardRef.Leader => Outcome(s)) // a Leader never leaves its area (3-6-3)
+    case Effect.ReturnToHand(_) => // a Leader never leaves its area (3-6-3)
+      val movable = targets.filterNot(_.ref == CardRef.Leader)
+      resolveList(state, Continuation(controller, source, movable.map(c => Effect.Happen(Happening.Return(c, controller), Nil))))
 
 // "Up to n" of something that happens one at a time (4-8-1): a "you may" before each one, so the player
 // can stop at any count, and nothing is asked once nothing is left (`available`). `one` does it once,

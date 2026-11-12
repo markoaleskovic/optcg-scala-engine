@@ -78,6 +78,10 @@ enum Effect:
   // that player; for each player, the turn player first (1-3-10, 1-3-4)
   case By(whose: Side, effect: Effect)
   case AsPlayer(player: PlayerId, effect: Effect) // internal: By for one player
+  // internal: something that would happen to a card, which replacement effects may replace (8-1-3-4);
+  // `used`: the replacements already applied or declined for it (8-1-3-4-1, 8-1-3-4-3)
+  case Happen(what: Happening, used: List[ReplacementKey])
+  case SendFromField(card: Chosen, to: Destination, kod: Boolean) // internal: what a replacement sends there instead
   case Pay(cost: Cost)            // internal: one activation cost, as much of it as can be paid
   // "Add (up to) n DON!! cards from your DON!! deck and rest them / set them as active". As many as the
   // DON!! deck still holds. "Up to" asks once per DON!! (8-4-4-1: 0 is allowed); No stops.
@@ -211,6 +215,7 @@ enum PermanentEffect:
   case CounterBonus(where: List[Predicate], amount: Int)   // "+1000 to the Counter of ... in your hand"
   case ExtraCounter(where: List[Predicate], value: Int)    // "... in your hand have a +2000 Counter": the highest counter applies
   case LifeValue(amount: Int)                              // "your Life value is +1": greater than printed, never less
+  case Replace(r: Replacement)                             // a replacement effect (8-1-3-4), available while it's valid
 
 case class Permanent(effect: PermanentEffect, conditions: List[Condition] = Nil)
 
@@ -219,6 +224,29 @@ enum TriggerSource:
   case InPlay(ref: CardRef) // must still be in play when it activates (8-1-3-1-3)
   case KOd(card: CardInPlay) // [On K.O.]: activated on the field with this snapshot, resolves from the trash (10-2-17-1)
   case Delayed(ref: CardRef) // a delayed effect (Effect.Later) from this card; it happens even if the card left
+
+// A replacement effect (8-1-3-4, "instead"): when `when` would happen, `instead` happens instead.
+// `optional`: "you may ... instead": the player may decline (8-1-3-4-1).
+case class Replacement(when: Situation, instead: Instead, optional: Boolean = true)
+
+enum Situation:
+  case KOd(target: Target, cause: KOCause)  // "if <target> would be K.O.'d [in battle / by an effect / by your opponent's effect]"
+  case RemovedByOpponent(target: Target)    // "would be removed from the field by your opponent's effect": K.O.'d or returned by one
+
+enum KOCause:
+  case Any, Battle, Effect, OpponentsEffect
+
+enum Instead:
+  case Pay(costs: List[Cost])   // "you may trash 1 card from your hand instead": it doesn't happen; only if it can be paid (8-1-3-4-5)
+  case SendTo(to: Destination)  // "place it at the bottom of the owner's deck instead": the card goes there
+
+// What would happen to a card in play, as replacement effects see it
+enum Happening:
+  case KO(card: Chosen, inBattle: Boolean, by: Option[PlayerId]) // `by`: the effect's controller (None in battle)
+  case Return(card: Chosen, by: PlayerId)                         // returned to its owner's hand by an effect
+
+// One replacement effect, as available now: whose, from which card
+case class ReplacementKey(owner: PlayerId, source: CardRef, r: Replacement)
 
 // One option of a ChooseOne: an effect, labelled with its number when the choice is a number (1-3-5)
 case class ChoiceOption(number: Option[Int], effect: Effect)

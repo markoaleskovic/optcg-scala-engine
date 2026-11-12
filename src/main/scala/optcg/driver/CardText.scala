@@ -261,6 +261,9 @@ def showEffect(e: Effect, self: String): String = e match
       case Side.Opponents => s"Your opponent: ${showEffect(effect, self)}"
       case Side.Either    => s"Each player, the turn player first: ${showEffect(effect, self)}"
   case Effect.AsPlayer(_, effect)             => showEffect(effect, self)
+  case Effect.Happen(Happening.KO(_, _, _), _) => "Don't replace it: it's K.O.'d."
+  case Effect.Happen(Happening.Return(_, _), _) => "Don't replace it: it returns to its owner's hand."
+  case Effect.SendFromField(_, to, _)          => s"Instead, ${sendWords(to)}."
   case Effect.LookAtLife(whose, n)            =>
     val of = if whose == Side.Opponents then "your opponent's" else "your"
     s"Look at $n card${if n == 1 then "" else "s"} from the top of $of Life cards and place ${if n == 1 then "it" else "them"} at the top or bottom of the Life cards in any order."
@@ -337,6 +340,29 @@ def showAbility(a: Ability, self: String): String =
 // "①" .. "⑩" for resting DON!! (8-3-1-5)
 def donSymbol(n: Int): String = if n >= 1 && n <= 10 then ('\u2460' + n - 1).toChar.toString else s"($n)"
 
+// "If this Character would be K.O.'d by your opponent's effect, you may trash 1 card from your hand instead."
+def showReplacement(r: Replacement, self: String): String =
+  val situation = r.when match
+    case Situation.KOd(t, cause) =>
+      val how = cause match
+        case KOCause.Any             => ""
+        case KOCause.Battle          => " in battle"
+        case KOCause.Effect          => " by an effect"
+        case KOCause.OpponentsEffect => " by your opponent's effect"
+      s"${lowerFirst(showTarget(t, self))} would be K.O.'d$how"
+    case Situation.RemovedByOpponent(t) => s"${lowerFirst(showTarget(t, self))} would be removed from the field by your opponent's effect"
+  val instead = r.instead match
+    case Instead.Pay(costs) => costs.map(showCost(_, self)).mkString(" and ")
+    case Instead.SendTo(to) => sendWords(to)
+  s"If $situation, ${if r.optional then "you may " else ""}$instead instead."
+
+def sendWords(to: Destination): String = to match
+  case Destination.Hand           => "return it to its owner's hand"
+  case Destination.Trash          => "trash it"
+  case Destination.DeckBottom     => "place it at the bottom of its owner's deck"
+  case Destination.LifeTop(up)    => s"add it to the top of its owner's Life cards${if up then " face-up" else ""}"
+  case Destination.Field(_)       => "leave it on the field"
+
 def showCost(c: Cost, self: String): String = c match
   case Cost.RestThis              => s"rest ${lowerFirst(self)}"
   case Cost.RestDon(n)            => donSymbol(n)
@@ -358,6 +384,7 @@ def showPermanent(p: Permanent, self: String): String =
       s"The ${showDeckCards(where, plural = true)} in your hand get +$amount to their Counter."
     case PermanentEffect.ExtraCounter(where, v) => s"The ${showDeckCards(where, plural = true)} in your hand have a +$v Counter."
     case PermanentEffect.LifeValue(amount)      => s"Your Life value is +$amount."
+    case PermanentEffect.Replace(r)             => showReplacement(r, self)
   (p.conditions.filter(isBracket).map(showCondition) :+ withIfs(p.conditions, text)).mkString(" ")
 
 // The type line and attributes as printed: "Impel Down/Straw Hat Crew <Slash><Strike>".
