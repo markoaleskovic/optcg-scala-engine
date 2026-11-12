@@ -120,13 +120,26 @@ class TargetTest extends EngineSuite:
     assertEquals(powerOf(s, P2, CardRef.Char("p2a")), Some(2000))
     assertEquals(powerOf(s, P1, CardRef.Char("p1c")), Some(3000))
 
-  test("a permanent effect filtering on power reads power before permanent effects (no loop)"):
+  test("a permanent effect filtering on power never reads its own result, so it settles (8-1-3-3-5)"):
     // "All of your Characters with 3000 power or less gain +1000": the +1000 doesn't remove itself
     val rally = Character("RAL", "Rally", Set(Color.Red), cost = 2, power = 3000,
       permanents = List(Permanent(PermanentEffect.Power(Target.AllMatching(CardFilter(Side.Yours, Set(Kind.Character), List(PowerAtMost(3000)))), 1000))))
     val s = midGame(p1 = player(board = List(inPlay("p1r", card = rally), inPlay("p1a"))))
     assertEquals(powerOf(s, P1, CardRef.Char("p1r")), Some(4000))
     assertEquals(powerOf(s, P1, CardRef.Char("p1a")), Some(4000))
+
+  test("permanent effects read each other's results, the turn player's first, until nothing changes (8-1-3-3-5)"):
+    // P2's "your opponent's Characters −1000" brings P1's 4000 Character down to 3000, so P1's
+    // "your Characters with 3000 power or less gain +2000" applies to it: 4000 − 1000 + 2000
+    val boost = Character("BST", "Boost", Set(Color.Red), cost = 2, power = 1000,
+      permanents = List(Permanent(PermanentEffect.Power(Target.AllMatching(CardFilter(Side.Yours, Set(Kind.Character), List(PowerAtMost(3000)))), 2000))))
+    val curse = Character("CUR", "Curse", Set(Color.Red), cost = 2, power = 3000,
+      permanents = List(Permanent(PermanentEffect.Power(Target.AllMatching(oppChars()), -1000))))
+    val strong = Character("STR", "Strong", Set(Color.Red), cost = 4, power = 4000)
+    val s = midGame(p1 = player(board = List(inPlay("p1b", card = boost), inPlay("p1s", card = strong))),
+                    p2 = player(board = List(inPlay("p2c", card = curse))))
+    assertEquals(powerOf(s, P1, CardRef.Char("p1s")), Some(5000))
+    assertEquals(powerOf(s, P1, CardRef.Char("p1b")), Some(2000)) // 1000 − 1000 + 2000
 
   test("a permanent effect can't choose: Target.Choose there means nothing"):
     val bad = Character("BAD", "Bad", Set(Color.Red), cost = 2, power = 3000,

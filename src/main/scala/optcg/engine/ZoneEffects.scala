@@ -29,7 +29,9 @@ def startMove(state: GameState, controller: PlayerId, m: Effect.Move, rest: Cont
   val playable: Card => Boolean = m.to match
     case Destination.Field(_) => c => cardHolds(c, Predicate.OfCategory(Category.Character))
     case _                    => _ => true
-  val candidates = cards.indices.toList.filter(i => playable(cards(i)) && m.where.forall(cardHolds(cards(i), _)))
+  // in the hand a cost can be changed (2-7-6); in the trash or no area, cards have their printed values
+  def matches(card: Card, p: Predicate) = if m.from == Zone.Hand then handCardHolds(state, owner, card, p) else cardHolds(card, p)
+  val candidates = cards.indices.toList.filter(i => playable(cards(i)) && m.where.forall(matches(cards(i), _)))
   val max = m.count min candidates.size
   val secretByProperty = isSecret(m.from) && m.where.nonEmpty // 8-4-4-2
   val min = if m.upTo || secretByProperty then 0 else max

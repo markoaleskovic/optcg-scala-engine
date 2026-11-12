@@ -59,7 +59,7 @@ def block(state: GameState, battle: Battle, instanceId: String): Either[GameErro
 def counterActions(state: GameState, battle: Battle): List[Action] =
   val defenderId = opponent(state.turn)
   val defender = state.players(defenderId)
-  val cards   = defender.hand.collect { case c: Character if c.counter > 0 => c.id }.distinct
+  val cards   = defender.hand.collect { case c: Character if counterOf(state, defenderId, c) > 0 => c.id }.distinct
   val targets = battle.target :: ownCards(defender).filterNot(_ == battle.target)
   (for id <- cards; t <- targets yield Action.Counter(id, t)) ++ eventActions(state, defenderId, Timing.Counter) :+ Action.NoCounter
 
@@ -104,11 +104,12 @@ def playCounter(state: GameState, battle: Battle, cardId: String, target: CardRe
   for
     card <- defender.hand.collectFirst{ case c: Character if c.id == cardId => c }
               .toRight(GameError.CardNotInHand(cardId))
-    _ <- Either.cond(card.counter > 0, (), GameError.NoCounterValue(cardId))
+    counter = counterOf(state, opponent(state.turn), card) // its highest counter, as changed by effects (2-10-3, 2-10-4)
+    _ <- Either.cond(counter > 0, (), GameError.NoCounterValue(cardId))
     _ <- Either.cond(ownCards(defender).contains(target), (), GameError.IllegalTarget(target))
   yield
     val paid = updateOpponent(state)(p => p.copy(hand = removeFirst(p.hand, card), trash = p.trash :+ card))
-    Outcome(addModifier(paid, Modifier(opponent(state.turn), target, Change.Power(card.counter), Expiry.EndOfBattle)))
+    Outcome(addModifier(paid, Modifier(opponent(state.turn), target, Change.Power(counter), Expiry.EndOfBattle)))
 
 // 7-1-5-1: the battle ends. BattleEnded makes its "at the end of the battle" effects activate
 // (7-1-5-2) while "during this battle" effects still apply; then endBattle.

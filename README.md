@@ -2024,22 +2024,30 @@ enum PendingView:
 | 1-2-3, 1-2-4 | a player may concede at any time and loses at once; no card can affect, force or replace a concession | an action any player can take at any moment, even when it isn't their move |
 | 1-2-5 | an effect can make a player win or lose, during its processing | — |
 | 1-3-3 | when an effect prohibits an action, the prohibition wins over an effect requiring it | — |
+| 1-3-6 | numbers on cards are whole; numbers other than power never go below 0 | — |
+| 1-3-6-2, 1-3-6-2-1 | a cost may be negative only during a calculation, otherwise it counts as 0 | — |
 | 1-3-8 | resting and setting a card active at the same time: resting wins | — |
 | 2-1-3 | some cards get a card name from their text, even during deck construction | a card whose name comes from its text |
 | 2-2-6-1, 2-2-6-2 | "Stage" in text means a Stage card (in play: the Stage area) | effects that choose or target a Stage in play |
 | 2-3-6 | "multicolor" in text means a card with several colors | — |
 | 2-4-4 | some cards get types from their text | a card whose types come from its text |
 | 2-5-7 | some cards get attributes from their text | a card whose attributes come from its text |
+| 2-7-6 | an effect may make a cost greater or less than the written value | cost changes, for playing and in filters |
 | 2-8-5 | a card without text can be called "no base effect" in text | — |
+| 2-9-4 | an effect may raise the Life value | — |
+| 2-10-3, 2-10-4 | an effect may change a card's counter value; a card with several counters uses only the highest | — |
 | 2-14-3 | a card number can be referred to in card text | — |
 | 3-2-4 | shuffling a deck when an effect says so | randomness through the seed, like the mulligan |
 | 4-5-4 to 4-5-4-3, 4-8-2 | "draw up to X cards": the player may stop after each card | a question per card, like adding DON!! "up to" |
 | 4-7-2 | "cannot be played" means it can't be paid for and played from the hand | — |
+| 4-9 to 4-9-2-2 | "base" power or cost: the printed value, which some effects set | — |
+| 4-12 to 4-12-2 | « Set Power to 0 »: lower power by its current amount for a while, nothing if already negative | — |
 | 5-2-1-5-1, 5-2-1-5-2 | "At the start of the game" Leader effects, the chooser's first; a deck they change is shuffled | — |
 | 6-2-1 | effects "until the start of your next turn" end | needs a new duration |
 | 6-2-2 | "at the start of your turn" effects activate | would listen to `TurnStarted` |
 | 6-5-1 | "at the start of the Main Phase" effects activate | a new timing at the start of the Main Phase |
 | 7-1-5-2 | "at the end of the battle" and "if this … battles" effects activate | a new timing at the End of the Battle |
+| 8-1-3-3-5 | the order permanent effects are applied in when they affect each other | — |
 | 8-4-5 | auto effects on a card moving to an area only activate if that area is open | matters once there are "when a card is trashed"-style timings |
 
 The order follows the dependencies: durations (3) come before the timings that end them (4), statuses before the effects that set them, and replacement effects (9) and effects on effects (10) last, since they act on everything before them.
@@ -2086,10 +2094,10 @@ Every numbered rule of the Comprehensive Rules v1.2.1, by chapter (see [Rule ref
 
 | Mark | Meaning | Rows |
 |---|---|---:|
-| ✅ | implemented | 192 |
-| ⚠️ | partly implemented or simplified (the cell says what's missing) | 4 |
+| ✅ | implemented | 199 |
+| ⚠️ | partly implemented or simplified (the cell says what's missing) | 3 |
 | ⏳ | planned (the cell says when) | 0 |
-| ❌ | not implemented and not planned yet | 14 |
+| ❌ | not implemented and not planned yet | 8 |
 | ➖ | nothing to implement: a heading, a definition, or something that doesn't affect play | 7 |
 
 Tests name the rule they check in most cases (`grep -rn "7-1-2-1" src/test` finds them); the basic setup, turn and combat rules are covered by `SetupTest`, `TurnTest`, `DonTest`, `CombatTest` and `DeckTest` without always citing the number.
@@ -2109,9 +2117,9 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 1-3-3 | when an effect prohibits an action, the prohibition wins over an effect requiring it | — | ✅ every "can't" goes through `cant` (modifiers and permanent effects: `Restriction.Attack`, `Block`, `BeKOdInBattle`, `BeKOdByEffects`) and `cantPlay` (player restrictions); the checks that would require the action (attacking, blocking, K.O.ing, playing) consult them |
 | 1-3-4 | when both players choose at the same time, the turn player chooses first | — | ✅ the turn player's triggers first (8-6-1); the first player's mulligan first (5-2-1-6) |
 | 1-3-5, 1-3-5-1 | a chosen number is a whole number of 0 or more; "up to" with no minimum allows 0 | — | ⚠️ "up to" allows 0 in every choice (`Selection` with min 0); no effect asks for a number yet |
-| 1-3-6 | numbers on cards are whole; numbers other than power never go below 0 | — | ✅ only power can be changed by effects, in whole numbers; cost, Life and counter changes aren't supported (2-7-6, 2-9-4, 2-10-3) |
+| 1-3-6 | numbers on cards are whole; numbers other than power never go below 0 | — | ✅ power, cost and counter changes are whole numbers; a cost is never below 0 outside its calculation (1-3-6-2), a counter never below 0 (`counterOf`), a Life value only grows (`lifeValueOf`); power may go negative (1-3-6-1) |
 | 1-3-6-1, 1-3-6-1-1 | power can be negative; a card with negative power stays where it is | power totals are never floored at 0 | ✅ `Modifier.amount` may be negative and `powerOf` adds without a floor |
-| 1-3-6-2, 1-3-6-2-1 | a cost may be negative only during a calculation, otherwise it counts as 0 | — | ❌ no effect changes costs yet (2-7-6) |
+| 1-3-6-2, 1-3-6-2-1 | a cost may be negative only during a calculation, otherwise it counts as 0 | — | ✅ `Lookup.cost` and `handCostOf` add every change first, a negative sum included, then floor the result at 0 |
 | 1-3-7 | effects happen in the order written on the card | — | ✅ `Effect.All` resolves top to bottom (2-8-3, 8-3-1-1) |
 | 1-3-8 | resting and setting a card active at the same time: resting wins | — | ✅ effects apply one at a time in their order (1-3-7), so a rest and a set-active (`Effect.Rest`, `Effect.SetActive`) only meet in the Refresh Phase: a card that "won't become active" (`Restriction.BecomeActive`) stays rested there |
 | 1-3-9 to 1-3-9-2 | "cost" is what playing a card costs, "activation cost" what activating an effect costs | — | ✅ `costOf` (the printed cost), `Cost` (activation costs, 8-3) |
@@ -2140,7 +2148,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 2-7-2 | Character: reveal it, rest active DON!! equal to its cost, then play it | `PlayCharacter` pays with active DON!!; Characters, Stages and Events are paid the same way | ✅ `payFromHand`, `playCharacter` |
 | 2-2-5, 2-7-3 | Event: reveal it, rest DON!! equal to its cost, trash it, then resolve its effect | the Event is already in the trash while its effect asks questions | ✅ `activateEvent` (4f step 1) |
 | 2-2-6, 2-7-4 | Stage: reveal it, rest DON!! equal to its cost, play it | paid like a Character | ✅ `playStage` (4f step 3) |
-| 2-7-6 | an effect may make a cost greater or less than the written value | cost changes, for playing and in filters | ❌ not supported: `costOf` is the printed cost |
+| 2-7-6 | an effect may make a cost greater or less than the written value | cost changes, for playing and in filters | ✅ `Change.Cost`, `PermanentEffect.Cost` on cards in play (`Lookup.cost`); `PermanentEffect.HandCost` on cards in the hand (`handCostOf`), used to pay (`payFromHand`) and by hand filters (`handCardHolds`) |
 | 2-8, 2-8-1 | card text describes the card's effects | — | ✅ abilities, permanent effects, keywords and [Trigger] are card data (`Ability`, `Permanent`, `Keyword`, `trigger`) |
 | 2-8-2 | text on a Leader, Character or Stage only works in its own area | abilities and permanent effects only come from cards in play ([On K.O.] is the stated exception) | ✅ `cardsInPlay` (Leader, Characters, the Stage) |
 | 2-8-3 | text resolves from the top down | — | ✅ `Effect.All`, abilities in their order |
@@ -2148,9 +2156,9 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 2-8-5 | a card without text can be called "no base effect" in text | — | ✅ `Predicate.NoBaseEffect`, `hasNoText` (no abilities, permanent effects, keywords, [Trigger] or deck-construction text) |
 | 2-9, 2-9-1, 2-9-3 | the Life value; only Leaders have one | — | ✅ `Leader.life` |
 | 2-9-2, 2-9-2-1 | at the start, Life cards come face-down from the top of the deck, so the deck's top card ends at the bottom of life | — | ✅ `PregameSteps.scala` (see 5-2-1-7) |
-| 2-9-4 | an effect may raise the Life value | — | ❌ not supported: `Leader.life` is the printed value |
+| 2-9-4 | an effect may raise the Life value | — | ✅ `PermanentEffect.LifeValue`; `lifeValueOf` places that many Life cards at the start (`placeLife`) |
 | 2-10 to 2-10-2 | the counter value: power added in the Counter Step; only Characters have one | — | ✅ `Character.counter` |
-| 2-10-3, 2-10-4 | an effect may change a card's counter value; a card with several counters uses only the highest | — | ❌ not supported: `Character.counter` is the printed value |
+| 2-10-3, 2-10-4 | an effect may change a card's counter value; a card with several counters uses only the highest | — | ✅ `PermanentEffect.CounterBonus`, `PermanentEffect.ExtraCounter`; `counterOf` takes the highest counter, used in the Counter Step |
 | 2-11 to 2-11-2 | [Trigger] can be activated instead of adding the life card to hand | a `trigger` on Characters, Events and Stages | ✅ `triggerOf`, `takeLife` (4f step 4) |
 | 2-12 to 2-13-1, 2-15 to 2-17-1 | copyright, rarity, block symbol, illustration and illustrator don't affect play | — | ➖ not in the card data |
 | 2-14, 2-14-1 | the card number, used to build decks | — | ✅ `Card.id`, deck lists (`DeckList`) |
@@ -2205,11 +2213,11 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 4-7, 4-7-1 | playing a card: paying its cost and activating or playing it from the hand | — | ✅ `payFromHand` (Characters, Stages, Events) |
 | 4-7-2 | "cannot be played" means it can't be paid for and played from the hand | — | ✅ `Effect.ForbidPlayer` with `PlayerCant.PlayCards`; `payFromHand` refuses it (`GameError.CantBePlayed`), so it's never a legal action; playing by an effect without paying isn't affected |
 | 4-8, 4-8-1 | "up to X": choose between 0 and X right before the effect is processed | — | ✅ `Selection` with min 0, asked while the effect resolves |
-| 4-9 to 4-9-2-2 | "base" power or cost: the printed value, which some effects set | — | ❌ not supported |
+| 4-9 to 4-9-2-2 | "base" power or cost: the printed value, which some effects set | — | ✅ `Change.SetBasePower`, `SetBaseCost`, `PermanentEffect.BasePower`, `BaseCost`: the highest set value wins (`Lookup.basePower`, `baseCost`); `Predicate.BasePowerAtMost`, `BaseCostAtMost` |
 | 4-10, 4-10-1 | if an "if" clause fails, what follows it in that text fails too | `Effect.If(conditions, effect)` | ✅ `Triggers.resolve` |
 | 4-10-2 | a failed "then" clause doesn't stop the next one | `All` carries on after a failed part | ✅ `Triggers.resolveList` |
 | 4-11 to 4-11-2 | "remove" means moving a card from its area to another | a word for moving a card | ➖ the moves the engine has: `KO`, `ReturnToHand`, `Move` |
-| 4-12 to 4-12-2 | « Set Power to 0 »: lower power by its current amount for a while, nothing if already negative | — | ❌ not supported |
+| 4-12 to 4-12-2 | « Set Power to 0 »: lower power by its current amount for a while, nothing if already negative | — | ✅ `Effect.SetPowerToZero`: a −(its power when applied) modifier, nothing if it's 0 or less |
 
 ### Chapter 5: Game setup
 
@@ -2285,7 +2293,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 8-1-3-2 to 8-1-3-2-2 | activate effects: [Activate: Main] and [Main], in the turn player's Main Phase, some with costs or conditions | — | ✅ `Timing.ActivateMain`, `Timing.Main`, `activatable`, `usableNow` |
 | 8-1-3-3 to 8-1-3-3-2, 8-1-3-3-4 | permanent effects apply while valid, some only with conditions | calculated in `powerOf` from both players' cards | ✅ `permanentPower` |
 | 8-1-3-3-3 | "under the rules" permanent effects work even from a secret area | — | ⚠️ only deck-construction text (`DeckRule`, 5-1-2-4); other "under the rules" effects aren't supported |
-| 8-1-3-3-5 | the order permanent effects are applied in when they affect each other | — | ⚠️ simplified: their filters read power without permanent effects, so none depends on another |
+| 8-1-3-3-5 | the order permanent effects are applied in when they affect each other | — | ✅ `permanentsApplied`: the turn player's effects, then the other player's, each reading the others' results, repeated until nothing changes; an effect never reads its own result, so a single self-referring effect settles (read literally, step III would never end for one) |
 | 8-1-3-4 to 8-1-3-4-7 | replacement effects ("instead") | must act before an event happens, not after | ❌ not started |
 | 8-1-4 to 8-1-4-2 | continuous effects last a stated time | `Modifier(owner, target, amount, until)` | ✅ `Duration` in card text (this battle, this turn, until the start of your next turn, until the end of your opponent's next turn) becomes a fixed `Expiry` when applied (`expiryOf`); power, keywords and "can't" are all `Modifier`s |
 | 8-2, 8-2-1 to 8-2-4 | effects that make other effects valid or invalid | — | ❌ not supported |

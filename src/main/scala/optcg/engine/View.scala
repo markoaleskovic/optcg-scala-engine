@@ -39,7 +39,11 @@ case class SideView(
   stage: Option[StageInPlay],
   resolving: Option[Card], // a revealed [Trigger] card (10-1-5-1): open
   power: Map[CardRef, Int],
-  keywords: Map[CardRef, Set[Keyword]] // current keywords: printed, gained from effects, from permanent effects
+  keywords: Map[CardRef, Set[Keyword]], // current keywords: printed, gained from effects, from permanent effects
+  cost: Map[CardRef, Int],              // current cost of the Characters and Stage in play (2-7-6)
+  // the hand's current costs and counters, in hand order, only for its owner (Nil when the hand is hidden)
+  handCosts: List[Option[Int]],
+  handCounters: List[Int]
   ) extends CardsInPlay
 
 // `players` has the same shape as GameState.players, so card references resolve the same way.
@@ -97,7 +101,10 @@ def viewFor(state: GameState, viewer: PlayerId): PlayerView =
              life = Cards.Hidden(life.size),
              board, don, activeDon, trash, stage, resolving,
              power = allInPlay(p).flatMap((ref, _) => powerOf(state, owner, ref).map(ref -> _)).toMap,
-             keywords = allInPlay(p).flatMap((ref, _) => keywordsOf(state, owner, ref).map(ref -> _)).toMap)
+             keywords = allInPlay(p).flatMap((ref, _) => keywordsOf(state, owner, ref).map(ref -> _)).toMap,
+             cost = allInPlay(p).flatMap((ref, _) => current(state).cost(owner, ref).map(ref -> _)).toMap,
+             handCosts = if owner == viewer then hand.map(handCostOf(state, owner, _)) else Nil,
+             handCounters = if owner == viewer then hand.map { case c: Character => counterOf(state, owner, c); case _ => 0 } else Nil)
   val acting = actingPlayer(state)
   // the decks as they were before "At the start of the game" effects are secret (3-2-2): only the step shows
   val openPregame = pregame.map {

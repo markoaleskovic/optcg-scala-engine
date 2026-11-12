@@ -306,6 +306,14 @@ def render(v: PlayerView): String =
     r.what match
       case PlayerCant.PlayCards(where) => s"${r.player} can't play ${showDeckCards(where, plural = true)} ${expiryWords(r.until)}"
   }
-  val hand = s"${v.viewer} hand:" :: v.players(v.viewer).hand.shown.flatMap(c => (" " + showCard(c)) :: textLines(c, " "))
+  val me = v.players(v.viewer)
+  // a cost or counter changed by an effect is shown after the card: "(now cost 2, counter 2000)"
+  def changed(c: Card, i: Int): String =
+    val cost    = me.handCosts.lift(i).flatten.filter(n => !costOf(c).contains(n)).map(n => s"cost $n")
+    val counter = me.handCounters.lift(i).filter(n => c match { case ch: Character => ch.counter != n; case _ => false }).map(n => s"counter $n")
+    (cost.toList ++ counter.toList) match
+      case Nil  => ""
+      case list => s" (now ${list.mkString(", ")})"
+  val hand = s"${v.viewer} hand:" :: me.hand.shown.zipWithIndex.flatMap((c, i) => (" " + showCard(c) + changed(c, i)) :: textLines(c, " "))
   (List(header, renderPlayer(v, opponent(v.turn)), "", renderPlayer(v, v.turn)) ++ restrictions ++ battle ++ hand)
     .mkString("\n")

@@ -21,7 +21,9 @@ abstract class EngineSuite extends munit.FunSuite:
                  Ability(Timing.EndOfYourTurn, Effect.Rest(Target.Choose(
                    CardFilter(Side.Opponents, Set(Kind.Leader, Kind.Character, Kind.Stage)), 1, upTo = true))),
                  Ability(Timing.EndOfYourTurn, Effect.May(Effect.KO(Target.Choose(
-                   CardFilter(Side.Yours, Set(Kind.Character)), 1, upTo = false))))),
+                   CardFilter(Side.Yours, Set(Kind.Character)), 1, upTo = false)))),
+                 Ability(Timing.OnPlay, Effect.CostMod(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true),
+                                                       -2, Duration.ThroughOpponentsNextTurn))),
       12 -> List(Ability(Timing.ActivateMain, Effect.Move(Zone.Trash, Destination.Hand, 1, upTo = true), Nil,
                    List(Cost.DonMinus(1))),
                  Ability(Timing.EndOfOpponentsTurn, Effect.May(Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn))),
@@ -29,7 +31,8 @@ abstract class EngineSuite extends munit.FunSuite:
                    List(Predicate.OfCategory(Category.Character), Predicate.Not(Predicate.NoBaseEffect)))),
                  Ability(Timing.EndOfOpponentsTurn, Effect.Move(Zone.Hand, Destination.DeckBottom, 1, upTo = true)),
                  Ability(Timing.OnPlay, Effect.ReturnToHand(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Stage)), 1, upTo = true))),
-                 Ability(Timing.StartOfOpponentsTurn, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisTurn)))),
+                 Ability(Timing.StartOfOpponentsTurn, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisTurn))),
+                 Ability(Timing.WhenAttacking, Effect.PowerPerCount(Target.This, Count.HandCards(Side.Yours), 1000, 2, Duration.ThisBattle))),
       2  -> List(Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Trash, 1, upTo = false)),
                  Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(1), Effect.PowerMod(Target.This, 1000, Duration.ThisTurn))),
                          List(Condition.YourTurn)),
@@ -58,6 +61,8 @@ abstract class EngineSuite extends munit.FunSuite:
                  Ability(Timing.OnKO, Effect.LookAtTop(3, Take(0), Placement.Top)),
                  Ability(Timing.OnPlay, Effect.Gain(Target.This, Keyword.Blocker, Duration.ThroughOpponentsNextTurn))),
       6  -> List(Ability(Timing.OnPlay, Effect.Draw(2), Nil, List(Cost.TrashFromHand(1))),
+                 Ability(Timing.OnPlay, Effect.SetPowerToZero(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true),
+                                                              Duration.ThisTurn)),
                  Ability(Timing.OnPlay, Effect.May(Effect.Draw(1))),
                  Ability(Timing.OnPlay, Effect.All(List(
                    Effect.If(List(Condition.LeaderMatches(List(Predicate.HasType(CardType.Navy)))),
@@ -98,6 +103,7 @@ abstract class EngineSuite extends munit.FunSuite:
     Map(
       3 -> List(Permanent(PermanentEffect.Power(Target.This, 1000), List(Condition.DonAtLeast(1))),
                 Permanent(PermanentEffect.Cant(Target.This, Restriction.BeKOdByEffects))),
+      1 -> List(Permanent(PermanentEffect.BasePower(Target.This, 5000), List(Condition.YourTurn))),
       11 -> List(Permanent(PermanentEffect.Gains(Target.This, Keyword.Rush), List(Condition.DonAtLeast(1))),
                  Permanent(PermanentEffect.Cant(Target.This, Restriction.BeKOdInBattle), List(Condition.OpponentsTurn))),
       9 -> List(Permanent(PermanentEffect.Power(Target.YourLeader, 1000), List(Condition.OpponentsTurn)),
@@ -152,13 +158,15 @@ abstract class EngineSuite extends munit.FunSuite:
     Stage("S0", "Test Stage 0", Set(Color.Red), cost = 1, abilities = List(Ability(Timing.ActivateMain,
       Effect.PowerMod(Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = true), 1000,
                       Duration.ThisTurn), Nil, List(Cost.RestThis))),
+      permanents = List(Permanent(PermanentEffect.HandCost(List(Predicate.OfCategory(Category.Event)), -1))),
       trigger = Some(Effect.PlayThis)),
     Stage("S1", "Test Stage 1", Set(Color.Red), cost = 2,
       abilities = List(Ability(Timing.OnPlay, Effect.Draw(1)),
                        Ability(Timing.EndOfYourTurn, Effect.AddDon(1, rested = true)),
                        Ability(Timing.StartOfYourMainPhase, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn)),
                        Ability(Timing.ActivateMain, Effect.Draw(1), Nil, List(Cost.RestDon(1)), oncePerTurn = true)),
-      permanents = List(Permanent(PermanentEffect.Power(Target.YourLeader, 1000), List(Condition.YourTurn))))
+      permanents = List(Permanent(PermanentEffect.Power(Target.YourLeader, 1000), List(Condition.YourTurn)),
+                        Permanent(PermanentEffect.ExtraCounter(List(Predicate.OfCategory(Category.Character), Predicate.CostAtMost(1)), 1000))))
   )
   // T00 × 4, T01–T08 × 3, T09–T12 × 2, the five Events × 2, the two Stages × 2: 4 + 24 + 8 + 10 + 4 = 50.
   // The first card has 4 copies and the last only 2, which DeckTest relies on.

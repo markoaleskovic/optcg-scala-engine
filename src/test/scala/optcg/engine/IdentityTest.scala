@@ -105,7 +105,7 @@ class IdentityTest extends EngineSuite:
   test("it counts in a Leader condition"):
     val navyLeader = leader.copy(identityText = List(IdentityText.AlsoType(Navy)))
     val s = midGame().copy(players = midGame().players.updated(PlayerId.P1, player().withLeader(navyLeader)))
-    assert(conditionMet(s, PlayerId.P1, None, Condition.LeaderMatches(List(Predicate.HasType(Navy))), powerOf(s, _, _)))
+    assert(conditionMet(s, PlayerId.P1, None, Condition.LeaderMatches(List(Predicate.HasType(Navy))), current(s)))
 
   test("identity text is card text: the card has a base effect, and the text reads as printed"):
     assert(!hasNoText(alias))

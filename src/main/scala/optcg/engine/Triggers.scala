@@ -83,7 +83,7 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
       // only abilities that pass are activated, and they resolve from the trash
       card.card.abilities.zipWithIndex
         .filter((a, _) => a.timing == Timing.OnKO &&
-                          a.conditions.forall(conditionMet(state, owner, Some(card.attachedDon), _, powerOf(state, _, _))))
+                          a.conditions.forall(conditionMet(state, owner, Some(card.attachedDon), _, current(state))))
         .map((a, i) => Trigger(owner, TriggerSource.KOd(card), a, i))
     case GameEvent.EndPhase(player) =>
       // 6-6-1-1-2: all of the turn player's [End of Your Turn], then the other player's
@@ -171,7 +171,7 @@ def activate(state: GameState, t: Trigger): Outcome = t.source match
   case TriggerSource.InPlay(ref) =>
     val inPlay = abilitiesOf(state, t.controller, ref).isDefined
     val don = donGivenTo(state, t.controller, ref)
-    if inPlay && t.ability.conditions.forall(conditionMet(state, t.controller, don, _, powerOf(state, _, _)))
+    if inPlay && t.ability.conditions.forall(conditionMet(state, t.controller, don, _, current(state)))
     then withCost(state, t.controller, ref, Some(ref), t.ability, OnceKey(t.controller, ref, t.index))
     else Outcome(state)
   case TriggerSource.KOd(card) =>
@@ -216,15 +216,15 @@ def markUsed(state: GameState, once: Option[OnceKey]): GameState =
 // `givenDon` is the DON!! given to the source card, None if it can't be found. `power` is how
 // filters read power: powerOf, or (inside permanent effects) power before permanent effects.
 def conditionMet(state: GameState, controller: PlayerId, givenDon: Option[Int], condition: Condition,
-                 power: PowerLookup): Boolean =
+                 look: Lookup): Boolean =
   condition match
     case Condition.DonAtLeast(x) => givenDon.exists(_ >= x)
     case Condition.YourTurn      => state.turn == controller
     case Condition.OpponentsTurn => state.turn != controller
     case Condition.LeaderMatches(where) =>
-      matchingWith(state, controller, CardFilter(Side.Yours, Set(Kind.Leader), where), power).nonEmpty
+      matchingWith(state, controller, CardFilter(Side.Yours, Set(Kind.Leader), where), look).nonEmpty
     case Condition.CountAtLeast(filter, n) =>
-      matchingWith(state, controller, filter, power).size >= n
+      matchingWith(state, controller, filter, look).size >= n
 
 // DON!! given to a card in play (6-5-5); None if it isn't in play
 def donGivenTo(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
@@ -314,7 +314,7 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
   case Effect.If(conditions, inner) =>
     // checked now, when the effect reaches it (8-3-3); a source in the trash has no DON!!
     val don = donGivenTo(state, controller, source)
-    if conditions.forall(conditionMet(state, controller, don, _, powerOf(state, _, _))) then resolve(state, controller, source, inner)
+    if conditions.forall(conditionMet(state, controller, don, _, current(state))) then resolve(state, controller, source, inner)
     else Outcome(state) // 4-10-1: the clause after a failed "if" doesn't happen
   case Effect.May(inner) =>
     // 8-1-2: the controller decides; nothing else resolves until they answer
@@ -334,7 +334,7 @@ def withTargets(state: GameState, controller: PlayerId, source: CardRef, effect:
       else if canAutoPick(candidates, min) then applyTo(state, controller, source, effect, candidates)
       else ask(state, controller, Question.ChooseTargets(Selection(candidates, min, max), effect),
                Continuation(controller, source, Nil))
-    case fixed => applyTo(state, controller, source, effect, fixedTargets(state, controller, source, fixed, powerOf(state, _, _)))
+    case fixed => applyTo(state, controller, source, effect, fixedTargets(state, controller, source, fixed, current(state)))
 
 // A choice is forced when the chooser must take every candidate. Then it's made automatically:
 // no timing reacts to a card being chosen (8-1-3-1-1), restrictions are already applied in the
@@ -346,12 +346,12 @@ def canAutoPick(candidates: List[Chosen], min: Int): Boolean = min == candidates
 // to cards in play, so "This" on a card in the trash ([On K.O.]) means nothing.
 // Target.Choose needs a decision and is handled by withTargets; a permanent effect can't
 // choose (choices happen while an effect resolves, 8-4-4), so here it means nothing.
-def fixedTargets(state: GameState, controller: PlayerId, source: CardRef, target: Target, power: PowerLookup): List[Chosen] =
+def fixedTargets(state: GameState, controller: PlayerId, source: CardRef, target: Target, look: Lookup): List[Chosen] =
   val targets = target match
     case Target.This              => List(Chosen(controller, source))
     case Target.YourLeader        => List(Chosen(controller, CardRef.Leader))
     case Target.AllYourCharacters => state.players(controller).board.map(c => Chosen(controller, CardRef.Char(c.instanceId)))
-    case Target.AllMatching(f)    => matchingWith(state, controller, f, power)
+    case Target.AllMatching(f)    => matchingWith(state, controller, f, look)
     case Target.Choose(_, _, _)   => Nil
   targets.filter(cardAt(state, _).isDefined)
 
@@ -361,16 +361,29 @@ def fixedTargets(state: GameState, controller: PlayerId, source: CardRef, target
 def applyTo(state: GameState, controller: PlayerId, source: CardRef, effect: TargetedEffect, targets: List[Chosen]): Outcome =
   def each(f: (GameState, Chosen) => Outcome): Outcome =
     targets.foldLeft(Outcome(state))((o, c) => o.flatMap(s => if cardAt(s, c).isDefined then f(s, c) else Outcome(s)))
-  // a continuous effect on Leaders and Characters; a Stage has no power or keywords (2-6-2)
-  def modify(change: Change, until: Duration): Outcome = expiryOf(state, controller, until) match
-    case None         => Outcome(state)
-    case Some(expiry) =>
-      each((s, c) => if c.ref.isInstanceOf[CardRef.Stage] then Outcome(s)
-                     else Outcome(addModifier(s, Modifier(c.owner, c.ref, change, expiry))))
+  // a continuous effect; a Stage has a cost but no power or keywords (2-6-2), so only a cost change applies to it.
+  // `change` may depend on the card, as it is when the effect applies (« Set Power to 0 », 4-12-1).
+  def modify(until: Duration, costOnly: Boolean = false)(change: (GameState, Chosen) => Option[Change]): Outcome =
+    expiryOf(state, controller, until) match
+      case None         => Outcome(state)
+      case Some(expiry) =>
+        each((s, c) =>
+          if c.ref.isInstanceOf[CardRef.Stage] && !costOnly then Outcome(s)
+          else change(s, c).fold(Outcome(s))(ch => Outcome(addModifier(s, Modifier(c.owner, c.ref, ch, expiry)))))
   effect match
-    case Effect.PowerMod(_, amount, until) => modify(Change.Power(amount), until)
-    case Effect.Gain(_, keyword, until)    => modify(Change.Gains(keyword), until)
-    case Effect.Forbid(_, r, until)        => modify(Change.Cant(r), until)
+    case Effect.PowerMod(_, amount, until) => modify(until)((_, _) => Some(Change.Power(amount)))
+    case Effect.Gain(_, keyword, until)    => modify(until)((_, _) => Some(Change.Gains(keyword)))
+    case Effect.Forbid(_, r, until)        => modify(until)((_, _) => Some(Change.Cant(r)))
+    case Effect.CostMod(_, amount, until)  => modify(until, costOnly = true)((_, _) => Some(Change.Cost(amount)))
+    case Effect.SetBasePower(_, v, until)  => modify(until)((_, _) => Some(Change.SetBasePower(v)))
+    case Effect.SetBaseCost(_, v, until)   => modify(until, costOnly = true)((_, _) => Some(Change.SetBaseCost(v)))
+    // 4-12-1: lower it by its power when the effect applies; at 0 or below, nothing happens (4-12-2)
+    case Effect.SetPowerToZero(_, until)   =>
+      modify(until)((s, c) => powerOf(s, c.owner, c.ref).filter(_ > 0).map(p => Change.Power(-p)))
+    // the count is taken when the effect applies, and the amount stays for its duration
+    case Effect.PowerPerCount(_, count, each, every, until) =>
+      val amount = perCount(current(state), controller, count, each, every)
+      modify(until)((_, _) => Some(Change.Power(amount)))
     case Effect.KO(_) =>
       each((s, c) => c.ref match
         // [On K.O.] fires for the card's owner; one that can't be K.O.'d by effects stays (1-3-3)

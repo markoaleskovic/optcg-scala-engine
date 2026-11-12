@@ -14,7 +14,7 @@ class ConditionTest extends EngineSuite:
     player(board = board, hand = hand).withLeader(l)
 
   def met(s: GameState, c: Condition, controller: PlayerId = P1): Boolean =
-    conditionMet(s, controller, None, c, powerOf(s, _, _))
+    conditionMet(s, controller, None, c, current(s))
 
   def onPlay(effect: Effect, conditions: List[Condition] = Nil): Character =
     Character("EFF", "Effect", Set(Color.Red), cost = 1, power = 2000, abilities = List(Ability(Timing.OnPlay, effect, conditions)))
@@ -87,7 +87,7 @@ class ConditionTest extends EngineSuite:
     assertEquals(powerOf(midGame(p1 = withLeader(luffy, board = List(inPlay("p1p", card = card)))), P1, CardRef.Char("p1p")), Some(4000))
     assertEquals(powerOf(midGame(p1 = withLeader(leader, board = List(inPlay("p1p", card = card)))), P1, CardRef.Char("p1p")), Some(3000))
 
-  test("a permanent condition counting by power reads power before permanents (no loop)"):
+  test("a permanent condition counting by power never reads its own result, so it settles (8-1-3-3-5)"):
     // "If you have 1 or more Characters with 3000 power or less, this gains +1000": it doesn't switch itself off
     val weak = CountAtLeast(CardFilter(Side.Yours, Set(Kind.Character), List(PowerAtMost(3000))), 1)
     val card = Character("PRM", "Perm", Set(Color.Red), cost = 1, power = 3000,

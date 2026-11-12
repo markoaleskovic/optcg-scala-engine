@@ -36,6 +36,8 @@ def showLeaderCheck(where: List[Predicate]): String =
     case Predicate.HasAttribute(a) => s"has the <${a.label}> attribute"
     case Predicate.PowerAtMost(n)  => s"has $n power or less"
     case Predicate.CostAtMost(n)   => s"has a cost of $n or less"
+    case Predicate.BaseCostAtMost(n)  => s"has a base cost of $n or less"
+    case Predicate.BasePowerAtMost(n) => s"has a base power of $n or less"
     case Predicate.Rested          => "is rested"
     case Predicate.Active          => "is active"
     case Predicate.OfCategory(c)   => s"is a ${c.toString} card"
@@ -67,6 +69,8 @@ def describeCards(where: List[Predicate], noun: String, plural: Boolean): String
     case Predicate.Not(p)                  => s"$isnt ${showDeckCards(List(p), plural)}"
     case Predicate.CostAtMost(n)           => s"with a cost of $n or less"
     case Predicate.PowerAtMost(n)          => s"with $n power or less"
+    case Predicate.BaseCostAtMost(n)       => s"with a base cost of $n or less"
+    case Predicate.BasePowerAtMost(n)      => s"with a base power of $n or less"
     case Predicate.TypeContains(p)         => s"with a type including \"$p\""
     case Predicate.NameContains(p)         => s"with \"$p\" in $their name"
   }
@@ -178,6 +182,22 @@ def showPlayerCant(whose: Side, what: PlayerCant): String =
     case PlayerCant.PlayCards(where) =>
       s"$who ${if whose == Side.Either then "can" else "can't"} play ${showDeckCards(where, plural = true)}"
 
+// "for every 2 cards in your hand", "for every 3 of your Characters"
+def showCount(count: Count, every: Int): String =
+  def whose(s: Side) = s match
+    case Side.Yours     => "your"
+    case Side.Opponents => "your opponent's"
+    case Side.Either    => "each player's"
+  val what = count match
+    case Count.HandCards(s)  => s"card${if every == 1 then "" else "s"} in ${whose(s)} hand"
+    case Count.LifeCards(s)  => s"of ${whose(s)} Life card${if every == 1 then "" else "s"}"
+    case Count.TrashCards(s) => s"card${if every == 1 then "" else "s"} in ${whose(s)} trash"
+    case Count.DonCards(s)   => s"of ${whose(s)} DON!! card${if every == 1 then "" else "s"} on the field"
+    case Count.InPlay(f)     => s"of ${showFilter(f, plural = every != 1)}"
+  s"for every $every $what"
+
+def costChangeWords(amount: Int): String = if amount < 0 then s"−${-amount} cost" else s"+$amount cost"
+
 def showEffect(e: Effect, self: String): String = e match
   case Effect.Draw(n, upTo)                   => s"Draw ${if upTo then "up to " else ""}$n card${if n == 1 then "" else "s"}."
   case Effect.ShuffleDeck                     => "Shuffle your deck."
@@ -188,6 +208,12 @@ def showEffect(e: Effect, self: String): String = e match
   case Effect.Forbid(target, r, until)        => s"${showCant(target, r, self)} ${showDuration(until)}."
   case Effect.ForbidPlayer(whose, what, until) => s"${showPlayerCant(whose, what).capitalize} ${showDuration(until)}."
   case Effect.SetActive(target)               => s"Set ${lowerFirst(showTarget(target, self))} as active."
+  case Effect.CostMod(target, amount, until)  => s"Give ${lowerFirst(showTarget(target, self))} ${costChangeWords(amount)} ${showDuration(until)}."
+  case Effect.SetBasePower(target, v, until)  => s"${showTarget(target, self)}'s base power becomes $v ${showDuration(until)}."
+  case Effect.SetBaseCost(target, v, until)   => s"${showTarget(target, self)}'s base cost becomes $v ${showDuration(until)}."
+  case Effect.SetPowerToZero(target, until)   => s"Set the power of ${lowerFirst(showTarget(target, self))} to 0 ${showDuration(until)}."
+  case Effect.PowerPerCount(target, count, each, every, until) =>
+    s"${showPowerChange(target, each, self)} ${showCount(count, every)} ${showDuration(until)}."
   case Effect.GiveDon(target, n, upTo)        =>
     s"Give ${if upTo then "up to " else ""}$n rested DON!! card${if n == 1 then "" else "s"} to ${lowerFirst(showTarget(target, self))}."
   case Effect.GiveDonTo(_, n, _)              => s"Give $n rested DON!! card${if n == 1 then "" else "s"} to the chosen card."
@@ -290,6 +316,16 @@ def showPermanent(p: Permanent, self: String): String =
     case PermanentEffect.Power(target, amount) => s"${showPowerChange(target, amount, self)}."
     case PermanentEffect.Gains(target, k)      => s"${showGain(target, k, self)}."
     case PermanentEffect.Cant(target, r)       => s"${showCant(target, r, self)}."
+    case PermanentEffect.Cost(target, amount)  => s"${showTarget(target, self)} ${if pluralTarget(target) then "get" else "gets"} ${costChangeWords(amount)}."
+    case PermanentEffect.BasePower(target, v)  => s"${showTarget(target, self)}'s base power is $v."
+    case PermanentEffect.BaseCost(target, v)   => s"${showTarget(target, self)}'s base cost is $v."
+    case PermanentEffect.PowerPerCount(target, count, each, every) => s"${showPowerChange(target, each, self)} ${showCount(count, every)}."
+    case PermanentEffect.HandCost(where, amount) =>
+      s"The ${showDeckCards(where, plural = true)} in your hand cost ${amount.abs} ${if amount < 0 then "less" else "more"}."
+    case PermanentEffect.CounterBonus(where, amount) =>
+      s"The ${showDeckCards(where, plural = true)} in your hand get +$amount to their Counter."
+    case PermanentEffect.ExtraCounter(where, v) => s"The ${showDeckCards(where, plural = true)} in your hand have a +$v Counter."
+    case PermanentEffect.LifeValue(amount)      => s"Your Life value is +$amount."
   (p.conditions.filter(isBracket).map(showCondition) :+ withIfs(p.conditions, text)).mkString(" ")
 
 // The type line and attributes as printed: "Impel Down/Straw Hat Crew <Slash><Strike>".

@@ -33,6 +33,12 @@ enum Effect:
   case Gain(target: Target, keyword: Keyword, until: Duration)  // "gains [Blocker] during this turn"
   case Forbid(target: Target, r: Restriction, until: Duration)  // "can't attack until the start of your next turn" (1-3-3)
   case SetActive(target: Target)                                // "set up to 1 of your Characters as active"
+  case CostMod(target: Target, amount: Int, until: Duration)    // "give up to 1 of your opponent's Characters −2 cost" (2-7-6)
+  case SetBasePower(target: Target, value: Int, until: Duration) // "base power becomes 7000" (4-9-2-1)
+  case SetBaseCost(target: Target, value: Int, until: Duration)  // "base cost becomes 5" (4-9-2-2)
+  case SetPowerToZero(target: Target, until: Duration)          // « Set Power to 0 » (4-12): −(its power when applied)
+  // "+1000 power for every 2 cards in your hand": `each` per `every` counted, worked out when applied
+  case PowerPerCount(target: Target, count: Count, each: Int, every: Int, until: Duration)
   // "give (up to) n rested DON!! cards to your Leader or 1 of your Characters" (from the cost area)
   case GiveDon(target: Target, n: Int, upTo: Boolean = false)
   case GiveDonTo(card: Chosen, n: Int, upTo: Boolean) // internal: GiveDon once its target is chosen
@@ -79,7 +85,8 @@ enum Effect:
 // type: no new class, the cases stay Effect cases, but code that takes a TargetedEffect (applyTo,
 // ChooseTargets) can only get these, and its matches cover exactly these cases.
 type TargetedEffect = Effect.PowerMod | Effect.KO | Effect.Rest | Effect.ReturnToHand | Effect.Gain | Effect.Forbid |
-                      Effect.SetActive | Effect.GiveDon
+                      Effect.SetActive | Effect.GiveDon | Effect.CostMod | Effect.SetBasePower | Effect.SetBaseCost |
+                      Effect.SetPowerToZero | Effect.PowerPerCount
 
 // What a targeted effect applies to (each of the four holds its own Target)
 def targetOf(e: TargetedEffect): Target = e match
@@ -91,12 +98,22 @@ def targetOf(e: TargetedEffect): Target = e match
   case Effect.Forbid(target, _, _)   => target
   case Effect.SetActive(target)      => target
   case Effect.GiveDon(target, _, _)  => target
+  case Effect.CostMod(target, _, _)  => target
+  case Effect.SetBasePower(target, _, _) => target
+  case Effect.SetBaseCost(target, _, _)  => target
+  case Effect.SetPowerToZero(target, _)  => target
+  case Effect.PowerPerCount(target, _, _, _, _) => target
 
 // How long a targeted effect lasts, for those that last
 def durationOf(e: TargetedEffect): Option[Duration] = e match
   case Effect.PowerMod(_, _, d) => Some(d)
   case Effect.Gain(_, _, d)     => Some(d)
   case Effect.Forbid(_, _, d)   => Some(d)
+  case Effect.CostMod(_, _, d)  => Some(d)
+  case Effect.SetBasePower(_, _, d) => Some(d)
+  case Effect.SetBaseCost(_, _, d)  => Some(d)
+  case Effect.SetPowerToZero(_, d)  => Some(d)
+  case Effect.PowerPerCount(_, _, _, _, d) => Some(d)
   case Effect.KO(_) | Effect.Rest(_) | Effect.ReturnToHand(_) | Effect.SetActive(_) | Effect.GiveDon(_, _, _) => None
 
 // The "reveal up to N ... and add them to your hand" part of a search. Always "up to": a player
@@ -168,6 +185,15 @@ enum PermanentEffect:
   case Power(target: Target, amount: Int) // e.g. "[DON!! x1] [Your Turn] This Character gains +1000 power"
   case Gains(target: Target, keyword: Keyword) // "[DON!! x1] This Character gains [Rush]"
   case Cant(target: Target, r: Restriction)    // "This Character can't be K.O.'d in battle"
+  case Cost(target: Target, amount: Int)       // cards in play: "your opponent's Characters +1 cost" (2-7-6)
+  case BasePower(target: Target, value: Int)   // "this Character's base power is 6000" (4-9-2-1)
+  case BaseCost(target: Target, value: Int)    // (4-9-2-2)
+  case PowerPerCount(target: Target, count: Count, each: Int, every: Int) // "+1000 for every 2 cards in your hand"
+  // cards in the controller's hand matching `where` (2-7-6, 2-10-3, 2-10-4); the Life value (2-9-4)
+  case HandCost(where: List[Predicate], amount: Int)       // "the Character cards in your hand cost 1 less"
+  case CounterBonus(where: List[Predicate], amount: Int)   // "+1000 to the Counter of ... in your hand"
+  case ExtraCounter(where: List[Predicate], value: Int)    // "... in your hand have a +2000 Counter": the highest counter applies
+  case LifeValue(amount: Int)                              // "your Life value is +1": greater than printed, never less
 
 case class Permanent(effect: PermanentEffect, conditions: List[Condition] = Nil)
 
@@ -176,6 +202,14 @@ enum TriggerSource:
   case InPlay(ref: CardRef) // must still be in play when it activates (8-1-3-1-3)
   case KOd(card: CardInPlay) // [On K.O.]: activated on the field with this snapshot, resolves from the trash (10-2-17-1)
   case Delayed(ref: CardRef) // a delayed effect (Effect.Later) from this card; it happens even if the card left
+
+// What a "for every" counts, seen from the effect's controller
+enum Count:
+  case HandCards(whose: Side)
+  case LifeCards(whose: Side)
+  case TrashCards(whose: Side)
+  case DonCards(whose: Side)          // DON!! on the field (cost area and given)
+  case InPlay(filter: CardFilter)     // cards in play matching
 
 // When a delayed effect happens
 enum Moment:

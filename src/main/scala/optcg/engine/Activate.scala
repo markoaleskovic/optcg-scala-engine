@@ -19,7 +19,7 @@ def activatable(state: GameState, ref: CardRef, index: Int): Either[GameError, A
 
 def usableNow(state: GameState, owner: PlayerId, ref: CardRef, index: Int, a: Ability): Boolean =
   val don = donGivenTo(state, owner, ref)
-  a.conditions.forall(conditionMet(state, owner, don, _, powerOf(state, _, _))) &&
+  a.conditions.forall(conditionMet(state, owner, don, _, current(state))) &&
     !(a.oncePerTurn && state.usedOnce.contains(OnceKey(owner, ref, index))) &&
     (a.cost.isEmpty || canPay(state, owner, Some(ref), a.cost))
 

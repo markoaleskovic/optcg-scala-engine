@@ -26,7 +26,7 @@ def canPayByCounts(state: GameState, controller: PlayerId, source: Option[CardRe
 def enoughInHand(state: GameState, controller: PlayerId, costs: List[Cost]): Boolean =
   val hand = state.players(controller).hand
   costs.forall {
-    case t: Cost.TrashFromHand => hand.count(c => t.where.forall(cardHolds(c, _))) >= t.n
+    case t: Cost.TrashFromHand => hand.count(c => t.where.forall(handCardHolds(state, controller, c, _))) >= t.n
     case _                     => true
   }
 
@@ -50,7 +50,7 @@ def payCost(state: GameState, controller: PlayerId, source: CardRef, cost: Cost)
     // exactly n, or every match if there are fewer (8-3-1-3-1): the player already chose to pay, so
     // 8-4-4-2's "choose none" doesn't apply here
     val hand = state.players(controller).hand
-    val candidates = hand.indices.toList.filter(i => where.forall(cardHolds(hand(i), _)))
+    val candidates = hand.indices.toList.filter(i => where.forall(handCardHolds(state, controller, hand(i), _)))
     val k = n min candidates.size
     // always asked while the hand has cards, even with only one way to choose: the hand is secret (C10)
     if hand.isEmpty then Outcome(state)

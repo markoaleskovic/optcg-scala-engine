@@ -55,11 +55,12 @@ def nextDecision(state: GameState, who: PlayerId): Outcome =
   else startGame(state)
 
 def startGame(state: GameState): Outcome =
-  val withLife = PlayerId.values.foldLeft(state)((s, id) => updatePlayer(s, id)(placeLife))
+  val withLife = PlayerId.values.foldLeft(state)((s, id) => updatePlayer(s, id)(placeLife(_, lifeValueOf(s, id))))
   enterPhase(Phase.Refresh, withLife.copy(pregame = None))
 
-// 5-2-1-7: the top card of the deck ends up at the BOTTOM of the life area.
-// life.head is the card damage takes first, so the drawn cards are reversed.
-def placeLife(p: Player): Player =
-  val (life, rest) = draw(p.deck, p.leader.card.life)
+// 5-2-1-7: as many cards as the Life value (2-9-2, made greater by effects, 2-9-4); the top card of the
+// deck ends up at the BOTTOM of the life area. life.head is the card damage takes first, so the drawn
+// cards are reversed.
+def placeLife(p: Player, lifeValue: Int): Player =
+  val (life, rest) = draw(p.deck, lifeValue)
   p.copy(life = life.reverse, deck = rest)

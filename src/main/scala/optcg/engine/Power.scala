@@ -6,43 +6,12 @@ import optcg.model.*
 
 // None if `ref` doesn't point at one of `owner`'s cards in play (e.g. it left the field).
 // Never a made-up 0: a missing card is a real game situation (7-1-3-1-3), not a weak card.
-def powerOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
-  powerBeforePermanents(state, owner, ref).map(_ + permanentPower(state, owner, ref))
+// Printed power, DON!! given, modifiers and permanent effects (Values.scala).
+def powerOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] = current(state).power(owner, ref)
 
-// Base power, the DON!! bonus and modifiers, without permanent effects
-def powerBeforePermanents(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
-  for
-    c    <- findInPlay(state.players(owner), ref)
-    base <- printedPower(c.card) // a Stage has none (2-6-2)
-  yield
-    val donBonus = if owner == state.turn then c.attachedDon * 1000 else 0 // 6-5-5-2: during your turn
-    base + donBonus + modifierTotal(state, owner, ref)
-
-// The permanent effects (8-1-3-3) that apply to `ref` right now: every card either player has in play
-// adds its permanent effects whose conditions hold (8-1-3-3-2) and whose target includes `ref`.
-// Calculated, never stored, so they follow the turn, DON!! and cards entering or leaving play. Both
-// players' cards count: "your opponent's Characters −1000" is a permanent effect too. A permanent
-// effect's own target reads power without permanent effects, so nothing depends on itself (a
-// simplification of the processing order in 8-1-3-3-5).
+// The permanent effects that apply to `ref` right now (8-1-3-3, worked out per 8-1-3-3-5)
 def permanentsOn(state: GameState, owner: PlayerId, ref: CardRef): List[PermanentEffect] =
-  val target = Chosen(owner, ref)
-  val before: PowerLookup = powerBeforePermanents(state, _, _)
-  for
-    controller <- PlayerId.values.toList
-    source     <- cardsInPlay(state, controller)
-    perm       <- cardAt(state, Chosen(controller, source)).toList.flatMap(_.permanents)
-    if perm.conditions.forall(conditionMet(state, controller, donGivenTo(state, controller, source), _, before))
-    if fixedTargets(state, controller, source, permanentTarget(perm.effect), before).contains(target)
-  yield perm.effect
-
-def permanentTarget(e: PermanentEffect): Target = e match // a match, so a new kind is flagged here
-  case PermanentEffect.Power(t, _) => t
-  case PermanentEffect.Gains(t, _) => t
-  case PermanentEffect.Cant(t, _)  => t
-
-// Power from permanent effects; adding is order-independent, so 8-1-3-3-5's order doesn't matter
-def permanentPower(state: GameState, owner: PlayerId, ref: CardRef): Int =
-  permanentsOn(state, owner, ref).collect { case PermanentEffect.Power(_, amount) => amount }.sum
+  current(state).on(owner, ref)
 
 // A card's keywords right now: printed, gained from an effect for a while, or from a permanent effect.
 // None if `ref` doesn't point at one of `owner`'s cards in play, like powerOf. Every keyword check

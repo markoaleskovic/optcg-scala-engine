@@ -42,6 +42,9 @@ case class Modifier(owner: PlayerId, target: CardRef, change: Change, until: Exp
 
 enum Change:
   case Power(amount: Int)
+  case Cost(amount: Int)            // "−1 cost during this turn" (2-7-6); the cost is at least 0 outside the sum (1-3-6-2)
+  case SetBasePower(value: Int)     // "base power becomes 7000"; with several, the highest (4-9-2-1)
+  case SetBaseCost(value: Int)      // "base cost becomes 5" (4-9-2-2)
   case Gains(keyword: Keyword) // "gains [Blocker]"
   case Cant(r: Restriction)    // "can't attack"; it wins over any effect requiring the action (1-3-3)
 

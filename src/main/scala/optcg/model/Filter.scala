@@ -18,8 +18,10 @@ enum Category:
 
 // One requirement; a filter needs all of its predicates to hold
 enum Predicate:
-  case CostAtMost(n: Int)       // printed cost; a Leader has no cost, so it never matches
+  case CostAtMost(n: Int)       // current cost (2-7-6); a Leader has no cost, so it never matches
   case PowerAtMost(n: Int)      // current power, with DON!! and effects (2-6-3)
+  case BaseCostAtMost(n: Int)   // "base cost": printed, or as an effect sets it (4-9-2)
+  case BasePowerAtMost(n: Int)  // "base power" (4-9-2)
   case Rested, Active
   case HasType(t: CardType)     // {Type} (2-4-3)
   case TypeContains(part: String) // a type including "part" (2-4-3-1)
