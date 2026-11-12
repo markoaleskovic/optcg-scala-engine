@@ -16,8 +16,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | about 3650 lines of engine, driver and catalog code, about 5300 lines of tests (570 tests), plus about 850 lines for the rule list behind the README's rule tables (`optcg.docs`) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 done (4a–4g): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) is done: cards in a compile-checked catalog, decks in the simulator's text format, deck-construction text, [Rush: Character] (every keyword of chapter 10 is implemented), and a gap list of what the rules define that the engine can't do yet. Phase 5 (per-player views) is done: each player gets a view with only what the rules let them see, the engine never skips a question because of secret cards (every life card asks), a scramble test over every state of 50 random games guards both, and the text driver shows only views. R8 and R9 are fixed. Phase 6 (every remaining rule and the card effects real cards need, before any API) in progress: steps 1–4 of 12 done (small rules and conceding; identity from card text; keywords, "can't" and durations from effects; new timings and delayed effects); see the [Phase 6 plan](#phase-6-plan-every-rule). |
+| Size | about 3700 lines of engine, driver and catalog code, about 5400 lines of tests (578 tests), plus about 850 lines for the rule list behind the README's rule tables (`optcg.docs`) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 done (4a–4g): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) is done: cards in a compile-checked catalog, decks in the simulator's text format, deck-construction text, [Rush: Character] (every keyword of chapter 10 is implemented), and a gap list of what the rules define that the engine can't do yet. Phase 5 (per-player views) is done: each player gets a view with only what the rules let them see, the engine never skips a question because of secret cards (every life card asks), a scramble test over every state of 50 random games guards both, and the text driver shows only views. R8 and R9 are fixed. Phase 6 (every remaining rule and the card effects real cards need, before any API) in progress: steps 1–5 of 12 done (small rules and conceding; identity from card text; keywords, "can't" and durations from effects; new timings and delayed effects; active, rested and DON!! effects); see the [Phase 6 plan](#phase-6-plan-every-rule). |
 
 ```mermaid
 flowchart LR
@@ -1080,6 +1080,15 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Phase 6 step 5: active, rested and DON!! effects (`c0bf00a`)
+**What:** effects that set cards or DON!! active, rest the opponent's DON!!, give DON!! from the cost area, and keep a card rested through its next Refresh Phase. 1-3-8 is ✅. 578 tests.
+**How:**
+- `Effect.SetActive(target)` (a card already active stays as it is, 1-3-2-1); `Effect.GiveDon(target, n, upTo)`, which gives rested DON!! from the cost area, never more than there are and never to a Stage, one target at a time through the internal `GiveDonTo`; `Effect.SetDonActive(n, upTo)`; `Effect.RestDon(whose, n, upTo)`. Events: `CardSetActive`, `DonGiven`, `DonSetActive` (resting reuses `DonRested`).
+- "Won't become active in your next Refresh Phase" is `Restriction.BecomeActive` with the new `Duration.ThroughYourNextTurn`; `finishRefresh` leaves such a card rested (1-3-3).
+- 1-3-8 (resting beats setting active): effects apply one at a time in their order (1-3-7), so the two only meet in the Refresh Phase, where the prohibition wins.
+- Every "up to N, one at a time" now goes through `upToOneAtATime`: a "you may" per item, nothing asked once none are left. Drawing, adding DON!!, giving DON!!, setting DON!! active and resting DON!! share it.
+- The test deck uses all of it: in 20 random games, 24 DON!! gifts, 76 cards set active, 9 DON!! set active, 20 of the opponent's DON!! rested, 515 states with T07 kept rested. Eleven planted bugs were caught, two only after adding the checks they showed were missing (giving more DON!! than are rested without "up to", reporting a card set active that already was).
+
 ### Phase 6 steps 1 to 4, with R8 and R9 (`ec5bd26`)
 **What:** the two open rule deviations fixed, and the first four steps of the [Phase 6 plan](#phase-6-plan-every-rule): 19 ❌ and ⚠️ rows became ✅ (15 ❌ left). 570 tests.
 
@@ -1463,6 +1472,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `GameEndTest` | 5 | conceding (1-2-3, 1-2-4) by either player, at any moment, then nothing more; effects that win or lose (1-2-5) |
 | `StageTargetTest` | 5 | a Stage as a filter and target kind (2-2-6-1): rest, return to hand, never K.O.'d, no power; its text |
 | `ContinuousEffectTest` | 13 | keywords gained for a while, "until the start of your next turn" (6-2-1) and "until the end of your opponent's next turn", "next turn" from either side, "this battle" outside a battle; can't attack / block / be K.O.'d in battle or by effects (1-3-3); permanent keywords and "can't"; "can't play" (4-7-2); views; text |
+| `ActiveDonTest` | 9 | setting a card active (an active one stays, 1-3-2-1); "won't become active in your next Refresh Phase" (6-2-4, 1-3-3); giving DON!! by an effect, "up to" one at a time, never more than are rested, never to a Stage; setting DON!! active; resting the opponent's DON!!; text |
 | `TimingTest` | 13 | at the start of a turn (6-2-2, before 6-2-3 and 6-2-4), of the Main Phase (6-5-1) and of the game (5-2-1-5-1, 5-2-1-5-2); at the end of a battle (7-1-5-2), also one cut short; delayed effects; text |
 | `IdentityTest` | 17 | the six attributes, unique type labels that round-trip, unknown labels rejected, [Name] / partial name / {Type} / partial type / `<Attribute>` with case-sensitivity, Events and Stages, the typo check; names, types and attributes from card text (2-1-3, 2-4-4, 2-5-7), in filters, deck construction and conditions |
 
@@ -1527,8 +1537,8 @@ The rule list's ❌ rows (see [All rules](#all-rules)) are what the *rules* defi
 |---|---|---|
 | ~~Giving a keyword~~ | "This Character gains [Blocker] during this turn" | **Done in Phase 6 step 3:** `Effect.Gain`, `PermanentEffect.Gains`, read through `keywordsOf` |
 | ~~"Can't" effects with a duration~~ | "can't attack", "can't block", "can't be K.O.'d" (10-2-1-3) "until the end of your opponent's next turn" | **Done in Phase 6 step 3:** `Effect.Forbid`, `PermanentEffect.Cant`, `Effect.ForbidPlayer`, read through `cant` and `cantPlay`; fixed `Expiry`s |
-| Giving DON!! by effect | "Give up to 1 rested DON!! card to your Leader" | a DON!! effect beside `AddDon` |
-| Changing DON!! state | "Set up to 2 of your DON!! cards as active", "Rest 1 of your opponent's DON!! cards" | DON!! effects on the cost area |
+| ~~Giving DON!! by effect~~ | "Give up to 1 rested DON!! card to your Leader" | **Done in Phase 6 step 5:** `Effect.GiveDon` |
+| ~~Changing DON!! state~~ | "Set up to 2 of your DON!! cards as active", "Rest 1 of your opponent's DON!! cards" | **Done in Phase 6 step 5:** `Effect.SetDonActive`, `Effect.RestDon` |
 | Power per count | "+1000 power for every 2 cards in your hand" | a power amount computed when applied |
 | Choosing a player or a number | "Your opponent chooses …", "choose a cost" | new kinds of questions |
 
@@ -1998,8 +2008,8 @@ enum PendingView:
 | 2 | **Card identity from text:** names, types and attributes a card gets from its own text, during deck construction too | 2-1-3, 2-4-4, 2-5-7 | ✅ `ec5bd26` |
 | 3 | **Statuses and keywords from effects, with durations:** "can't attack", "can't block", "can't be K.O.'d", "can't be played"; giving a keyword; "until the start of your next turn" and "until the end of your opponent's next turn" (C7) | 1-3-3, 4-7-2, 6-2-1 | ✅ `ec5bd26` |
 | 4 | **New timings:** at the start of your turn, at the start of the Main Phase, at the end of the battle and "if this battles", at the start of the game, when a card moves (only into an open area) | 6-2-2, 6-5-1, 7-1-5-2, 5-2-1-5-1, 5-2-1-5-2, 8-4-5 | ✅ `ec5bd26` |
-| 5 | **Active, rested and DON!! effects:** setting a card or DON!! active, resting the opponent's cards or DON!!, giving DON!! by an effect; resting beats setting active | 1-3-8 | next |
-| 6 | **Changed values:** cost changes (negative only during a calculation), counter changes, the Life value, "base" power and cost, « Set Power to 0 », power per count; the order permanent effects apply in | 2-7-6, 1-3-6-2, 1-3-6-2-1, 2-10-3, 2-10-4, 2-9-4, 4-9 to 4-9-2-2, 4-12 to 4-12-2, 8-1-3-3-5 | |
+| 5 | **Active, rested and DON!! effects:** setting a card or DON!! active, resting the opponent's cards or DON!!, giving DON!! by an effect; resting beats setting active | 1-3-8 | ✅ `c0bf00a` |
+| 6 | **Changed values:** cost changes (negative only during a calculation), counter changes, the Life value, "base" power and cost, « Set Power to 0 », power per count; the order permanent effects apply in | 2-7-6, 1-3-6-2, 1-3-6-2-1, 2-10-3, 2-10-4, 2-9-4, 4-9 to 4-9-2-2, 4-12 to 4-12-2, 8-1-3-3-5 | next |
 | 7 | **Effect damage and Life effects:** damage dealt by an effect (with its [Trigger]), adding cards to Life face-up, looking at Life | 4-6-1, 3-10-2-1, 3-10-3 | |
 | 8 | **Choosing a number or a player; both players acting:** the turn player first | 1-3-5, 1-3-5-1, 1-3-10 | |
 | 9 | **Replacement effects** ("instead") | 8-1-3-4 to 8-1-3-4-7 | |
