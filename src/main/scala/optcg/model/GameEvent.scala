@@ -18,7 +18,7 @@ enum GameEvent:
   // to the trash with [Banish], otherwise to the hand
   case LeaderDamaged(player: PlayerId, lifeCards: Int, banished: Boolean)
   case CardRested(owner: PlayerId, ref: CardRef)                  // rested by an effect (only if it was active)
-  case ReturnedToHand(owner: PlayerId, card: CardInPlay)          // the card as it was on the field
+  case ReturnedToHand(owner: PlayerId, card: InPlay[Card])          // the card as it was on the field
   case LookedAtTop(player: PlayerId, count: Int)                  // only the player sees which (11-3-1)
   case RevealedToHand(player: PlayerId, cards: List[Card])        // deck to hand is revealed (11-2-1)
   case TrashedFromDeck(player: PlayerId, cards: List[Card])       // the trash is open (3-1-5)
@@ -37,3 +37,8 @@ enum GameEvent:
   // leaves the life area but goes nowhere until its [Trigger] is done (10-1-5-3)
   case TriggerRevealed(player: PlayerId, card: Card)
   case TriggerCardTrashed(player: PlayerId, card: Card) // after its [Trigger] (10-1-5-3)
+  case DeckShuffled(player: PlayerId)                   // by an effect (3-2-4); nobody sees the new order
+  case Conceded(player: PlayerId)                       // 1-2-3: they lose at once
+  case MainPhaseStarted(player: PlayerId)               // 6-5-1
+  case BattleEnded(player: PlayerId, attacker: CardRef, target: CardRef) // 7-1-5-1; refs from each side, as in AttackDeclared
+  case GameStarting(chooser: PlayerId)                  // 5-2-1-5-1: the order is chosen, hands aren't drawn yet

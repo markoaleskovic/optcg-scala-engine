@@ -25,7 +25,7 @@ class MayTest extends EngineSuite:
     val s = playMay()
     assertEquals(s.pending.map(_.decider), Some(P1))
     assertEquals(actingPlayer(s), P1)
-    assertEquals(legalActions(s), List(Action.Yes, Action.No))
+    assertEquals(choices(s), List(Action.Yes, Action.No))
     assertEquals(p1(s).hand, Nil) // nothing drawn yet
 
   test("Yes does it, No doesn't, and either way the question is gone"):

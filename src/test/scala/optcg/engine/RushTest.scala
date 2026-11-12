@@ -30,9 +30,10 @@ class RushTest extends EngineSuite:
     val after = run(s, Action.Attack(ref, CardRef.Leader), Action.NoCounter, TakeLife)
     assertEquals(rejected(after, Action.Attack(ref, CardRef.Leader)), GameError.IllegalAttacker(ref))
 
-  test("Rush doesn't override CantAttack"):
-    val stuck = inPlay("p1a", card = rusher, playedThisTurn = true).copy(statuses = Set(Status.CantAttack))
+  test("Rush doesn't override \"can't attack\" (1-3-3)"):
+    val stuck = inPlay("p1a", card = rusher, playedThisTurn = true)
     val s = midGame(p1 = player(board = List(stuck)))
+      .copy(modifiers = List(Modifier(P1, CardRef.Char("p1a"), Change.Cant(Restriction.Attack), Expiry.EndOfTurn(3))))
     assertEquals(rejected(s, Action.Attack(CardRef.Char("p1a"), CardRef.Leader)),
                  GameError.IllegalAttacker(CardRef.Char("p1a")))
 

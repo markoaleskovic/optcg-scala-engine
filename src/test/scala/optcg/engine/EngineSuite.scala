@@ -19,34 +19,42 @@ abstract class EngineSuite extends munit.FunSuite:
       0  -> List(Ability(Timing.ActivateMain, Effect.Draw(1), Nil, List(Cost.RestDon(1)), oncePerTurn = true),
                  Ability(Timing.EndOfYourTurn, Effect.Draw(1), List(Condition.DonAtLeast(1))),
                  Ability(Timing.EndOfYourTurn, Effect.Rest(Target.Choose(
-                   CardFilter(Side.Opponents, Set(Kind.Leader, Kind.Character)), 1, upTo = true))),
+                   CardFilter(Side.Opponents, Set(Kind.Leader, Kind.Character, Kind.Stage)), 1, upTo = true))),
                  Ability(Timing.EndOfYourTurn, Effect.May(Effect.KO(Target.Choose(
                    CardFilter(Side.Yours, Set(Kind.Character)), 1, upTo = false))))),
       12 -> List(Ability(Timing.ActivateMain, Effect.Move(Zone.Trash, Destination.Hand, 1, upTo = true), Nil,
                    List(Cost.DonMinus(1))),
                  Ability(Timing.EndOfOpponentsTurn, Effect.May(Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn))),
                  Ability(Timing.EndOfOpponentsTurn, Effect.Move(Zone.Trash, Destination.Hand, 1, upTo = true,
-                   List(Predicate.OfCategory(Category.Character)))),
-                 Ability(Timing.EndOfOpponentsTurn, Effect.Move(Zone.Hand, Destination.DeckBottom, 1, upTo = true))),
+                   List(Predicate.OfCategory(Category.Character), Predicate.Not(Predicate.NoBaseEffect)))),
+                 Ability(Timing.EndOfOpponentsTurn, Effect.Move(Zone.Hand, Destination.DeckBottom, 1, upTo = true)),
+                 Ability(Timing.OnPlay, Effect.ReturnToHand(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Stage)), 1, upTo = true))),
+                 Ability(Timing.StartOfOpponentsTurn, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisTurn)))),
       2  -> List(Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Trash, 1, upTo = false)),
                  Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(1), Effect.PowerMod(Target.This, 1000, Duration.ThisTurn))),
-                         List(Condition.YourTurn))),
+                         List(Condition.YourTurn)),
+                 Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(2, upTo = true), Effect.ShuffleDeck))),
+                 Ability(Timing.StartOfYourTurn, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn))),
       1  -> List(Ability(Timing.OnBlock, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle)), oncePerTurn = true),
                  Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle), oncePerTurn = true)),
       3  -> List(Ability(Timing.OnPlay, Effect.Draw(1), Nil, List(Cost.RestThis)),
                  Ability(Timing.WhenAttacking, Effect.PowerMod(
               Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = false), 1000, Duration.ThisBattle))),
       4  -> List(Ability(Timing.OnPlay, Effect.LookAtTop(5, Take(1, List(Predicate.OfCategory(Category.Character),
-                   Predicate.Not(Predicate.Named("Test 4")))), Placement.Bottom)),
+                   Predicate.Not(Predicate.Named("Test 4")), Predicate.Not(Predicate.CardNumber("T00")))), Placement.Bottom)),
                  Ability(Timing.OnPlay, Effect.KO(Target.Choose(
                    CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(2))), 1, upTo = true)))),
       9  -> List(Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Trash, 1, upTo = false, whose = Side.Opponents)),
                  Ability(Timing.OnPlay, Effect.PowerMod(
-              Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3))), 2, upTo = true), -2000, Duration.ThisTurn))),
+              Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3), Predicate.Not(Predicate.Multicolor))),
+                            2, upTo = true), -2000, Duration.ThisTurn)),
+                 Ability(Timing.OnPlay, Effect.Forbid(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true),
+                                                      Restriction.Attack, Duration.UntilYourNextTurn))),
       5  -> List(Ability(Timing.ActivateMain, Effect.PowerMod(Target.Choose(CardFilter(Side.Opponents), 1, upTo = true),
                    -1000, Duration.ThisTurn), Nil, List(Cost.RestThis)),
                  Ability(Timing.OnKO, Effect.May(Effect.Draw(1))),
-                 Ability(Timing.OnKO, Effect.LookAtTop(3, Take(0), Placement.Top))),
+                 Ability(Timing.OnKO, Effect.LookAtTop(3, Take(0), Placement.Top)),
+                 Ability(Timing.OnPlay, Effect.Gain(Target.This, Keyword.Blocker, Duration.ThroughOpponentsNextTurn))),
       6  -> List(Ability(Timing.OnPlay, Effect.Draw(2), Nil, List(Cost.TrashFromHand(1))),
                  Ability(Timing.OnPlay, Effect.May(Effect.Draw(1))),
                  Ability(Timing.OnPlay, Effect.All(List(
@@ -58,10 +66,15 @@ abstract class EngineSuite extends munit.FunSuite:
                  Ability(Timing.OnKO, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn),
                          List(Condition.OpponentsTurn)),
                  Ability(Timing.OnKO, Effect.Draw(1),
-                         List(Condition.CountAtLeast(CardFilter(Side.Opponents), 3)))),
+                         List(Condition.CountAtLeast(CardFilter(Side.Opponents), 3))),
+                 Ability(Timing.EndOfThisBattle, Effect.May(Effect.Draw(1)))),
       7  -> List(Ability(Timing.WhenAttacking, Effect.Draw(1), Nil, List(Cost.DonMinus(1))),
+                 Ability(Timing.WhenAttacking, Effect.Later(Moment.EndOfThisTurn, Effect.ReturnToHand(Target.This)), oncePerTurn = true),
                  Ability(Timing.WhenAttacking, Effect.All(List(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle),
-                                                                  Effect.May(Effect.Draw(1)))))),
+                                                                  Effect.May(Effect.Draw(1))))),
+                 Ability(Timing.WhenAttacking, Effect.ForbidPlayer(Side.Opponents,
+                   PlayerCant.PlayCards(List(Predicate.OfCategory(Category.Character), Predicate.CostAtMost(2))),
+                   Duration.ThroughOpponentsNextTurn), oncePerTurn = true)),
       10 -> List(Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 2000, Duration.ThisBattle), Nil,
                    List(Cost.RestDon(1)), oncePerTurn = true),
                  Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Field(rested = false), 1, upTo = true,
@@ -77,7 +90,10 @@ abstract class EngineSuite extends munit.FunSuite:
     )
   val poolPermanents: Map[Int, List[Permanent]] =
     Map(
-      3 -> List(Permanent(PermanentEffect.Power(Target.This, 1000), List(Condition.DonAtLeast(1)))),
+      3 -> List(Permanent(PermanentEffect.Power(Target.This, 1000), List(Condition.DonAtLeast(1))),
+                Permanent(PermanentEffect.Cant(Target.This, Restriction.BeKOdByEffects))),
+      11 -> List(Permanent(PermanentEffect.Gains(Target.This, Keyword.Rush), List(Condition.DonAtLeast(1))),
+                 Permanent(PermanentEffect.Cant(Target.This, Restriction.BeKOdInBattle), List(Condition.OpponentsTurn))),
       9 -> List(Permanent(PermanentEffect.Power(Target.YourLeader, 1000), List(Condition.OpponentsTurn)),
                 Permanent(PermanentEffect.Power(Target.AllMatching(
                   CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.PowerAtMost(3000)))), -1000), List(Condition.YourTurn)))
@@ -98,7 +114,9 @@ abstract class EngineSuite extends munit.FunSuite:
     Character(f"T$i%02d", s"Test $i", Set(Color.Red),
               cost = i % 5 + 1, power = 2000 + 1000 * (i % 5), counter = if i % 2 == 0 then 1000 else 0,
               keywords = poolKeywords.getOrElse(i, Set.empty), abilities = poolAbilities.getOrElse(i, Nil),
-              permanents = poolPermanents.getOrElse(i, Nil), trigger = poolTriggers.get(i))
+              permanents = poolPermanents.getOrElse(i, Nil), trigger = poolTriggers.get(i),
+              // T05 is also named "Test 4" (2-1-3), so T04's search for cards other than [Test 4] skips it too
+              identityText = if i == 5 then List(IdentityText.AlsoNamed("Test 4")) else Nil)
   }
   // Events (4f): [Main] a draw then a DON!! choice, an optional hand cost, a ① cost on a 0-cost Event;
   // E3 has both [Main] ("up to 2" DON!!, two questions) and [Counter]; E4 is a [Counter] with a target
@@ -132,6 +150,7 @@ abstract class EngineSuite extends munit.FunSuite:
     Stage("S1", "Test Stage 1", Set(Color.Red), cost = 2,
       abilities = List(Ability(Timing.OnPlay, Effect.Draw(1)),
                        Ability(Timing.EndOfYourTurn, Effect.AddDon(1, rested = true)),
+                       Ability(Timing.StartOfYourMainPhase, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn)),
                        Ability(Timing.ActivateMain, Effect.Draw(1), Nil, List(Cost.RestDon(1)), oncePerTurn = true)),
       permanents = List(Permanent(PermanentEffect.Power(Target.YourLeader, 1000), List(Condition.YourTurn))))
   )
@@ -154,14 +173,17 @@ abstract class EngineSuite extends munit.FunSuite:
   case class Playout(states: Vector[GameState], actions: Vector[Action]):
     def finalState: GameState = states.last
 
-  // Picks uniformly among the legal actions until the game ends. The agent's RNG is
-  // test-side (driver) state, separate from the engine's own seed.
+  // The acting player's choices: the legal actions without conceding, which is always among them (1-2-3)
+  def choices(s: GameState): List[Action] = legalActions(s).filterNot(_.isInstanceOf[Action.Concede])
+
+  // Picks uniformly among the legal actions until the game ends, never conceding (or most games
+  // would end that way). The agent's RNG is test-side (driver) state, separate from the engine's seed.
   def randomPlayout(gameSeed: Long, agentSeed: Long, maxSteps: Int = 5000, deck: Deck = mixedDeck): Playout =
     val rng = scala.util.Random(agentSeed)
 
     @annotation.tailrec
     def loop(s: GameState, states: Vector[GameState], actions: Vector[Action]): Playout =
-      val legal = legalActions(s)
+      val legal = choices(s)
       if legal.isEmpty || actions.size >= maxSteps then Playout(states, actions)
       else
         val a = legal(rng.nextInt(legal.size))

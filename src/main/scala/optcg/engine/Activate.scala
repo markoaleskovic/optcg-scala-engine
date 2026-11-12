@@ -26,7 +26,7 @@ def usableNow(state: GameState, owner: PlayerId, ref: CardRef, index: Int, a: Ab
 def activateAbility(state: GameState, ref: CardRef, index: Int): Either[GameError, Outcome] =
   activatable(state, ref, index).map { a =>
     val once = Option.when(a.oncePerTurn)(OnceKey(state.turn, ref, index))
-    resolve(markUsed(state, once), state.turn, ref, Effect.All(a.cost.map(Effect.Pay(_)) :+ a.effect))
+    resolve(markUsed(state, once), state.turn, ref, Effect.WithCost(a.cost, a.effect))
   }
 
 // Every [Activate: Main] ability the turn player can activate now, leader first, then board order

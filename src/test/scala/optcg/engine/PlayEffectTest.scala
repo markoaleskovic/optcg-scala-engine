@@ -31,7 +31,7 @@ class PlayEffectTest extends EngineSuite:
 
   test("play from hand: only matching Characters are offered, and no cost is paid"):
     val s = play(playEffect(), p1 = player(hand = List(cheap, pricey, ev), activeDon = 9))
-    assertEquals(legalActions(s), List(Action.Pick(0), Action.DoneSelecting)) // not the cost-5 card, not the Event
+    assertEquals(choices(s), List(Action.Pick(0), Action.DoneSelecting)) // not the cost-5 card, not the Event
     val after = run(s, Action.Pick(0))
     assertEquals(played(after, "Cheap").playedThisTurn, true)
     assertEquals(played(after, "Cheap").rested, false)
@@ -54,7 +54,7 @@ class PlayEffectTest extends EngineSuite:
 
   test("choosing from a hand by a property: none is allowed (8-4-4-2)"):
     val s = play(playEffect(), p1 = player(hand = List(cheap)))
-    assertEquals(legalActions(s), List(Action.Pick(0), Action.DoneSelecting))
+    assertEquals(choices(s), List(Action.Pick(0), Action.DoneSelecting))
     assertEquals(p1(run(s, Action.DoneSelecting)).hand.map(_.name), List("Cheap"))
 
   // --- Full board (3-7-6-1) ---
@@ -66,7 +66,7 @@ class PlayEffectTest extends EngineSuite:
     val s0 = run(play(playEffect(), p1 = player(hand = List(cheap), board = fullBoard())), Action.Pick(0))
     assertEquals(s0.pending.map(_.question.getClass.getSimpleName), Some("ChooseTrashToPlay"))
     assertEquals(p1(s0).hand.map(_.name), List("Cheap")) // still in hand during the question
-    assertEquals(legalActions(s0).size, 5)
+    assertEquals(choices(s0).size, 5)
     val s = run(s0, Action.Select(P1, CardRef.Char("p12")))
     assert(!p1(s).board.exists(_.instanceId == "p12"))
     assertEquals(p1(s).board.size, 5)

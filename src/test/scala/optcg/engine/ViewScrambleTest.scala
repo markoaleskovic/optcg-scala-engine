@@ -69,9 +69,9 @@ class ViewScrambleTest extends EngineSuite:
     val reached = states.flatMap(s => s.pending.flatMap(p => viewFor(s, opponent(p.decider)).pending)).collect {
       case PendingView.Secret(_, what) => what.getClass.getSimpleName
     }.toSet
-    // a full-board play from the hand isn't among them: no card in either deck plays from the hand
-    // (their one full-board play is from the trash, which is open). The next test builds one.
-    assertEquals(reached, Set("Search", "PlaceCards", "ChooseCards", "LifeCard"))
+    // a full-board play from the hand is rare (the test deck's T10 plays from the hand) and comes and
+    // goes as the test deck changes; the next test builds one, so it's covered whatever the games do
+    assert(Set("Search", "PlaceCards", "ChooseCards", "LifeCard").subsetOf(reached), reached.toString)
 
   test("a full-board play from the hand: scrambling it changes nothing either"):
     val cheap = Character("CH", "Cheap", Set(Color.Red), cost = 2, power = 3000)

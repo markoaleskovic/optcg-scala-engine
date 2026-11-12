@@ -13,7 +13,7 @@ import optcg.model.*
 // Auto effects that become due meanwhile wait in the queue until all damage is done (8-6-2): the
 // queue never resolves while a decision is pending.
 // Damage is resumable because the rest of it is an internal effect, ContinueDamage, in the
-// [Trigger]'s continuation, the same way costs run before an effect (`Effect.Pay`).
+// [Trigger]'s continuation, the same way costs run before an effect (`Effect.WithCost`).
 
 // Move up to `n` life cards of `player`, then run `rest`. An empty life area moves nothing more:
 // the 0-life win was already decided when damage was determined (7-1-4-1-1-1).

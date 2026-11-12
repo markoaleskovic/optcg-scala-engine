@@ -24,6 +24,7 @@ enum GameError:
   case NoDonThere(from: DonSource)                     // ReturnDon from a place with no DON!!
   case NoTrigger                                       // Yes to a life card without a [Trigger]
   case CantPayCost                                     // Yes to "you may [cost]" when the hand can't pay it
+  case CantBePlayed(cardId: String)                    // an effect forbids playing it from the hand (4-7-2)
   case NoSuchAbility(ref: CardRef, index: Int)         // no [Activate: Main] ability there
   case AbilityUnusable(ref: CardRef, index: Int)       // its conditions, [Once Per Turn] or cost don't allow it now
   case NotAMainEvent(cardId: String)                   // ActivateEvent in the Main Phase with a card that isn't an Event with [Main]

@@ -39,6 +39,9 @@ def showLeaderCheck(where: List[Predicate]): String =
     case Predicate.Rested          => "is rested"
     case Predicate.Active          => "is active"
     case Predicate.OfCategory(c)   => s"is a ${c.toString} card"
+    case Predicate.Multicolor      => "is multicolor"
+    case Predicate.NoBaseEffect    => "has no base effect"
+    case Predicate.CardNumber(id)  => s"is $id"
     case Predicate.Not(inner)      => s"isn't (${check(inner)})"
   s"your Leader ${where.map(check).mkString(" and ")}"
 
@@ -51,12 +54,16 @@ def describeCards(where: List[Predicate], noun: String, plural: Boolean): String
     case Predicate.HasType(t)      => s"{${t.label}} type"
     case Predicate.Named(n)        => s"[$n]"
     case Predicate.HasColor(c)     => c.toString.toLowerCase
+    case Predicate.Multicolor      => "multicolor"
     case Predicate.HasAttribute(a) => s"<${a.label}>"
     case Predicate.Rested          => "rested"
     case Predicate.Active          => "active"
   }
   val after = where.collect {
     case Predicate.Not(Predicate.Named(n)) => s"other than [$n]"
+    case Predicate.Not(Predicate.CardNumber(id)) => s"other than $id"
+    case Predicate.NoBaseEffect            => "with no base effect"
+    case Predicate.CardNumber(id)          => s"with the card number $id"
     case Predicate.Not(p)                  => s"$isnt ${showDeckCards(List(p), plural)}"
     case Predicate.CostAtMost(n)           => s"with a cost of $n or less"
     case Predicate.PowerAtMost(n)          => s"with $n power or less"
@@ -81,6 +88,17 @@ def withIfs(conditions: List[Condition], text: String): String =
     case Nil => text
     case ifs => s"If ${ifs.map(showCondition).mkString(" and ")}, ${lowerFirst(text)}"
 
+// Timings printed as a phrase that leads the sentence ("At the start of your turn, draw 1 card.")
+// rather than a bracket
+def timingPhrase(t: Timing): Option[String] = t match
+  case Timing.StartOfYourTurn           => Some("At the start of your turn")
+  case Timing.StartOfOpponentsTurn      => Some("At the start of your opponent's turn")
+  case Timing.StartOfYourMainPhase      => Some("At the start of your Main Phase")
+  case Timing.StartOfOpponentsMainPhase => Some("At the start of your opponent's Main Phase")
+  case Timing.EndOfThisBattle           => Some("At the end of a battle in which this card battles")
+  case Timing.StartOfGame               => Some("At the start of the game")
+  case _                                => None
+
 def showTiming(t: Timing): String = t match
   case Timing.OnPlay             => "[On Play]"
   case Timing.WhenAttacking      => "[When Attacking]"
@@ -92,6 +110,7 @@ def showTiming(t: Timing): String = t match
   case Timing.ActivateMain       => "[Activate: Main]"
   case Timing.Main               => "[Main]"
   case Timing.Counter            => "[Counter]"
+  case other                     => timingPhrase(other).getOrElse(other.toString)
 
 // Cards in play: "your opponent's {Navy} type Characters with a cost of 3 or less"
 def showFilter(f: CardFilter, plural: Boolean = true): String =
@@ -99,10 +118,11 @@ def showFilter(f: CardFilter, plural: Boolean = true): String =
     case Side.Yours     => List("your")
     case Side.Opponents => List("your opponent's")
     case Side.Either    => Nil
-  val kind =
-    if f.kinds == Set(Kind.Leader) then "Leader"
-    else if f.kinds == Set(Kind.Character) then (if plural then "Characters" else "Character")
-    else if plural then "Leader or Character cards" else "Leader or Character card"
+  val kind = f.kinds.toList.sortBy(_.ordinal) match
+    case List(Kind.Leader)    => "Leader"
+    case List(Kind.Character) => if plural then "Characters" else "Character"
+    case List(Kind.Stage)     => if plural then "Stages" else "Stage"
+    case kinds                => kinds.mkString(" or ") + (if plural then " cards" else " card")
   val category = f.where.collect { case Predicate.OfCategory(c) => s"(${c.toString} cards)" }
   ((whose :+ describeCards(f.where, kind, plural)) ++ category).mkString(" ")
 
@@ -118,22 +138,58 @@ def showTarget(t: Target, self: String): String = t match
     else s"$upToText$count of ${showFilter(f)}".capitalize
   case Target.AllMatching(f)           => if f.side == Side.Either then s"All ${showFilter(f)}" else s"All of ${showFilter(f)}"
 
+// Does the target name several cards ("All of your Characters gain ...")?
+def pluralTarget(t: Target): Boolean = t match
+  case Target.AllYourCharacters | Target.AllMatching(_) => true
+  case Target.Choose(_, count, _)                       => count > 1
+  case Target.This | Target.YourLeader                  => false
+
 def showPowerChange(t: Target, amount: Int, self: String): String =
-  val plural = t match
-    case Target.AllYourCharacters | Target.AllMatching(_) => true
-    case Target.Choose(_, count, _)                       => count > 1
-    case Target.This | Target.YourLeader                  => false
-  val verb = if plural then "gain" else "gains"
+  val verb = if pluralTarget(t) then "gain" else "gains"
   val sign = if amount >= 0 then "+" else ""
   s"${showTarget(t, self)} $verb $sign$amount power"
 
+def showGain(t: Target, k: Keyword, self: String): String =
+  s"${showTarget(t, self)} ${if pluralTarget(t) then "gain" else "gains"}${showKeywords(Set(k))}"
+
+def showCant(t: Target, r: Restriction, self: String): String = s"${showTarget(t, self)} ${restrictionWords(r)}"
+
+def restrictionWords(r: Restriction): String = r match
+  case Restriction.Attack         => "can't attack"
+  case Restriction.Block          => "can't activate [Blocker]"
+  case Restriction.BeKOdInBattle  => "can't be K.O.'d in battle"
+  case Restriction.BeKOdByEffects => "can't be K.O.'d by effects"
+
 def showDuration(d: Duration): String = d match
-  case Duration.ThisBattle => "during this battle"
-  case Duration.ThisTurn   => "during this turn"
+  case Duration.ThisBattle               => "during this battle"
+  case Duration.ThisTurn                 => "during this turn"
+  case Duration.UntilYourNextTurn        => "until the start of your next turn"
+  case Duration.ThroughOpponentsNextTurn => "until the end of your opponent's next turn"
+
+// A player restriction: "your opponent can't play Character cards with a cost of 5 or more"
+def showPlayerCant(whose: Side, what: PlayerCant): String =
+  val who = whose match
+    case Side.Yours     => "you"
+    case Side.Opponents => "your opponent"
+    case Side.Either    => "no player"
+  what match
+    case PlayerCant.PlayCards(where) =>
+      s"$who ${if whose == Side.Either then "can" else "can't"} play ${showDeckCards(where, plural = true)}"
 
 def showEffect(e: Effect, self: String): String = e match
-  case Effect.Draw(n)                         => s"Draw $n card${if n == 1 then "" else "s"}."
+  case Effect.Draw(n, upTo)                   => s"Draw ${if upTo then "up to " else ""}$n card${if n == 1 then "" else "s"}."
+  case Effect.ShuffleDeck                     => "Shuffle your deck."
+  case Effect.WinGame                         => "You win the game."
+  case Effect.LoseGame                        => "You lose the game."
   case Effect.PowerMod(target, amount, until) => s"${showPowerChange(target, amount, self)} ${showDuration(until)}."
+  case Effect.Gain(target, keyword, until)    => s"${showGain(target, keyword, self)} ${showDuration(until)}."
+  case Effect.Forbid(target, r, until)        => s"${showCant(target, r, self)} ${showDuration(until)}."
+  case Effect.ForbidPlayer(whose, what, until) => s"${showPlayerCant(whose, what).capitalize} ${showDuration(until)}."
+  case Effect.Later(at, effect)               =>
+    val when = at match
+      case Moment.EndOfThisBattle => "At the end of this battle"
+      case Moment.EndOfThisTurn   => "At the end of this turn"
+    s"$when, ${lowerFirst(showEffect(effect, self))}"
   case Effect.All(effects)                    => // "Draw 1 card. Then, your Leader gains ..."
     effects.map(showEffect(_, self)) match
       case first :: rest => (first :: rest.map(lowerFirst)).mkString(" Then, ")
@@ -145,6 +201,7 @@ def showEffect(e: Effect, self: String): String = e match
   case Effect.If(conditions, inner)           => withIfs(conditions, showEffect(inner, self))
   case Effect.TrashFromTop(n)                 => s"Trash $n card${if n == 1 then "" else "s"} from the top of your deck."
   case Effect.Pay(cost)                       => s"${showCost(cost, self).capitalize}."
+  case Effect.WithCost(costs, effect)         => s"${costs.map(showCost(_, self)).mkString(" and ").capitalize}: ${showEffect(effect, self)}"
   // internal steps of damage processing, shown only if a log or prompt ever prints them
   case Effect.TrashTriggerCard                => "Trash the [Trigger] card."
   case Effect.PlayThis                        => "Play this card."
@@ -185,7 +242,10 @@ def showEffect(e: Effect, self: String): String = e match
       s"$look; reveal up to ${take.count} $what and add ${if take.count == 1 then "it" else "them"} to your hand. Then, $rest"
 
 // For a target in the middle of a sentence: "K.O. up to 1 of ...", "Rest your Leader."
-def lowerFirst(s: String): String = if s.isEmpty then s else s.head.toLower.toString + s.tail
+// "Draw 1 card." -> "draw 1 card.", but a first word that's a term keeps its case: "K.O.", "DON!!"
+def lowerFirst(s: String): String =
+  val firstWord = s.takeWhile(_ != ' ')
+  if s.isEmpty || firstWord.exists(c => c == '.' || c == '!') then s else s.head.toLower.toString + s.tail
 
 def showAbility(a: Ability, self: String): String =
   val brackets = a.conditions.filter(isBracket).map(showCondition)
@@ -198,7 +258,9 @@ def showAbility(a: Ability, self: String): String =
     else if a.timing == Timing.ActivateMain then s"${costText.capitalize}: $effect"
     else s"You may $costText: $effect"
   val once = if a.oncePerTurn then List("[Once Per Turn]") else Nil
-  ((brackets :+ showTiming(a.timing)) ++ once).mkString(" ") + " " + text
+  timingPhrase(a.timing) match
+    case Some(phrase) => ((brackets ++ once) :+ s"$phrase, ${lowerFirst(text)}").mkString(" ")
+    case None         => ((brackets :+ showTiming(a.timing)) ++ once).mkString(" ") + " " + text
 
 // "①" .. "⑩" for resting DON!! (8-3-1-5)
 def donSymbol(n: Int): String = if n >= 1 && n <= 10 then ('\u2460' + n - 1).toChar.toString else s"($n)"
@@ -212,6 +274,8 @@ def showCost(c: Cost, self: String): String = c match
 def showPermanent(p: Permanent, self: String): String =
   val text = p.effect match
     case PermanentEffect.Power(target, amount) => s"${showPowerChange(target, amount, self)}."
+    case PermanentEffect.Gains(target, k)      => s"${showGain(target, k, self)}."
+    case PermanentEffect.Cant(target, r)       => s"${showCant(target, r, self)}."
   (p.conditions.filter(isBracket).map(showCondition) :+ withIfs(p.conditions, text)).mkString(" ")
 
 // The type line and attributes as printed: "Impel Down/Straw Hat Crew <Slash><Strike>".
@@ -224,8 +288,14 @@ def showIdentity(c: Card): String =
 // Every line of text on a card, triggered abilities first
 def cardText(c: Card): List[String] =
   val self = s"This ${kindName(c)}"
-  c.abilities.map(showAbility(_, self)) ++ c.permanents.map(showPermanent(_, self)) ++
+  c.identityText.map(showIdentityText) ++ c.abilities.map(showAbility(_, self)) ++ c.permanents.map(showPermanent(_, self)) ++
     c.trigger.toList.map(e => s"[Trigger] ${showEffect(e, "This card")}") ++ c.deckRules.map(showDeckRule)
+
+// Identity from text (2-1-3, 2-4-4, 2-5-7), worded as printed cards word it
+def showIdentityText(t: IdentityText): String = t match
+  case IdentityText.AlsoNamed(n)     => s"Also treat this card's name as [$n] according to the rules."
+  case IdentityText.AlsoType(ct)     => s"Also treat this card as having the {${ct.label}} type according to the rules."
+  case IdentityText.AlsoAttribute(a) => s"Also treat this card as having the <${a.label}> attribute according to the rules."
 
 // Deck-construction text (5-1-2-4), worded as printed cards word it
 def showDeckRule(r: DeckRule): String = r match

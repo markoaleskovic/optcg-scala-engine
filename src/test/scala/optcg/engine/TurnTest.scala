@@ -41,7 +41,7 @@ class TurnTest extends EngineSuite:
     val s = run(midGame(p2 = player(deck = 1)), Action.EndTurn)
     assertEquals(p2(s).deck, Nil)
     assertEquals(s.result, Some(GameResult.Winner(P1)))
-    assertEquals(legalActions(s), Nil)
+    assertEquals(choices(s), Nil)
     assertEquals(rejected(s, Action.EndTurn), GameError.GameOver)
 
   test("a player with cards left after drawing keeps playing"):

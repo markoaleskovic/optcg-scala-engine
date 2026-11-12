@@ -25,7 +25,7 @@ class RemovalTest extends EngineSuite:
   test("K.O. up to 1 of your opponent's Characters: trashed, with the CharacterKOd event"):
     val defender = player(board = List(inPlay("p2a"), inPlay("p2b", card = big)))
     val s = play(Effect.KO(upTo1(chars(Side.Opponents, CostAtMost(2)))), p2 = defender)
-    assertEquals(legalActions(s), List(select(P2, "p2a"), Action.DoneSelecting)) // BIG costs 5
+    assertEquals(choices(s), List(select(P2, "p2a"), Action.DoneSelecting)) // BIG costs 5
     assertEquals(events(s, select(P2, "p2a")), List(CharacterKOd(P2, inPlay("p2a"))))
     val after = run(s, select(P2, "p2a"))
     assertEquals(p2(after).board.map(_.instanceId), List("p2b"))
@@ -98,7 +98,7 @@ class RemovalTest extends EngineSuite:
   test("a returned card loses its modifiers and its DON!! (3-1-6, 6-5-5-4)"):
     val defender = player(board = List(inPlay("p2a", don = 1)), don = 4, activeDon = 3)
     val s0 = play(Effect.ReturnToHand(upTo1(chars(Side.Opponents))), p2 = defender)
-      .copy(modifiers = List(Modifier(P2, CardRef.Char("p2a"), 1000, ThisTurn)))
+      .copy(modifiers = List(Modifier(P2, CardRef.Char("p2a"), Change.Power(1000), Expiry.EndOfTurn(3))))
     val s = run(s0, select(P2, "p2a"))
     assertEquals(s.modifiers, Nil)
     assertEquals((p2(s).don, p2(s).activeDon), (4, 3))

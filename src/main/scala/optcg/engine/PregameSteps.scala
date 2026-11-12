@@ -7,19 +7,37 @@ import optcg.model.*
 //   -> second player keeps or mulligans -> both place life -> turn 1 begins
 def pregameStep(state: GameState, pg: Pregame, action: Action): Either[GameError, Outcome] =
   (pg, action) match
-    case (Pregame.ChooseOrder(chooser), Action.GoFirst)  => Right(Outcome(chooseOrder(state, first = chooser)))
-    case (Pregame.ChooseOrder(chooser), Action.GoSecond) => Right(Outcome(chooseOrder(state, first = opponent(chooser))))
+    case (Pregame.ChooseOrder(chooser), Action.GoFirst)  => Right(chooseOrder(state, chooser, first = chooser))
+    case (Pregame.ChooseOrder(chooser), Action.GoSecond) => Right(chooseOrder(state, chooser, first = opponent(chooser)))
     case (Pregame.Mulligan(who), Action.Mulligan)        => Right(nextDecision(mulligan(state, who), who))
     case (Pregame.Mulligan(who), Action.KeepHand)        => Right(nextDecision(state, who))
     case _                                               => Left(GameError.SetupPending)
 
 def pregameActions(pg: Pregame): List[Action] = pg match
-  case Pregame.ChooseOrder(_) => List(Action.GoFirst, Action.GoSecond)
-  case Pregame.Mulligan(_)    => List(Action.KeepHand, Action.Mulligan)
+  case Pregame.ChooseOrder(_)    => List(Action.GoFirst, Action.GoSecond)
+  case Pregame.StartOfGame(_, _) => Nil // the engine moves on by itself
+  case Pregame.Mulligan(_)       => List(Action.KeepHand, Action.Mulligan)
 
-def chooseOrder(state: GameState, first: PlayerId): GameState =
-  val dealt = PlayerId.values.foldLeft(state)((s, id) => updatePlayer(s, id)(drawOpeningHand))
-  dealt.copy(turn = first, pregame = Some(Pregame.Mulligan(first)))
+// The order is chosen (5-2-1-5): "At the start of the game" effects activate next (5-2-1-5-1), from
+// GameStarting; the decks are kept as they are now so finishStartOfGame can tell which changed
+def chooseOrder(state: GameState, chooser: PlayerId, first: PlayerId): Outcome =
+  val decks = PlayerId.values.map(id => id -> state.players(id).deck).toMap
+  Outcome(state.copy(turn = first, pregame = Some(Pregame.StartOfGame(chooser, decks)))).emit(GameEvent.GameStarting(chooser))
+
+// After "At the start of the game" effects: a deck they changed is shuffled by its owner (5-2-1-5-2),
+// then both players draw 5 (5-2-1-6) and the first player decides on a mulligan
+def finishStartOfGame(state: GameState, decks: Map[PlayerId, List[Card]]): Outcome =
+  val shuffled = PlayerId.values.toList.foldLeft(Outcome(state)) { (o, id) =>
+    if o.state.players(id).deck == decks(id) then o
+    else o.flatMap { s =>
+      val (deck, seeded) = withRng(s)(shuffle(s.players(id).deck, _))
+      Outcome(updatePlayer(seeded, id)(_.copy(deck = deck))).emit(GameEvent.DeckShuffled(id))
+    }
+  }
+  shuffled.map { s =>
+    val dealt = PlayerId.values.foldLeft(s)((acc, id) => updatePlayer(acc, id)(drawOpeningHand))
+    dealt.copy(pregame = Some(Pregame.Mulligan(s.turn)))
+  }
 
 def drawOpeningHand(p: Player): Player =
   val (hand, rest) = draw(p.deck, 5)

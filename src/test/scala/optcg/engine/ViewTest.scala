@@ -29,24 +29,25 @@ class ViewTest extends EngineSuite:
                    (p.leader, p.board, p.trash, p.stage, p.don, p.activeDon, p.resolving))
     assertEquals(viewFor(game, P1).players(P2).trash, List(big))
 
-  test("legal: the acting player's legal actions, nothing for the other"):
+  test("legal: the acting player's legal actions; for the other, only conceding (1-2-3)"):
     assertEquals(viewFor(game, P1).legal, legalActions(game))
-    assertEquals(viewFor(game, P2).legal, Nil)
+    assert(viewFor(game, P1).legal.contains(Action.Concede(P1)))
+    assertEquals(viewFor(game, P2).legal, List(Action.Concede(P2)))
     assertEquals(viewFor(game, P2).acting, P1)
 
   test("in a battle the defender acts: their view has the counters"):
     val s = run(game, Action.Attack(CardRef.Leader, CardRef.Leader))
     assertEquals(viewFor(s, P2).legal, legalActions(s))
     assert(viewFor(s, P2).legal.contains(Action.Counter("K2", CardRef.Leader)))
-    assertEquals(viewFor(s, P1).legal, Nil)
+    assertEquals(viewFor(s, P1).legal, List(Action.Concede(P1)))
     assertEquals(viewFor(s, P1).battle, s.battle)
 
   test("during setup: who chooses is open, and only they get the choice"):
     val fresh = freshGame()
     val chooser = actingPlayer(fresh)
     assertEquals(viewFor(fresh, chooser).pregame, fresh.pregame)
-    assertEquals(viewFor(fresh, chooser).legal, List(Action.GoFirst, Action.GoSecond))
-    assertEquals(viewFor(fresh, opponent(chooser)).legal, Nil)
+    assertEquals(viewFor(fresh, chooser).legal, List(Action.GoFirst, Action.GoSecond, Action.Concede(chooser)))
+    assertEquals(viewFor(fresh, opponent(chooser)).legal, List(Action.Concede(opponent(chooser))))
 
   test("the seed isn't in the view: two games that differ only in it look the same"):
     assertEquals(viewFor(game.copy(seed = 1L), P1), viewFor(game.copy(seed = 2L), P1))
@@ -59,7 +60,7 @@ class ViewTest extends EngineSuite:
 
   test("open game facts are in the view: turn, phase, result, modifiers, [Once Per Turn] uses"):
     val key = OnceKey(P2, CardRef.Leader, 0)
-    val mod = Modifier(P1, CardRef.Leader, 1000, Duration.ThisTurn)
+    val mod = Modifier(P1, CardRef.Leader, Change.Power(1000), Expiry.EndOfTurn(3))
     val s = game.copy(usedOnce = Set(key), modifiers = List(mod))
     val v = viewFor(s, P1)
     assertEquals((v.viewer, v.turn, v.phase, v.turnCount, v.result), (P1, s.turn, s.phase, s.turnCount, s.result))
@@ -161,10 +162,11 @@ class ViewTest extends EngineSuite:
       run(midGame(p1 = player(hand = card :: hand)), Action.PlayCharacter("EFF"))
     val (can, cant) = (offered(List(navy)), offered(List(vanilla)))
     assertEquals(viewFor(can, P2), viewFor(cant, P2))
-    assertEquals((viewFor(can, P1).legal, viewFor(cant, P1).legal), (List(Action.Yes, Action.No), List(Action.No)))
+    assertEquals((viewFor(can, P1).legal, viewFor(cant, P1).legal),
+                 (List(Action.Yes, Action.No, Action.Concede(P1)), List(Action.No, Action.Concede(P1))))
 
   test("power is in the view, as the engine calculates it, the same for both players"):
-    val s = game.copy(modifiers = List(Modifier(P1, CardRef.Char("p1a"), 2000, Duration.ThisTurn)))
+    val s = game.copy(modifiers = List(Modifier(P1, CardRef.Char("p1a"), Change.Power(2000), Expiry.EndOfTurn(3))))
     for viewer <- PlayerId.values do
       val power = viewFor(s, viewer).players(P1).power
       assertEquals(power, Map(CardRef.Leader -> powerOf(s, P1, CardRef.Leader).get, CardRef.Char("p1a") -> 5000))

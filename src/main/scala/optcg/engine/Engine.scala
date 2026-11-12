@@ -29,27 +29,42 @@ def runUntilDecision(fresh: Outcome): Outcome =
       case None       => Outcome(resolved.state, events)
   loop(fresh, Nil)
 
-// The next rules step when no player input is needed, or None when a player must act
-def proceed(state: GameState): Option[Outcome] = state.battle match
-  case Some(b) if b.step == BattleStep.Attack      => Some(Outcome(endAttackStep(state, b)))
-  case Some(b) if b.step == BattleStep.EndOfBattle => Some(Outcome(endBattle(state)))
-  case None if state.phase == Phase.End            => Some(finishTurn(state))
-  case _                                           => None
+// The next rules step when no player input is needed, or None when a player must act. Each of these
+// points pauses first so the auto effects it caused can resolve (runUntilDecision), then moves on.
+def proceed(state: GameState): Option[Outcome] = (state.pregame, state.battle) match
+  case (Some(Pregame.StartOfGame(chooser, decks)), _) => Some(finishStartOfGame(state, decks)) // 5-2-1-5-2, then 5-2-1-6
+  case (Some(_), _)  => None // the turn order or a mulligan: a player decides
+  case (None, Some(b)) => b.step match
+    case BattleStep.Attack      => Some(Outcome(endAttackStep(state, b)))
+    case BattleStep.EndOfBlock  => Some(Outcome(endBlockStep(state, b)))
+    case BattleStep.EndOfBattle => Some(closeBattle(state, b)) // 7-1-5-1, then its effects (7-1-5-2)
+    case BattleStep.Ended       => Some(Outcome(endBattle(state))) // 7-1-5-3, 7-1-5-4
+    case BattleStep.Block | BattleStep.Counter => None // the defender decides
+  case (None, None) => state.phase match
+    case Phase.Refresh => Some(finishRefresh(state)) // after "at the start of your turn" (6-2-2): 6-2-3, 6-2-4, then on
+    case Phase.End     => Some(finishTurn(state))
+    case Phase.Draw | Phase.Don | Phase.Main => None
 
 // The same, for callers that only need the state (tests, the text driver)
 def step(state: GameState, action: Action): Either[GameError, GameState] =
   stepWithEvents(state, action).map(_.state)
 
-def applyAction(state: GameState, action: Action): Either[GameError, Outcome] =
-  state.pregame match
-    case Some(pg) => pregameStep(state, pg, action)
-    case None => state.pending match
-      case Some(p) => pendingStep(state, p, action) // answers come first, in any phase or battle step
+def applyAction(state: GameState, action: Action): Either[GameError, Outcome] = action match
+  case Action.Concede(player) => Right(concede(state, player))
+  case _ => state.pending match
+    case Some(p) => pendingStep(state, p, action) // answers come first: in setup, any phase or battle step
+    case None => state.pregame match
+      case Some(pg) => pregameStep(state, pg, action)
       case None =>
         if state.phase != Phase.Main then Left(GameError.WrongPhase(Phase.Main, state.phase))
         else state.battle match
           case Some(battle) => battleStep(state, battle, action)
           case None => mainStep(state, action)
+
+// 1-2-3: the player loses at once. Like any end of the game, what was waiting (a question, the
+// trigger queue) is then dropped by resolveTriggers and an open battle closed by runUntilDecision.
+def concede(state: GameState, player: PlayerId): Outcome =
+  Outcome(state.copy(result = Some(GameResult.Winner(opponent(player))))).emit(GameEvent.Conceded(player))
 
 def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = action match
   case Action.EndTurn                          => Right(enterPhase(Phase.End, state))
@@ -65,8 +80,10 @@ def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = act
 // only list what they accept and leave the rest to wrongMoment.
 enum ActionKind:
   case Setup, Answer, Battle, Main
+  case Any // conceding: accepted at any moment while the game is on
 
 def actionKind(a: Action): ActionKind = a match
+  case Action.Concede(_) => ActionKind.Any
   case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => ActionKind.Setup
   case Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_) |
        Action.Pick(_) | Action.PlaceNext(_) | Action.ReturnDon(_) => ActionKind.Answer
@@ -77,6 +94,7 @@ def actionKind(a: Action): ActionKind = a match
 // The error for an action that doesn't fit the moment (setup has its own: SetupPending)
 def wrongMoment(state: GameState, action: Action): GameError =
   (actionKind(action), state.pending, state.battle) match
+    case (ActionKind.Any, _, _)             => GameError.GameOver   // only refused once the game is over
     case (ActionKind.Answer, _, _)          => GameError.NoDecision // nothing asked, or not this kind of answer
     case (_, Some(_), _)                    => GameError.DecisionPending
     case (ActionKind.Setup, _, _)           => GameError.NotInSetup
@@ -168,25 +186,38 @@ def checkDefeat(state: GameState): GameState =
 
 def legalActions(state: GameState): List[Action] =
   if isOver(state) then Nil
-  else (state.pregame, state.pending) match
-    case (Some(pg), _)                          => pregameActions(pg)
-    case (None, Some(p))                        => pendingActions(state, p)
+  else gameActions(state) :+ Action.Concede(actingPlayer(state))
+
+// What the acting player may do besides conceding
+def gameActions(state: GameState): List[Action] =
+  (state.pending, state.pregame) match
+    case (Some(p), _)                           => pendingActions(state, p) // answers first, setup included
+    case (None, Some(pg))                       => pregameActions(pg)
     case (None, None) if state.phase != Phase.Main => Nil
     case (None, None) => state.battle match
       case Some(b) => b.step match
-        case BattleStep.Attack | BattleStep.EndOfBattle => Nil // never seen between steps: the engine moves on by itself
+        case BattleStep.Attack | BattleStep.EndOfBlock | BattleStep.EndOfBattle | BattleStep.Ended =>
+          Nil // never seen between steps: the engine moves on by itself
         case BattleStep.Block   => blockActions(state, b)
         case BattleStep.Counter => counterActions(state, b)
       case None =>
         val active = state.players(state.turn)
         playActions(state) ++ stageActions(state) ++ eventActions(state, state.turn, Timing.Main) ++ donActions(active) ++ activateActions(state) ++
-          attackActions(state, active) ++ List(Action.EndTurn)
+          attackActions(state) ++ List(Action.EndTurn)
 
-def actingPlayer(state: GameState): PlayerId = state.pregame match
-  case Some(Pregame.ChooseOrder(chooser)) => chooser
-  case Some(Pregame.Mulligan(decider))    => decider
-  case None => state.pending match
-    case Some(p) => p.decider // may be the non-turn player, e.g. their [On K.O.]
-    case None    => if state.battle.isDefined then opponent(state.turn) else state.turn
+// Everything `player` may do now: the acting player's legalActions, and for the other player only
+// conceding (1-2-3). Each view's `legal` is this.
+def legalActionsFor(state: GameState, player: PlayerId): List[Action] =
+  if player == actingPlayer(state) then legalActions(state)
+  else if isOver(state) then Nil
+  else List(Action.Concede(player))
+
+def actingPlayer(state: GameState): PlayerId = state.pending match
+  case Some(p) => p.decider // may be the non-turn player, e.g. their [On K.O.]
+  case None => state.pregame match
+    case Some(Pregame.ChooseOrder(chooser))    => chooser
+    case Some(Pregame.StartOfGame(chooser, _)) => chooser // never seen without a question: the engine moves on
+    case Some(Pregame.Mulligan(decider))       => decider
+    case None => if state.battle.isDefined then opponent(state.turn) else state.turn
 
 def isOver(state: GameState): Boolean = state.result.isDefined

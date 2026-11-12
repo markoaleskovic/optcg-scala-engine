@@ -3,6 +3,9 @@ package optcg.engine
 import optcg.model.*
 
 enum Action:
+  // 1-2-3: either player, at any moment while the game is on, even when it isn't their move; they
+  // lose at once. No card can affect, force or replace it (1-2-4): it skips every other rule.
+  case Concede(player: PlayerId)
   case EndTurn
   case PlayCharacter(cardId: String, replacing: Option[String] = None)
   case PlayStage(cardId: String) // to the Stage area, trashing the Stage already there (3-8-5-1)

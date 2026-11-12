@@ -54,6 +54,7 @@ def describe(v: PlayerView, action: Action): String =
   val question = openQuestion(v).map(_.question)
   action match
     case Action.EndTurn           => "End turn"
+    case Action.Concede(_)        => "Concede (you lose the game)"
     case Action.PlayCharacter(id, None)      => s"Play ${nameIn(me.hand, id)}"
     case Action.PlayStage(id)     =>
       s"Play the Stage ${nameIn(me.hand, id)}" + me.stage.fold("")(old => s", trashing ${old.card.name}")
@@ -105,20 +106,32 @@ def describe(v: PlayerView, action: Action): String =
         options.lift(i).fold(s"Resolve option $i first")(t => s"Resolve first: ${showTrigger(v, t)}")
       case _ => s"Resolve option $i first"
 
+// When a continuous effect ends, in words
+def expiryWords(e: Expiry): String = e match
+  case Expiry.EndOfBattle    => "this battle"
+  case Expiry.EndOfTurn(t)   => s"until the end of turn $t"
+  case Expiry.StartOfTurn(t) => s"until turn $t starts"
+
+// The "can't" effects on one card in play, as flags: "can't attack until turn 5 starts"
+def cantFlags(v: PlayerView, owner: PlayerId, ref: CardRef): List[String] =
+  v.modifiers.collect { case Modifier(`owner`, `ref`, Change.Cant(r), until) => s"${restrictionWords(r)} ${expiryWords(until)}" }
+
 def renderPlayer(v: PlayerView, id: PlayerId): String =
   val p = v.players(id)
-  val leaderLine = 
-    s"$id ${showRef(p, CardRef.Leader)} ${showPower(v, id, CardRef.Leader)}${showKeywords(p.leader.card.keywords)}" + 
-      (if p.leader.rested then " (rested)" else "")
+  def keywords(ref: CardRef) = showKeywords(p.keywords.getOrElse(ref, Set.empty)) // printed or gained
+  val leaderFlags = (Option.when(p.leader.rested)("rested").toList ++ cantFlags(v, id, CardRef.Leader)).map(f => s" ($f)").mkString
+  val leaderLine =
+    s"$id ${showRef(p, CardRef.Leader)} ${showPower(v, id, CardRef.Leader)}${keywords(CardRef.Leader)}$leaderFlags"
   val leaderText = (showIdentity(p.leader.card) match { case "" => Nil; case t => List(s"   $t") }) ++ textLines(p.leader.card, " ")
   val stats = s" Life ${p.life.size} Deck ${p.deck.size} Hand ${p.hand.size} Trash ${p.trash.size} DON ${p.activeDon}/${p.don}"
   val board = p.board.map { c => 
-    val flags = List(
+    val ref = CardRef.Char(c.instanceId)
+    val flags = (List(
       Option.when(c.rested)("rested"),
       Option.when(c.playedThisTurn)("new"),
       Option.when(c.attachedDon > 0)(s"+${c.attachedDon} DON")
-    ).flatten.mkString(", ")
-    s"  [${c.instanceId}] ${c.card.name} ${showPower(v, id, CardRef.Char(c.instanceId))}${showKeywords(c.card.keywords)} $flags" ::
+    ).flatten ++ cantFlags(v, id, ref)).mkString(", ")
+    s"  [${c.instanceId}] ${c.card.name} ${showPower(v, id, ref)}${keywords(ref)} $flags" ::
       textLines(c.card, "  ")
   }.flatten
   val stage = p.stage.toList.flatMap { s =>
@@ -144,6 +157,11 @@ def describeEvent(after: PlayerView, e: GameEvent): String =
     case GameEvent.EventActivated(p, e)           => s"$p activates the Event ${e.name}"
     case GameEvent.TriggerRevealed(p, c)          => s"$p reveals ${c.name} from their life and activates its [Trigger]"
     case GameEvent.TriggerCardTrashed(p, c)       => s"$p's ${c.name} goes to the trash after its [Trigger]"
+    case GameEvent.DeckShuffled(p)                => s"$p shuffles their deck"
+    case GameEvent.Conceded(p)                    => s"$p concedes"
+    case GameEvent.MainPhaseStarted(p)            => s"$p's Main Phase"
+    case GameEvent.BattleEnded(_, _, _)           => "The battle ends"
+    case GameEvent.GameStarting(c)                => s"$c chose the turn order; \"At the start of the game\" effects activate"
     case GameEvent.StagePlayed(p, id, replaced)   =>
       s"$p plays ${name(p, CardRef.Stage(id))}" + replaced.fold("")(old => s", trashing ${old.name}")
     case GameEvent.CardRested(owner, ref)         => s"$owner's ${name(owner, ref)} is rested"
@@ -170,6 +188,7 @@ def showTrigger(v: PlayerView, t: Trigger): String =
   val (where, self) = t.source match
     case TriggerSource.InPlay(ref) => (showRef(v.players(t.controller), ref), selfName(ref))
     case TriggerSource.KOd(card)   => (s"${card.card.name} [${card.instanceId}] (K.O.'d)", "This Character")
+    case TriggerSource.Delayed(ref) => (s"${showRef(v.players(t.controller), ref)} (delayed)", selfName(ref))
   s"$where: ${showAbility(t.ability, self)}"
 
 def donFromWord(p: CardsInPlay, from: DonSource): String = from match
@@ -262,7 +281,7 @@ def renderBattle(v: PlayerView, b: Battle): String =
 // decision there comes from the Damage Step (a [Trigger], 7-1-4-1-1-2) or from what it caused (an [On K.O.]).
 def stepName(v: PlayerView, b: Battle): String = b.step match
   case BattleStep.Attack      => "Attack Step"
-  case BattleStep.Block       => "Block Step"
+  case BattleStep.Block | BattleStep.EndOfBlock => "Block Step"
   case BattleStep.Counter     => "Counter Step"
   case BattleStep.EndOfBattle =>
     val lifeCard = v.pending.exists {
@@ -270,14 +289,20 @@ def stepName(v: PlayerView, b: Battle): String = b.step match
       case PendingView.Secret(_, what) => what.isInstanceOf[SecretQuestion.LifeCard]
     }
     if lifeCard then "Damage Step" else "End of the Battle"
+  case BattleStep.Ended       => "End of the Battle"
 
 // The screen for the view's player: both sides, the battle, the question, and their own hand
 def render(v: PlayerView): String =
   val header = v.pregame match
     case Some(Pregame.ChooseOrder(c)) => s"\n=== Setup: $c won the coin flip and chooses ==="
+    case Some(Pregame.StartOfGame(_, _)) => "\n=== Setup: at the start of the game ==="
     case Some(Pregame.Mulligan(p))    => s"\n=== Setup: $p, keep or mulligan? ==="
     case None                         => s"\n=== Turn ${v.turnCount}, ${v.turn}'s turn ==="
   val battle = v.battle.map(renderBattle(v, _)).toList ++ v.pending.map(renderPending(v, _)).toList
+  val restrictions = v.restrictions.map { r =>
+    r.what match
+      case PlayerCant.PlayCards(where) => s"${r.player} can't play ${showDeckCards(where, plural = true)} ${expiryWords(r.until)}"
+  }
   val hand = s"${v.viewer} hand:" :: v.players(v.viewer).hand.shown.flatMap(c => (" " + showCard(c)) :: textLines(c, " "))
-  (List(header, renderPlayer(v, opponent(v.turn)), "", renderPlayer(v, v.turn)) ++ battle ++ hand)
+  (List(header, renderPlayer(v, opponent(v.turn)), "", renderPlayer(v, v.turn)) ++ restrictions ++ battle ++ hand)
     .mkString("\n")

@@ -44,7 +44,7 @@ class DeterminismTest extends EngineSuite:
           // ability has resolved, and no battle sits in an internal step
           assert(isOver(s) || s.pregame.isDefined || s.phase == Phase.Main, where)
           assertEquals(s.queue, Nil, where)
-          assert(!s.battle.exists(b => b.step == BattleStep.Attack || b.step == BattleStep.EndOfBattle), where)
+          assert(!s.battle.exists(b => b.step == BattleStep.Attack || b.step == BattleStep.EndOfBlock || b.step == BattleStep.EndOfBattle), where)
           // a [Trigger] card is only in no area while its [Trigger] waits for a decision (10-1-5-3)
           assert(isOver(s) || s.players.values.forall(_.resolving.isEmpty), where)
         else
@@ -65,6 +65,10 @@ class DeterminismTest extends EngineSuite:
   // every zone) plus ids that don't. Much wider than what's legal, on purpose.
   // When a new Action case is added, add it here too: the coverage check below
   // fails as soon as random games produce a legal action this list doesn't contain.
+  // Every action some player may take now: the acting player's legalActions, and conceding for the
+  // other one (1-2-3)
+  def anyoneMay(s: GameState): Set[Action] = PlayerId.values.toList.flatMap(legalActionsFor(s, _)).toSet
+
   def candidateActions(s: GameState): List[Action] =
     val players  = PlayerId.values.toList.map(s.players)
     val cardIds  = players.flatMap(p => p.hand ++ p.deck ++ p.life ++ p.trash).map(_.id).distinct :+ ghost
@@ -73,9 +77,12 @@ class DeterminismTest extends EngineSuite:
     // Stage refs too, so attacks, DON!!, counters and selections aimed at a Stage are tried (and must be refused)
     val stageIds = players.flatMap(_.stage).map(_.instanceId) :+ ghost
     val refs     = CardRef.Leader :: instIds.map(CardRef.Char(_)) ++ stageIds.map(CardRef.Stage(_))
+    PlayerId.values.toList.map(Action.Concede(_)) ++
     List(Action.EndTurn, Action.NoBlock, Action.NoCounter, Action.GoFirst, Action.GoSecond, Action.Mulligan, Action.KeepHand,
          Action.Yes, Action.No, Action.DoneSelecting) ++
-      (-1 to 6).toList.map(Action.ResolveFirst(_)) ++
+      // ResolveFirst indexes into the triggers to order: up to one past how many there are in this state
+      (-1 to s.pending.collect { case Pending(_, Question.OrderTriggers(o), _) => o.size }.getOrElse(1)).toList
+        .map(Action.ResolveFirst(_)) ++
       // Pick indexes into a hand, trash or looked-at cards: up to one past the largest zone in this state
       (-1 to players.map(p => p.hand.size max p.trash.size max p.deck.size).max).toList.map(Action.Pick(_)) ++
       (-1 to 6).toList.map(Action.PlaceNext(_)) ++
@@ -89,11 +96,11 @@ class DeterminismTest extends EngineSuite:
       (for id <- handIds; t <- refs yield Action.Counter(id, t)) ++
       cardIds.map(Action.ActivateEvent(_)) ++ cardIds.map(Action.PlayStage(_))
 
-  test("step rejects every action legalActions doesn't list"):
+  test("step rejects every action no player may take (legalActionsFor)"):
     for seed <- 1L to 10L do
       val played = randomPlayout(gameSeed = seed, agentSeed = seed * 17)
       for s <- played.states do
-        val legal = legalActions(s).toSet
+        val legal = anyoneMay(s)
         val candidates = candidateActions(s)
         val where = s"seed $seed, turn ${s.turnCount}, pregame ${s.pregame}, battle ${s.battle}"
         // coverage: the generator must reach at least everything that's legal
@@ -161,10 +168,25 @@ class DeterminismTest extends EngineSuite:
         assertEquals(legalActions(s).isEmpty, isOver(s), where)
         if s.pending.exists(_.question.isInstanceOf[Question.ChooseTrashToPlay]) then
           fullBoardQuestions += 1
-          val legal = legalActions(s).toSet
+          val legal = anyoneMay(s)
           for a <- candidateActions(s) if !legal.contains(a) do
             assert(step(s, a).isLeft, s"$a is not legal but was accepted at $where")
     assert(fullBoardQuestions > 0, "the swarm deck never reached a full-board play")
+
+  test("a Leader with \"At the start of the game\" effects: setup asks, shuffles and deals, and every rule holds"):
+    val startLeader = leader.copy(abilities = List(Ability(Timing.StartOfGame, Effect.May(Effect.TrashFromTop(2))),
+                                                   Ability(Timing.StartOfGame, Effect.AddDon(1, rested = true))))
+    var asked = 0
+    for seed <- 1L to 10L do
+      val played = randomPlayout(gameSeed = seed, agentSeed = seed * 29, deck = mixedDeck.copy(leader = startLeader))
+      for s <- played.states do
+        val where = s"start seed $seed, turn ${s.turnCount}, pregame ${s.pregame}"
+        for id <- PlayerId.values do assertEquals(cardCount(s.players(id)), 50, where)
+        if s.pregame.exists(_.isInstanceOf[Pregame.StartOfGame]) then
+          asked += 1
+          val legal = anyoneMay(s)
+          for a <- candidateActions(s) if !legal.contains(a) do assert(step(s, a).isLeft, s"$a is not legal but was accepted at $where")
+    assert(asked > 0, "no game stopped for an \"At the start of the game\" question")
 
   // Every card has a [Trigger] (a K.O. with a choice, so a question can come up while a card is in no
   // area, or "Play this card", which can meet a full board) and every Character has [Double Attack]. Random games with it reach a
@@ -192,7 +214,7 @@ class DeterminismTest extends EngineSuite:
         s.pending match
           case Some(Pending(_, Question.LifeCard(_, more), _)) if more > 0 =>
             resumed += 1
-            val legal = legalActions(s).toSet
+            val legal = anyoneMay(s)
             for a <- candidateActions(s) if !legal.contains(a) do
               assert(step(s, a).isLeft, s"$a is not legal but was accepted at $where")
           case _ =>

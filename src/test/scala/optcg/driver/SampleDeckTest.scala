@@ -19,7 +19,7 @@ class SampleDeckTest extends EngineSuite:
       val rng = scala.util.Random(seed * 13)
       @annotation.tailrec
       def loop(s: GameState, steps: Int): GameState =
-        val legal = legalActions(s)
+        val legal = choices(s)
         if legal.isEmpty || steps >= 5000 then s
         else
           s.pending.foreach(p => decisions += p.question.getClass.getSimpleName)

@@ -66,7 +66,7 @@ class PermanentTest extends EngineSuite:
   test("several permanent effects and modifiers all add up"):
     val s = midGame(p1 = player(board = List(inPlay("p1a", card = withPerm(Target.AllYourCharacters, 1000)),
                                              inPlay("p1b", card = withPerm(Target.AllYourCharacters, 1000)))))
-      .copy(modifiers = List(Modifier(P1, p1a, 500, ThisTurn)))
+      .copy(modifiers = List(Modifier(P1, p1a, Change.Power(500), Expiry.EndOfTurn(3))))
     assertEquals(power(s, P1, p1a), 5500)
 
   test("a negative permanent effect can push power below zero (1-3-6-1)"):

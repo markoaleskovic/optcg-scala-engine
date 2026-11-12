@@ -10,6 +10,7 @@ enum Side:
 // Which kind of card in play (2-2-3-1 "Leader", 2-2-4-1 "Character")
 enum Kind:
   case Leader, Character
+  case Stage // a Stage in the Stage area (2-2-6-1): no power, never K.O.'d
 
 // Card categories that can be in a deck, hand or trash (2-2, 5-1-2-1)
 enum Category:
@@ -27,6 +28,9 @@ enum Predicate:
   case HasColor(c: Color)
   case HasAttribute(a: Attribute) // <Attribute> (2-5-6)
   case OfCategory(c: Category)    // "a Character card", "an Event"
+  case Multicolor                 // "multicolor": more than one color (2-3-6)
+  case NoBaseEffect               // "no base effect": a card without card text (2-8-5)
+  case CardNumber(id: String)     // a card number in text (2-14-3), e.g. "other than OP01-016"
   case Not(p: Predicate)          // "other than [X]"
 
 case class CardFilter(side: Side, kinds: Set[Kind] = Set(Kind.Character), where: List[Predicate] = Nil)

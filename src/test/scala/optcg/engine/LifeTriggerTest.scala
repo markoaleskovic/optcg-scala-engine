@@ -14,6 +14,8 @@ class LifeTriggerTest extends EngineSuite:
   val drawTrig = trig(Effect.Draw(1))
   val koTrig   = trig(Effect.KO(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true)), "KO")
 
+  val ended = GameEvent.BattleEnded(P1, CardRef.Char("p1a"), CardRef.Leader) // the last event of each battle here
+
   // P1 attacks P2's Leader with `attacker`; P2's life is `life`, top first; P1 then passes on counters
   def hit(life: List[Card], keywords: Set[Keyword] = Set.empty, p1Board: List[CardInPlay] = Nil, p2Deck: Int = 30): GameState =
     val atk = Character("ATK", "Attacker", Set(Color.Red), cost = 4, power = 6000, keywords = keywords)
@@ -25,16 +27,16 @@ class LifeTriggerTest extends EngineSuite:
     val s0 = hit(List(drawTrig, vanilla))
     val s = run(s0, Action.NoCounter)
     assertEquals(s.pending.map(_.decider), Some(P2))
-    assertEquals(legalActions(s), List(Action.Yes, Action.No))
+    assertEquals(choices(s), List(Action.Yes, Action.No))
     assertEquals(p2(s).life.size, 2)
 
   test("a life card without [Trigger] asks too, with only \"add to hand\""):
     val s = run(hit(List(vanilla, vanilla)), Action.NoCounter)
     assertEquals(s.pending.map(p => (p.decider, p.question)), Some((P2, Question.LifeCard(vanilla, 0))))
-    assertEquals(legalActions(s), List(TakeLife))
+    assertEquals(choices(s), List(TakeLife))
     assertEquals(rejected(s, Action.Yes), GameError.NoTrigger)
     assertEquals(p2(s).life.size, 2) // still on top of life until the answer
-    assertEquals(events(s, TakeLife), List(LeaderDamaged(P2, 1, banished = false)))
+    assertEquals(events(s, TakeLife), List(LeaderDamaged(P2, 1, banished = false), ended))
     val after = run(s, TakeLife)
     assertEquals((p2(after).hand, p2(after).life.size, after.pending, after.battle), (List(vanilla), 1, None, None))
 
@@ -48,13 +50,13 @@ class LifeTriggerTest extends EngineSuite:
 
   test("No: the card goes to the hand without being revealed (10-1-5-2)"):
     val s0 = run(hit(List(drawTrig, vanilla)), Action.NoCounter)
-    assertEquals(events(s0, Action.No), List(LeaderDamaged(P2, 1, banished = false)))
+    assertEquals(events(s0, Action.No), List(LeaderDamaged(P2, 1, banished = false), ended))
     val s = run(s0, Action.No)
     assertEquals((p2(s).hand, p2(s).life.size, s.pending, s.battle), (List(drawTrig), 1, None, None))
 
   test("Yes: it's revealed, its [Trigger] resolves instead of adding it to the hand, then it's trashed (10-1-5-1, 10-1-5-3)"):
     val s0 = run(hit(List(drawTrig, vanilla)), Action.NoCounter)
-    assertEquals(events(s0, Action.Yes), List(TriggerRevealed(P2, drawTrig), CardsDrawn(P2, 1), TriggerCardTrashed(P2, drawTrig)))
+    assertEquals(events(s0, Action.Yes), List(TriggerRevealed(P2, drawTrig), CardsDrawn(P2, 1), TriggerCardTrashed(P2, drawTrig), ended))
     val s = run(s0, Action.Yes)
     assertEquals((p2(s).hand.size, p2(s).hand.contains(drawTrig), p2(s).trash, p2(s).life.size), (1, false, List(drawTrig), 1))
     assertEquals((s.battle, p2(s).resolving), (None, None))

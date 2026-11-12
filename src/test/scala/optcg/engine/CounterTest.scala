@@ -34,7 +34,7 @@ class CounterTest extends EngineSuite:
 
   test("copies of the same counter can be used one after another"):
     val once = run(underAttack(List(counter1k, counter1k)), Action.Counter("K1", CardRef.Leader))
-    assert(legalActions(once).contains(Action.Counter("K1", CardRef.Leader)))
+    assert(choices(once).contains(Action.Counter("K1", CardRef.Leader)))
     val twice = run(once, Action.Counter("K1", CardRef.Leader), Action.NoCounter)
     assertEquals(p2(twice).trash, List(counter1k, counter1k))
     assertEquals(p2(twice).life.size, 5)
@@ -83,6 +83,6 @@ class CounterTest extends EngineSuite:
       midGame(p1 = player(leaderDon = 1), p2 = player(hand = List(counter1k), board = List(inPlay("p2a")))),
       Action.Attack(CardRef.Leader, CardRef.Leader)
     )
-    assertEquals(legalActions(s), List(
+    assertEquals(choices(s), List(
       Action.Counter("K1", CardRef.Leader), Action.Counter("K1", CardRef.Char("p2a")), Action.NoCounter
     ))

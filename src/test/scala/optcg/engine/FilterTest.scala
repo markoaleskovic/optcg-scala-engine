@@ -41,7 +41,7 @@ class FilterTest extends EngineSuite:
 
   test("power: current power, with modifiers"):
     assertEquals(refs(P1, chars(Side.Yours, PowerAtMost(4000))), List(P1 -> "p1n"))
-    val weakened = s.copy(modifiers = List(Modifier(P1, CardRef.Char("p1p"), -3000, Duration.ThisTurn)))
+    val weakened = s.copy(modifiers = List(Modifier(P1, CardRef.Char("p1p"), Change.Power(-3000), Expiry.EndOfTurn(3))))
     assertEquals(matching(weakened, P1, chars(Side.Yours, PowerAtMost(4000))).size, 2)
 
   test("rested / active"):
@@ -58,3 +58,25 @@ class FilterTest extends EngineSuite:
 
   test("all predicates must hold"):
     assertEquals(refs(P1, chars(Side.Either, HasType(CardType.Navy), Active)), List(P2 -> "p2n"))
+
+  // --- "multicolor", "no base effect" and card numbers in card text (2-3-6, 2-8-5, 2-14-3) ---
+
+  test("multicolor: more than one color"):
+    val twoColors = navy.copy(id = "NV2", colors = Set(Color.Blue, Color.Green))
+    assert(cardHolds(twoColors, Multicolor))
+    assert(!cardHolds(navy, Multicolor))
+
+  test("no base effect: a card with no card text at all, not even a keyword or [Trigger]"):
+    assert(cardHolds(vanilla, NoBaseEffect))
+    assert(!cardHolds(vanilla.copy(keywords = Set(Keyword.Blocker)), NoBaseEffect))
+    assert(!cardHolds(vanilla.copy(trigger = Some(Effect.Draw(1))), NoBaseEffect))
+    assert(!cardHolds(vanilla.copy(abilities = List(Ability(Timing.OnPlay, Effect.Draw(1)))), NoBaseEffect))
+
+  test("a card number names exactly that card (copies and alternate arts share it)"):
+    assert(cardHolds(navy, CardNumber("NV")))
+    assert(!cardHolds(pirate, CardNumber("NV")))
+    assertEquals(refs(P1, chars(Side.Either, Not(CardNumber("NV")))), List(P1 -> "p1p"))
+
+  test("their text"):
+    assertEquals(optcg.driver.showFilter(chars(Side.Yours, Multicolor, NoBaseEffect)), "your multicolor Characters with no base effect")
+    assertEquals(optcg.driver.showDeckCards(List(Not(CardNumber("OP01-016"))), plural = false), "card other than OP01-016")

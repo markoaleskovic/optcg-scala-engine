@@ -3,7 +3,7 @@ package optcg.engine
 import optcg.model.*
 import PlayerId.{P1, P2}
 import Predicate.*
-import GameEvent.{LookedAtTop, PlacedOnDeck, RevealedToHand, TrashedFromDeck}
+import GameEvent.{DeckShuffled, LookedAtTop, PlacedOnDeck, RevealedToHand, TrashedFromDeck}
 
 // Deck effects: searching ("look at 5, add 1, the rest to the bottom in any order") and trashing
 // from the top. The deck is secret (3-2-2); looked-at cards stay in it while the player decides
@@ -35,7 +35,7 @@ class DeckEffectTest extends EngineSuite:
   test("look at 5: only matching cards can be taken, and taking none is always allowed (8-4-4-2)"):
     val s = play(search())
     assertEquals(s.pending.map(_.decider), Some(P1))
-    assertEquals(legalActions(s), List(Action.Pick(2), Action.DoneSelecting)) // N1 is the 3rd card
+    assertEquals(choices(s), List(Action.Pick(2), Action.DoneSelecting)) // N1 is the 3rd card
     assertEquals(p1(s).deck, deck) // still in the deck while looked at (11-3-2)
 
   test("taking a card reveals it into the hand; then the owner orders the rest to the bottom, one at a time"):
@@ -44,7 +44,7 @@ class DeckEffectTest extends EngineSuite:
     val s1 = run(s0, Action.Pick(2))
     assertEquals(names(p1(s1).hand), List("N1"))
     // the rest (A, B, D, E) wait on top to be placed
-    assertEquals(legalActions(s1), List(Action.PlaceNext(0), Action.PlaceNext(1), Action.PlaceNext(2), Action.PlaceNext(3)))
+    assertEquals(choices(s1), List(Action.PlaceNext(0), Action.PlaceNext(1), Action.PlaceNext(2), Action.PlaceNext(3)))
     // order chosen: E, then A, then D; B is last, so it ends at the very bottom
     val done = run(s1, Action.PlaceNext(3), Action.PlaceNext(0), Action.PlaceNext(1))
     assertEquals(done.pending, None)
@@ -62,10 +62,10 @@ class DeckEffectTest extends EngineSuite:
 
   test("no matching card: the take question still comes, with only Done (C10)"):
     val s0 = play(search(take = Take(1, List(HasType(CardType.ImpelDown)))))
-    assertEquals(legalActions(s0), List(Action.DoneSelecting))
+    assertEquals(choices(s0), List(Action.DoneSelecting))
     val s = run(s0, Action.DoneSelecting)
-    assertEquals(legalActions(s).size, 5)
-    assert(legalActions(s).forall(_.isInstanceOf[Action.PlaceNext]))
+    assertEquals(choices(s).size, 5)
+    assert(choices(s).forall(_.isInstanceOf[Action.PlaceNext]))
 
   test("identical cards are still asked about: skipping would tell the other player (C10)"):
     val same = List.fill(5)(a) ++ List(b)
@@ -112,7 +112,7 @@ class DeckEffectTest extends EngineSuite:
   test("searching with \"other than [X]\" and a category"):
     val ev = Event("EV", "Event", Set(Color.Red), cost = 1)
     val s = play(search(take = Take(2, List(OfCategory(Category.Character), Not(Named("B"))))), cards = List(a, b, ev, d))
-    assertEquals(legalActions(s), List(Action.Pick(0), Action.Pick(3), Action.DoneSelecting))
+    assertEquals(choices(s), List(Action.Pick(0), Action.Pick(3), Action.DoneSelecting))
 
   test("the search reports what was looked at and placed (which cards stay hidden)"):
     val played = stepWithEvents(start(search(take = Take(0), n = 2), cards = List(a, b, d)), Action.PlayCharacter("EFF"))
@@ -135,3 +135,28 @@ class DeckEffectTest extends EngineSuite:
     val placing = run(s, Action.DoneSelecting)
     assertEquals(rejected(placing, Action.PlaceNext(5)), GameError.NoSuchOption(5))
     assertEquals(rejected(midGame(), Action.Pick(0)), GameError.NoDecision)
+
+  // --- Shuffling by an effect (3-2-4) and "draw up to X" (4-5-4) ---
+
+  test("shuffle your deck: the same cards, in an order from the seed, which moves on"):
+    val s0 = start(Effect.ShuffleDeck)
+    val o = stepWithEvents(s0, Action.PlayCharacter("EFF")).fold(e => fail(e.toString), identity)
+    assertEquals(o.events.last, DeckShuffled(P1))
+    assertEquals(p1(o.state).deck.sortBy(_.id), deck.sortBy(_.id))
+    assertNotEquals(o.state.seed, s0.seed)
+    val again = stepWithEvents(s0, Action.PlayCharacter("EFF")).fold(e => fail(e.toString), identity)
+    assertEquals(p1(again.state).deck, p1(o.state).deck) // the same seed gives the same order
+
+  test("draw up to 2: before each card the player may stop"):
+    val s0 = play(Effect.Draw(2, upTo = true))
+    assertEquals(choices(s0), List(Action.Yes, Action.No))
+    val one = run(s0, Action.Yes)
+    assertEquals((names(p1(one).hand), choices(one)), (List("A"), List(Action.Yes, Action.No)))
+    val stopped = run(one, Action.No)
+    assertEquals((names(p1(stopped).hand), stopped.pending), (List("A"), None))
+    assertEquals(names(p1(run(one, Action.Yes)).hand), List("A", "B"))
+    assertEquals(p1(run(s0, Action.No)).hand, Nil)
+
+  test("draw up to X with an empty deck asks nothing; with 0 it does nothing"):
+    assertEquals(play(Effect.Draw(0, upTo = true)).pending, None)
+    assertEquals(play(Effect.Draw(2, upTo = true), cards = Nil).pending, None)

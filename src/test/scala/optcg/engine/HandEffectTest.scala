@@ -29,7 +29,7 @@ class HandEffectTest extends EngineSuite:
   test("\"Trash 1 card from your hand\": the owner chooses, and must choose one (8-4-4-1)"):
     val s = play(move(Zone.Hand, Destination.Trash), p1 = player(hand = List(a, b)))
     assertEquals(s.pending.map(_.decider), Some(P1))
-    assertEquals(legalActions(s), List(Action.Pick(0), Action.Pick(1)))
+    assertEquals(choices(s), List(Action.Pick(0), Action.Pick(1)))
     assertEquals(rejected(s, Action.DoneSelecting), GameError.SelectionIncomplete(1))
     assertEquals(events(s, Action.Pick(1)), List(CardsMoved(P1, List(b), Zone.Hand, Destination.Trash)))
     val after = run(s, Action.Pick(1))
@@ -43,20 +43,20 @@ class HandEffectTest extends EngineSuite:
 
   test("choosing from a hand by a property: the owner may choose none, even if one matches (8-4-4-2)"):
     val s = play(move(Zone.Hand, Destination.Trash, where = List(HasType(CardType.Navy))), p1 = player(hand = List(a, n1)))
-    assertEquals(legalActions(s), List(Action.Pick(1), Action.DoneSelecting))
+    assertEquals(choices(s), List(Action.Pick(1), Action.DoneSelecting))
     assertEquals(names(p1(run(s, Action.DoneSelecting)).hand), List("A", "N1"))
 
   test("from the hand even a choice with one answer is asked: one card, or identical copies (C10)"):
     val one = play(move(Zone.Hand, Destination.Trash), p1 = player(hand = List(a)))
-    assertEquals(legalActions(one), List(Action.Pick(0)))
+    assertEquals(choices(one), List(Action.Pick(0)))
     assertEquals(names(p1(run(one, Action.Pick(0))).trash), List("A"))
     val twins = play(move(Zone.Hand, Destination.Trash), p1 = player(hand = List(a, a)))
-    assertEquals(legalActions(twins), List(Action.Pick(0), Action.Pick(1)))
+    assertEquals(choices(twins), List(Action.Pick(0), Action.Pick(1)))
     assertEquals((names(p1(run(twins, Action.Pick(1))).hand), names(p1(run(twins, Action.Pick(1))).trash)), (List("A"), List("A")))
 
   test("no matching card in hand: still asked, with only Done (C10)"):
     val s = play(move(Zone.Hand, Destination.Trash, where = List(HasType(CardType.Navy))), p1 = player(hand = List(a, b)))
-    assertEquals(legalActions(s), List(Action.DoneSelecting))
+    assertEquals(choices(s), List(Action.DoneSelecting))
     assertEquals(names(p1(run(s, Action.DoneSelecting)).hand), List("A", "B"))
 
   test("from the open trash a choice with one answer is still made at once"):
@@ -70,7 +70,7 @@ class HandEffectTest extends EngineSuite:
   test("\"up to 2\": pick one at a time, finish early with DoneSelecting"):
     val s0 = play(move(Zone.Hand, Destination.Trash, count = 2, upTo = true), p1 = player(hand = List(a, b, n1)))
     val s1 = run(s0, Action.Pick(2))
-    assertEquals(legalActions(s1), List(Action.Pick(0), Action.Pick(1), Action.DoneSelecting))
+    assertEquals(choices(s1), List(Action.Pick(0), Action.Pick(1), Action.DoneSelecting))
     assertEquals(names(p1(run(s1, Action.DoneSelecting)).trash), List("N1"))
 
   // --- Trash to hand ---
@@ -78,7 +78,7 @@ class HandEffectTest extends EngineSuite:
   test("\"Add up to 1 {Navy} card from your trash to your hand\": the effect's player chooses matching cards"):
     val s = play(move(Zone.Trash, Destination.Hand, upTo = true, where = List(HasType(CardType.Navy))),
                  p1 = player().copy(trash = List(a, n1, b)))
-    assertEquals(legalActions(s), List(Action.Pick(1), Action.DoneSelecting))
+    assertEquals(choices(s), List(Action.Pick(1), Action.DoneSelecting))
     val after = run(s, Action.Pick(1))
     assertEquals((names(p1(after).hand), names(p1(after).trash)), (List("N1"), List("A", "B")))
 

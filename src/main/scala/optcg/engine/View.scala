@@ -38,11 +38,12 @@ case class SideView(
   trash: List[Card],
   stage: Option[StageInPlay],
   resolving: Option[Card], // a revealed [Trigger] card (10-1-5-1): open
-  power: Map[CardRef, Int]
+  power: Map[CardRef, Int],
+  keywords: Map[CardRef, Set[Keyword]] // current keywords: printed, gained from effects, from permanent effects
   ) extends CardsInPlay
 
 // `players` has the same shape as GameState.players, so card references resolve the same way.
-// `legal`: the viewer's legal actions, empty when it isn't their move.
+// `legal`: the viewer's legal actions; when it isn't their move, only conceding (1-2-3).
 case class PlayerView(
   viewer: PlayerId,
   players: Map[PlayerId, SideView],
@@ -55,6 +56,8 @@ case class PlayerView(
   modifiers: List[Modifier],
   queue: List[TriggerGroup], // triggers come from cards in play or K.O.'d ones: open
   usedOnce: Set[OnceKey],    // [Once Per Turn] uses are seen by both players
+  restrictions: List[PlayerRestriction], // "can't" effects on players: open
+  delayed: List[Delayed],    // "at the end of this battle / turn" effects waiting: card text, open
   acting: PlayerId,
   pending: Option[PendingView],
   legal: List[Action]
@@ -85,7 +88,7 @@ def viewFor(state: GameState, viewer: PlayerId): PlayerView =
                 result,
                 _, // seed: hidden from both, it would predict every later shuffle
                 battle, pregame, modifiers, queue,
-                pending, usedOnce) = state
+                pending, usedOnce, restrictions, delayed) = state
   def side(owner: PlayerId, p: Player): SideView =
     val Player(leader, hand, deck, life, board, don, activeDon, trash, stage, resolving) = p
     SideView(leader,
@@ -93,11 +96,17 @@ def viewFor(state: GameState, viewer: PlayerId): PlayerView =
              deck = Cards.Hidden(deck.size),
              life = Cards.Hidden(life.size),
              board, don, activeDon, trash, stage, resolving,
-             power = allInPlay(p).flatMap((ref, _) => powerOf(state, owner, ref).map(ref -> _)).toMap)
+             power = allInPlay(p).flatMap((ref, _) => powerOf(state, owner, ref).map(ref -> _)).toMap,
+             keywords = allInPlay(p).flatMap((ref, _) => keywordsOf(state, owner, ref).map(ref -> _)).toMap)
   val acting = actingPlayer(state)
-  PlayerView(viewer, players.map((id, p) => id -> side(id, p)), turn, phase, turnCount, result, pregame,
-             battle, modifiers, queue, usedOnce, acting, pending.map(pendingFor(_, viewer)),
-             legal = if acting == viewer then legalActions(state) else Nil)
+  // the decks as they were before "At the start of the game" effects are secret (3-2-2): only the step shows
+  val openPregame = pregame.map {
+    case Pregame.StartOfGame(chooser, _) => Pregame.StartOfGame(chooser, Map.empty)
+    case other                           => other
+  }
+  PlayerView(viewer, players.map((id, p) => id -> side(id, p)), turn, phase, turnCount, result, openPregame,
+             battle, modifiers, queue, usedOnce, restrictions, delayed, acting, pending.map(pendingFor(_, viewer)),
+             legal = legalActionsFor(state, viewer))
 
 def pendingFor(p: Pending, viewer: PlayerId): PendingView =
   if viewer == p.decider then PendingView.Open(p)

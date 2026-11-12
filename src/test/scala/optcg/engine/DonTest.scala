@@ -26,7 +26,7 @@ class DonTest extends EngineSuite:
   test("DON!! cannot be attached with no active DON!!"):
     val s = midGame(p1 = player(activeDon = 0))
     assertEquals(rejected(s, Action.AttachDon(CardRef.Leader)), GameError.NotEnoughDon(1, 0))
-    assert(!legalActions(s).exists(_.isInstanceOf[Action.AttachDon]))
+    assert(!choices(s).exists(_.isInstanceOf[Action.AttachDon]))
 
   test("DON!! cannot be attached to the opponent's character"):
     val s = midGame(p2 = player(board = List(inPlay("p2a"))))

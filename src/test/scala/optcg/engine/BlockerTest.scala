@@ -27,23 +27,26 @@ class BlockerTest extends EngineSuite:
     val s = underAttack(withBlocker())
     assertEquals(battleOf(s).step, BattleStep.Block)
     assertEquals(actingPlayer(s), P2)
-    assertEquals(legalActions(s), List(Action.Block("p2b"), Action.NoBlock))
+    assertEquals(choices(s), List(Action.Block("p2b"), Action.NoBlock))
 
   test("without a usable Blocker the attack goes straight to the Counter Step"):
     val cases = List(
       "empty board"  -> Nil,
       "no [Blocker]" -> List(inPlay("p2a")),
-      "rested"       -> List(inPlay("p2b", card = blocker, rested = true)),
-      "CantBlock"    -> List(inPlay("p2b", card = blocker).copy(statuses = Set(Status.CantBlock)))
+      "rested"       -> List(inPlay("p2b", card = blocker, rested = true))
     )
     for (name, board) <- cases do
       assertEquals(battleOf(underAttack(player(board = board))).step, BattleStep.Counter, name)
+    // a [Blocker] that can't block (1-3-3)
+    val cantBlock = midGame(p1 = player(leaderDon = 1), p2 = withBlocker())
+      .copy(modifiers = List(Modifier(P2, CardRef.Char("p2b"), Change.Cant(Restriction.Block), Expiry.EndOfTurn(3))))
+    assertEquals(battleOf(run(cantBlock, leaderAttack)).step, BattleStep.Counter, "can't block")
 
   test("a Blocker blocks only for one of your other cards"):
     // the attacked Blocker is rested anyway; the other, active Blocker is offered
     val p2 = player(board = List(inPlay("p2b", card = blocker, rested = true), inPlay("p2c", card = blocker)))
     val s = underAttack(p2, action = Action.Attack(CardRef.Leader, CardRef.Char("p2b")))
-    assertEquals(legalActions(s), List(Action.Block("p2c"), Action.NoBlock))
+    assertEquals(choices(s), List(Action.Block("p2c"), Action.NoBlock))
 
   test("an Unblockable attacker skips the Block Step"):
     val unblockable = Character("UNB", "Unblockable", Set(Color.Red), cost = 3, power = 6000, keywords = Set(Keyword.Unblockable))

@@ -3,7 +3,7 @@ package optcg.engine
 import optcg.model.*
 
 // Activation costs (8-3-1). An auto ability with a cost activates as "you may: pay, then the
-// effect" (8-3-1-4): Effect.May(Effect.All(costs.map(Pay) :+ effect)). Costs are paid in order
+// effect" (8-3-1-4): a "you may" question for Effect.WithCost(costs, effect). Costs are paid in order
 // (8-3-1-1). An ability whose cost can't be paid doesn't activate at all (8-3-1-3). Once the
 // player has chosen to pay, they pay in full: declining is the "No" to the question.
 
@@ -33,23 +33,29 @@ def enoughInHand(state: GameState, controller: PlayerId, costs: List[Cost]): Boo
 // The rested DON!! in a player's cost area: the ones that are neither active nor given to a card
 def restedInCost(p: Player): Int = p.don - p.activeDon - allInPlay(p).map(_._2.attachedDon).sum
 
-// Pay one cost. RestThis and ① need no choice; trashing from hand and DON!! −X may ask.
+// Pay one cost, as much of it as can be paid (8-3-1-3-1: Effect.WithCost decides whether the effect
+// still happens). RestThis and ① need no choice; trashing from hand and DON!! −X may ask.
 def payCost(state: GameState, controller: PlayerId, source: CardRef, cost: Cost): Outcome = cost match
   case Cost.RestThis =>
     val c = Chosen(controller, source)
     if cardAt(state, c).isEmpty || isRested(state, c) then Outcome(state)
     else Outcome(updatePlayer(state, controller)(rest(_, source))).emit(GameEvent.CardRested(controller, source))
   case Cost.RestDon(n) =>
-    Outcome(updatePlayer(state, controller)(p => p.copy(activeDon = p.activeDon - n))).emit(GameEvent.DonRested(controller, n))
+    val rested = n min state.players(controller).activeDon
+    if rested <= 0 then Outcome(state)
+    else Outcome(updatePlayer(state, controller)(p => p.copy(activeDon = p.activeDon - rested))).emit(GameEvent.DonRested(controller, rested))
   case Cost.DonMinus(n) =>
     returnDon(state, controller, n, Continuation(controller, source, Nil))
   case Cost.TrashFromHand(n, where) =>
-    // exactly n: the player already chose to pay, so 8-4-4-2's "choose none" doesn't apply here
+    // exactly n, or every match if there are fewer (8-3-1-3-1): the player already chose to pay, so
+    // 8-4-4-2's "choose none" doesn't apply here
     val hand = state.players(controller).hand
     val candidates = hand.indices.toList.filter(i => where.forall(cardHolds(hand(i), _)))
-    val rest = Continuation(controller, source, Nil)
-    // always asked, even with only one way to choose: the hand is secret (C10)
-    ask(state, controller, Question.ChooseCards(controller, Zone.Hand, hand, Selection(candidates, n, n), Destination.Trash), rest)
+    val k = n min candidates.size
+    // always asked while the hand has cards, even with only one way to choose: the hand is secret (C10)
+    if hand.isEmpty then Outcome(state)
+    else ask(state, controller, Question.ChooseCards(controller, Zone.Hand, hand, Selection(candidates, k, k), Destination.Trash),
+             Continuation(controller, source, Nil))
 
 // Where a player has DON!! on the field right now, in a fixed order
 def donSources(p: Player): List[DonSource] =

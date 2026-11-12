@@ -27,9 +27,45 @@ def triggersOn(state: GameState, owner: PlayerId, ref: CardRef, timing: Timing):
   abilitiesOf(state, owner, ref).getOrElse(Nil).zipWithIndex.filter(_._1.timing == timing)
     .map((a, i) => Trigger(owner, TriggerSource.InPlay(ref), a, i))
 
-// The abilities that a batch of events triggers, turn player's first (8-6-1)
+// Whose triggers come first in a batch: the turn player's (8-6-1), except at the start of the game,
+// where the player who chose the turn order goes first (5-2-1-5-1)
+def firstToAct(state: GameState, events: List[GameEvent]): PlayerId =
+  events.collectFirst { case GameEvent.GameStarting(chooser) => chooser }.getOrElse(state.turn)
+
+// The moments a batch of events brings, at which delayed effects (Effect.Later) happen
+def momentsIn(events: List[GameEvent]): List[Moment] = events.flatMap {
+  case GameEvent.BattleEnded(_, _, _) => List(Moment.EndOfThisBattle) // 7-1-5-2
+  case GameEvent.EndPhase(_)          => List(Moment.EndOfThisTurn)   // 6-6-1-1
+  case _                              => Nil
+}
+
+// The delayed effects waiting for `moment`, as triggers of their controllers
+def delayedTriggers(state: GameState, moment: Moment): List[Trigger] =
+  val timing = moment match
+    case Moment.EndOfThisBattle => Timing.EndOfThisBattle
+    case Moment.EndOfThisTurn   => Timing.EndOfYourTurn
+  state.delayed.filter(_.at == moment).map(d => Trigger(d.controller, TriggerSource.Delayed(d.source), Ability(timing, d.effect)))
+
+// The abilities that a batch of events triggers, the first player's first (firstToAct)
 def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
   val found = events.flatMap {
+    case GameEvent.TurnStarted(player, _) =>
+      // 6-2-2: the turn player's "at the start of your turn", then the other player's "at the start of
+      // your opponent's turn"
+      val other = opponent(player)
+      cardsInPlay(state, player).flatMap(triggersOn(state, player, _, Timing.StartOfYourTurn)) ++
+        cardsInPlay(state, other).flatMap(triggersOn(state, other, _, Timing.StartOfOpponentsTurn))
+    case GameEvent.MainPhaseStarted(player) => // 6-5-1
+      val other = opponent(player)
+      cardsInPlay(state, player).flatMap(triggersOn(state, player, _, Timing.StartOfYourMainPhase)) ++
+        cardsInPlay(state, other).flatMap(triggersOn(state, other, _, Timing.StartOfOpponentsMainPhase))
+    case GameEvent.BattleEnded(player, attacker, target) =>
+      // 7-1-5-2: the cards that battled (if still in play), then the delayed effects for this moment
+      triggersOn(state, player, attacker, Timing.EndOfThisBattle) ++
+        triggersOn(state, opponent(player), target, Timing.EndOfThisBattle) ++
+        delayedTriggers(state, Moment.EndOfThisBattle)
+    case GameEvent.GameStarting(chooser) => // 5-2-1-5-1: Leaders only, the chooser's first
+      List(chooser, opponent(chooser)).flatMap(id => triggersOn(state, id, CardRef.Leader, Timing.StartOfGame))
     case GameEvent.CharacterPlayed(owner, id) =>
       triggersOn(state, owner, CardRef.Char(id), Timing.OnPlay)
     case GameEvent.StagePlayed(owner, id, _) =>
@@ -54,38 +90,44 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
       // [End of Your Opponent's Turn]; the turn-player-first sort keeps that order
       val other = opponent(player)
       cardsInPlay(state, player).flatMap(triggersOn(state, player, _, Timing.EndOfYourTurn)) ++
-        cardsInPlay(state, other).flatMap(triggersOn(state, other, _, Timing.EndOfOpponentsTurn))
-    // nothing listens for these yet ("at the start of your turn" (6-2-2) would use TurnStarted)
-    // "when you activate an Event" (8-5-4) would listen to EventActivated
-    case GameEvent.CardsDrawn(_, _) | GameEvent.TurnStarted(_, _) | GameEvent.DonAdded(_, _, _) |
+        cardsInPlay(state, other).flatMap(triggersOn(state, other, _, Timing.EndOfOpponentsTurn)) ++
+        delayedTriggers(state, Moment.EndOfThisTurn)
+    // nothing listens for these yet ("when you activate an Event" (8-5-4) would listen to EventActivated)
+    case GameEvent.CardsDrawn(_, _) | GameEvent.DonAdded(_, _, _) |
          GameEvent.LeaderDamaged(_, _, _) | GameEvent.CardRested(_, _) | GameEvent.ReturnedToHand(_, _) |
          GameEvent.LookedAtTop(_, _) | GameEvent.RevealedToHand(_, _) | GameEvent.TrashedFromDeck(_, _) |
          GameEvent.PlacedOnDeck(_, _, _) | GameEvent.CardsMoved(_, _, _, _) | GameEvent.DonRested(_, _) |
          GameEvent.DonReturned(_, _) | GameEvent.EventActivated(_, _) | GameEvent.TriggerRevealed(_, _) |
+         GameEvent.DeckShuffled(_) | GameEvent.Conceded(_) |
          GameEvent.TriggerCardTrashed(_, _) => Nil
   }
   // a [Once Per Turn] ability already used this turn can't activate (10-2-13-3), so it isn't
   // queued at all: otherwise a player could be asked to order effects that can't happen.
   // sortBy is stable, so each player's triggers keep the order they were found in.
+  val first = firstToAct(state, events)
   found.filterNot(t => onceKeyOf(t).exists(state.usedOnce.contains))
-    .sortBy(t => if t.controller == state.turn then 0 else 1)
+    .sortBy(t => if t.controller == first then 0 else 1)
 
 // The [Once Per Turn] key of a trigger's ability, if it has one
 def onceKeyOf(t: Trigger): Option[OnceKey] =
-  val ref = t.source match
-    case TriggerSource.InPlay(r) => r
-    case TriggerSource.KOd(card) => CardRef.Char(card.instanceId)
-  Option.when(t.ability.oncePerTurn)(OnceKey(t.controller, ref, t.index))
+  t.source match
+    case TriggerSource.InPlay(r) => Option.when(t.ability.oncePerTurn)(OnceKey(t.controller, r, t.index))
+    case TriggerSource.KOd(card) => Option.when(t.ability.oncePerTurn)(OnceKey(t.controller, CardRef.Char(card.instanceId), t.index))
+    case TriggerSource.Delayed(_) => None // a delayed effect isn't an ability of the card
 
-// Add a batch's triggers to the back of the queue, as one group per player, turn player's first
+// Add a batch's triggers to the back of the queue, as one group per player, the first player's first.
+// Delayed effects whose moment came are taken out of the waiting list: they're in the queue now.
 def enqueue(state: GameState, events: List[GameEvent]): GameState =
   val triggers = collectTriggers(state, events)
-  val groups = List(state.turn, opponent(state.turn)).flatMap { player =>
+  val first = firstToAct(state, events)
+  val groups = List(first, opponent(first)).flatMap { player =>
     triggers.filter(_.controller == player) match
       case Nil  => None
       case mine => Some(TriggerGroup(player, mine))
   }
-  if groups.isEmpty then state else state.copy(queue = state.queue ++ groups)
+  val moments = momentsIn(events)
+  val waiting = if moments.isEmpty then state else state.copy(delayed = state.delayed.filterNot(d => moments.contains(d.at)))
+  if groups.isEmpty then waiting else waiting.copy(queue = waiting.queue ++ groups)
 
 // The order only needs a decision if the group holds different triggers. Identical copies
 // (same ability from the same source) can't be told apart, so they resolve without asking; their
@@ -135,6 +177,8 @@ def activate(state: GameState, t: Trigger): Outcome = t.source match
     // the card is in the trash, so a cost like "rest this Character" can't be paid
     val ref = CardRef.Char(card.instanceId)
     withCost(state, t.controller, ref, None, t.ability, OnceKey(t.controller, ref, t.index))
+  case TriggerSource.Delayed(ref) => // an effect made earlier: it happens now, whether or not its card is still there
+    resolve(state, t.controller, ref, t.ability.effect)
 
 // Activate an ability whose timing and conditions are met:
 // - [Once Per Turn] that was already used this turn: it can't activate again (10-2-13-3)
@@ -149,7 +193,7 @@ def withCost(state: GameState, controller: PlayerId, ref: CardRef, inPlay: Optio
              key: OnceKey): Outcome =
   val once = Option.when(a.oncePerTurn)(key)
   val asked: Option[Effect] =
-    if a.cost.nonEmpty then Some(Effect.All(a.cost.map(Effect.Pay(_)) :+ a.effect))
+    if a.cost.nonEmpty then Some(Effect.WithCost(a.cost, a.effect))
     else a.effect match
       case Effect.May(inner) => Some(inner)
       case _                 => None
@@ -162,7 +206,7 @@ def withCost(state: GameState, controller: PlayerId, ref: CardRef, inPlay: Optio
 // May the decider answer Yes to "you may" `effect`? Only if the hand can pay the costs it starts
 // with (withCost builds them as Pay steps in front of the effect).
 def canSayYes(state: GameState, decider: PlayerId, effect: Effect): Boolean = effect match
-  case Effect.All(steps) => enoughInHand(state, decider, steps.collect { case Effect.Pay(c) => c })
+  case Effect.WithCost(costs, _) => enoughInHand(state, decider, costs)
   case _                 => true
 
 def markUsed(state: GameState, once: Option[OnceKey]): GameState =
@@ -206,14 +250,38 @@ def resolveList(state: GameState, c: Continuation): Outcome = c.remaining match
 
 // Carry out one effect for `controller`, from the card `source`
 def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Effect): Outcome = effect match
-  case Effect.Draw(n) => drawCards(state, controller, n).map(checkDefeat)
-  // "during this battle" means nothing outside a battle, so it doesn't apply then
-  case Effect.PowerMod(_, _, Duration.ThisBattle) if state.battle.isEmpty => Outcome(state)
+  case Effect.Draw(n, false) => drawCards(state, controller, n).map(checkDefeat)
+  // "draw up to n" (4-5-4): before each card the player may stop; nothing to ask once the deck is empty
+  case Effect.Draw(n, true) =>
+    if n <= 0 || state.players(controller).deck.isEmpty then Outcome(state)
+    else
+      val one = if n == 1 then Effect.Draw(1) else Effect.All(List(Effect.Draw(1), Effect.Draw(n - 1, upTo = true)))
+      ask(state, controller, Question.YesNo(one), Continuation(controller, source, Nil))
+  case Effect.ShuffleDeck =>
+    val p = state.players(controller)
+    val (shuffled, seeded) = withRng(state)(Rng.shuffle(p.deck, _))
+    Outcome(updatePlayer(seeded, controller)(_.copy(deck = shuffled))).emit(GameEvent.DeckShuffled(controller))
+  case Effect.WinGame  => Outcome(state.copy(result = Some(GameResult.Winner(controller))))
+  case Effect.LoseGame => Outcome(state.copy(result = Some(GameResult.Winner(opponent(controller)))))
+  // "during this battle" means nothing outside a battle, so it doesn't apply then (and nothing is chosen)
+  case e: TargetedEffect if durationOf(e).exists(expiryOf(state, controller, _).isEmpty) => Outcome(state)
   case e: TargetedEffect => withTargets(state, controller, source, e)
+  // "at the end of this battle" means nothing outside a battle
+  case Effect.Later(Moment.EndOfThisBattle, _) if state.battle.isEmpty => Outcome(state)
+  case Effect.Later(at, effect) => Outcome(state.copy(delayed = state.delayed :+ Delayed(controller, source, effect, at)))
+  case Effect.ForbidPlayer(whose, what, until) =>
+    Outcome(expiryOf(state, controller, until).fold(state)(expiry =>
+      state.copy(restrictions = state.restrictions ++ sidesFor(controller, whose).map(PlayerRestriction(_, what, expiry)))))
   case Effect.All(effects) => resolveList(state, Continuation(controller, source, effects))
   case Effect.TrashFromTop(n) => trashFromTop(state, controller, n).map(checkDefeat)
   case m: Effect.Move         => startMove(state, controller, m, Continuation(controller, source, Nil))
   case Effect.Pay(cost)       => payCost(state, controller, source, cost)
+  case Effect.WithCost(Nil, effect)          => resolve(state, controller, source, effect)
+  case Effect.WithCost(cost :: more, effect) =>
+    // checked now, with the costs before it paid: if it falls short, the effect is off (8-3-1-3-1)
+    val inFull = canPay(state, controller, Some(source), List(cost))
+    val next = Effect.WithCost(more, if inFull then effect else Effect.All(Nil))
+    resolveList(state, Continuation(controller, source, List(Effect.Pay(cost), next)))
   case Effect.TrashTriggerCard     => trashTriggerCard(state, controller)
   case Effect.PlayThis             => playTriggerCard(state, controller, source)
   case Effect.ActivateThisMain     => activateTriggerMain(state, controller, source)
@@ -249,10 +317,10 @@ def withTargets(state: GameState, controller: PlayerId, source: CardRef, effect:
       val max = count min candidates.size
       val min = if upTo then 0 else max // 8-4-4-1: as many as possible, unless "up to"
       if max == 0 then Outcome(state)   // nothing to choose
-      else if canAutoPick(candidates, min) then applyTo(state, effect, candidates)
+      else if canAutoPick(candidates, min) then applyTo(state, controller, effect, candidates)
       else ask(state, controller, Question.ChooseTargets(Selection(candidates, min, max), effect),
                Continuation(controller, source, Nil))
-    case fixed => applyTo(state, effect, fixedTargets(state, controller, source, fixed, powerOf(state, _, _)))
+    case fixed => applyTo(state, controller, effect, fixedTargets(state, controller, source, fixed, powerOf(state, _, _)))
 
 // A choice is forced when the chooser must take every candidate. Then it's made automatically:
 // no timing reacts to a card being chosen (8-1-3-1-1), restrictions are already applied in the
@@ -273,17 +341,26 @@ def fixedTargets(state: GameState, controller: PlayerId, source: CardRef, target
     case Target.Choose(_, _, _)   => Nil
   targets.filter(cardAt(state, _).isDefined)
 
-// Apply a targeted effect to its targets, in the order chosen. A modifier belongs to the
-// target's owner. Cards that have left the field in the meantime are skipped.
-def applyTo(state: GameState, effect: TargetedEffect, targets: List[Chosen]): Outcome =
+// Apply a targeted effect of `controller`'s to its targets, in the order chosen. A modifier belongs
+// to the target's owner; its end is fixed now (expiryOf). Cards that have left the field in the
+// meantime are skipped.
+def applyTo(state: GameState, controller: PlayerId, effect: TargetedEffect, targets: List[Chosen]): Outcome =
   def each(f: (GameState, Chosen) => Outcome): Outcome =
     targets.foldLeft(Outcome(state))((o, c) => o.flatMap(s => if cardAt(s, c).isDefined then f(s, c) else Outcome(s)))
+  // a continuous effect on Leaders and Characters; a Stage has no power or keywords (2-6-2)
+  def modify(change: Change, until: Duration): Outcome = expiryOf(state, controller, until) match
+    case None         => Outcome(state)
+    case Some(expiry) =>
+      each((s, c) => if c.ref.isInstanceOf[CardRef.Stage] then Outcome(s)
+                     else Outcome(addModifier(s, Modifier(c.owner, c.ref, change, expiry))))
   effect match
-    case Effect.PowerMod(_, amount, until) =>
-      each((s, c) => Outcome(addModifier(s, Modifier(c.owner, c.ref, amount, until))))
+    case Effect.PowerMod(_, amount, until) => modify(Change.Power(amount), until)
+    case Effect.Gain(_, keyword, until)    => modify(Change.Gains(keyword), until)
+    case Effect.Forbid(_, r, until)        => modify(Change.Cant(r), until)
     case Effect.KO(_) =>
       each((s, c) => c.ref match
-        case CardRef.Char(id) => koCharacter(s, c.owner, id) // [On K.O.] fires for the card's owner
+        // [On K.O.] fires for the card's owner; one that can't be K.O.'d by effects stays (1-3-3)
+        case CardRef.Char(id) => if cant(s, c.owner, c.ref, Restriction.BeKOdByEffects) then Outcome(s) else koCharacter(s, c.owner, id)
         case CardRef.Leader | CardRef.Stage(_) => Outcome(s)) // only Characters are K.O.'d (10-2-1-2)
     case Effect.Rest(_) =>
       each((s, c) =>
@@ -291,23 +368,28 @@ def applyTo(state: GameState, effect: TargetedEffect, targets: List[Chosen]): Ou
         else Outcome(updatePlayer(s, c.owner)(rest(_, c.ref))).emit(GameEvent.CardRested(c.owner, c.ref)))
     case Effect.ReturnToHand(_) =>
       each((s, c) => c.ref match
-        case CardRef.Char(id) => returnToHand(s, c.owner, id)
-        case CardRef.Leader | CardRef.Stage(_) => Outcome(s)) // a Leader stays; Stages aren't returned yet
+        case CardRef.Char(_) | CardRef.Stage(_) => returnToHand(s, c.owner, c.ref)
+        case CardRef.Leader => Outcome(s)) // a Leader never leaves its area (3-6-3)
 
 // Move `owner`'s character to their hand (3-1-6: it's a new card from then on). Its DON!! go
 // back to the cost area rested (6-5-5-4): `don` is unchanged and `activeDon` doesn't go up.
 // Modifiers on it are dropped at the end of the step (dropStaleModifiers).
-def returnToHand(state: GameState, owner: PlayerId, instanceId: String): Outcome =
-  state.players(owner).board.find(_.instanceId == instanceId) match
+def returnToHand(state: GameState, owner: PlayerId, ref: CardRef): Outcome =
+  findInPlay(state.players(owner), ref) match
     case None => Outcome(state)
     case Some(card) =>
-      val returned = updatePlayer(state, owner)(p =>
-        p.copy(board = p.board.filterNot(_.instanceId == instanceId), hand = p.hand :+ card.card))
+      val returned = updatePlayer(state, owner) { p =>
+        val left = ref match
+          case CardRef.Char(id)  => p.copy(board = p.board.filterNot(_.instanceId == id))
+          case CardRef.Stage(_)  => p.copy(stage = None)
+          case CardRef.Leader    => p
+        left.copy(hand = left.hand :+ card.card)
+      }
       Outcome(returned).emit(GameEvent.ReturnedToHand(owner, card))
 
 // The answer to a ChooseTargets: apply the effect to the chosen cards, then run the rest
 def finishChoice(state: GameState, effect: TargetedEffect, chosen: List[Chosen], rest: Continuation): Outcome =
-  applyTo(state, effect, chosen).flatMap(resolveList(_, rest))
+  applyTo(state, rest.controller, effect, chosen).flatMap(resolveList(_, rest))
 
 // Draw up to n cards: as many as the deck has (8-1-2, "to the extent possible")
 def drawCards(state: GameState, player: PlayerId, n: Int): Outcome =

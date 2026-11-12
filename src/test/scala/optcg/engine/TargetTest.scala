@@ -26,25 +26,25 @@ class TargetTest extends EngineSuite:
   test("\"up to 1\" of 2 candidates asks, and allows choosing none (8-4-4-1)"):
     val s = play(minus2000(choose(oppChars())))
     assertEquals(actingPlayer(s), P1)
-    assertEquals(legalActions(s), List(select(P2, "p20"), select(P2, "p21"), Action.DoneSelecting))
+    assertEquals(choices(s), List(select(P2, "p20"), select(P2, "p21"), Action.DoneSelecting))
     assertEquals(run(s, Action.DoneSelecting).modifiers, Nil)
 
   test("picking up to the maximum applies the effect at once, to the chosen card only"):
     val s = run(play(minus2000(choose(oppChars()))), select(P2, "p21"))
     assertEquals(s.pending, None)
-    assertEquals(s.modifiers, List(Modifier(P2, CardRef.Char("p21"), -2000, ThisTurn)))
+    assertEquals(s.modifiers, List(Modifier(P2, CardRef.Char("p21"), Change.Power(-2000), Expiry.EndOfTurn(3))))
     assertEquals(powerOf(s, P2, CardRef.Char("p21")), Some(1000))
 
   test("without \"up to\", the chooser must pick as many as possible before finishing"):
     val s = play(minus2000(choose(oppChars(), upTo = false)))
-    assertEquals(legalActions(s), List(select(P2, "p20"), select(P2, "p21")))
+    assertEquals(choices(s), List(select(P2, "p20"), select(P2, "p21")))
     assertEquals(rejected(s, Action.DoneSelecting), GameError.SelectionIncomplete(1))
 
   test("choosing several, one at a time, in the order picked"):
     val s0 = play(minus2000(choose(oppChars(), count = 2)), p2Board = 3)
     val s1 = run(s0, select(P2, "p22"))
     assert(s1.pending.isDefined)
-    assertEquals(legalActions(s1), List(select(P2, "p20"), select(P2, "p21"), Action.DoneSelecting))
+    assertEquals(choices(s1), List(select(P2, "p20"), select(P2, "p21"), Action.DoneSelecting))
     val s2 = run(s1, select(P2, "p20"))
     assertEquals(s2.modifiers.map(_.target), List(CardRef.Char("p22"), CardRef.Char("p20")))
 
@@ -82,8 +82,8 @@ class TargetTest extends EngineSuite:
   test("your own cards can be targets (e.g. buffing, or sacrifice-style effects)"):
     val mine = CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character))
     val s = play(Effect.PowerMod(choose(mine), 1000, ThisTurn), p1Board = List(inPlay("p1a")))
-    assertEquals(legalActions(s).collect { case Action.Select(o, r) => (o, r) }.head, (P1, CardRef.Leader))
-    assertEquals(run(s, Action.Select(P1, CardRef.Leader)).modifiers, List(Modifier(P1, CardRef.Leader, 1000, ThisTurn)))
+    assertEquals(choices(s).collect { case Action.Select(o, r) => (o, r) }.head, (P1, CardRef.Leader))
+    assertEquals(run(s, Action.Select(P1, CardRef.Leader)).modifiers, List(Modifier(P1, CardRef.Leader, Change.Power(1000), Expiry.EndOfTurn(3))))
 
   test("AllMatching applies to every matching card without asking"):
     val s = play(minus2000(Target.AllMatching(oppChars(CostAtMost(2)))), p2Board = 3)

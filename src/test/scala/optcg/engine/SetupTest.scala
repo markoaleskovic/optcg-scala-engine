@@ -20,7 +20,7 @@ class SetupTest extends EngineSuite:
     assertEquals(s.turnCount, 1)
     assertEquals(s.phase, Phase.Main)
     assertEquals(actingPlayer(s), P1)
-    assert(legalActions(s).contains(Action.EndTurn))
+    assert(choices(s).contains(Action.EndTurn))
 
   test("the first player gets 1 DON!! on turn 1 and does not draw"):
     val s = newGame()
@@ -50,7 +50,7 @@ class SetupTest extends EngineSuite:
 
   test("a new game waits for the flip winner to choose, before anyone draws"):
     val s = freshGame()
-    assertEquals(legalActions(s), List(Action.GoFirst, Action.GoSecond))
+    assertEquals(choices(s), List(Action.GoFirst, Action.GoSecond))
     assertEquals(s.turnCount, 0)
     for id <- PlayerId.values do
       assertEquals(s.players(id).hand, Nil)

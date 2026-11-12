@@ -17,7 +17,7 @@ class OrderTest extends EngineSuite:
   test("two different triggers at once: their controller chooses which resolves first"):
     val s = run(midGame(p1 = player(hand = List(card("TWO", draw1, draw2)))), Action.PlayCharacter("TWO"))
     assertEquals(s.pending.map(_.decider), Some(P1))
-    assertEquals(legalActions(s), List(Action.ResolveFirst(0), Action.ResolveFirst(1)))
+    assertEquals(choices(s), List(Action.ResolveFirst(0), Action.ResolveFirst(1)))
     // the second one first; the last one left needs no question
     assertEquals(events(s, Action.ResolveFirst(1)), List(CardsDrawn(P1, 2), CardsDrawn(P1, 1)))
     assertEquals(run(s, Action.ResolveFirst(1)).pending, None)

@@ -12,9 +12,15 @@ def payFromHand[C <: Card](state: GameState, player: PlayerId, cardId: String, w
   for
     card <- p.hand.find(_.id == cardId).toRight(GameError.CardNotInHand(cardId))
     c    <- kind.lift(card).toRight(wrongKind)
+    _    <- Either.cond(!cantPlay(state, player, c), (), GameError.CantBePlayed(cardId)) // 4-7-2
     cost  = costOf(c).getOrElse(0)
     _    <- Either.cond(cost <= p.activeDon, (), GameError.NotEnoughDon(cost, p.activeDon))
   yield (c, updatePlayer(state, player)(q => q.copy(hand = removeFirst(q.hand, c), activeDon = q.activeDon - cost)))
+
+// Is `player` forbidden to play this card from the hand right now (4-7-2, 1-3-3)?
+def cantPlay(state: GameState, player: PlayerId, card: Card): Boolean =
+  state.restrictions.exists(r => r.player == player && (r.what match
+    case PlayerCant.PlayCards(where) => where.forall(cardHolds(card, _))))
 
 // Play a Character from the hand: pay, make room on a full board (3-7-6-1), then place it
 def playCharacter(state: GameState, cardId: String, replacing: Option[String]): Either[GameError, Outcome] =

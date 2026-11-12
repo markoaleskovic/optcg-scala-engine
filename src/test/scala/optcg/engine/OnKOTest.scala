@@ -28,13 +28,13 @@ class OnKOTest extends EngineSuite:
   test("the event carries the card as it was on the field, then the effect's events follow"):
     val o = koBattle(koCard(Effect.Draw(1)), don = 1)
     assertEquals(o.events, List(CharacterKOd(P2, inPlay("p2k", card = koCard(Effect.Draw(1)), rested = true, don = 1)),
-                                GameEvent.CardsDrawn(P2, 1)))
+                                GameEvent.CardsDrawn(P2, 1), GameEvent.BattleEnded(P1, CardRef.Leader, CardRef.Char("p2k"))))
 
   test("it resolves from the trash: the K.O.'d card itself gets no power"):
     val boost = Effect.PowerMod(Target.AllYourCharacters, 1000, ThisTurn)
     val s = koBattle(koCard(boost), p2 = p => p.copy(board = p.board :+ inPlay("p2x"))).state
     assertEquals(p2(s).trash.map(_.id), List("KO"))
-    assertEquals(s.modifiers, List(Modifier(P2, CardRef.Char("p2x"), 1000, ThisTurn)))
+    assertEquals(s.modifiers, List(Modifier(P2, CardRef.Char("p2x"), Change.Power(1000), Expiry.EndOfTurn(3))))
 
   test("a rule trash to make room isn't a K.O. (3-7-6-1-1, 10-2-1-3)"):
     val board = inPlay("p1k", card = koCard(Effect.Draw(1))) :: List.tabulate(4)(i => inPlay(s"p1$i"))

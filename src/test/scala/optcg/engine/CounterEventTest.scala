@@ -21,7 +21,7 @@ class CounterEventTest extends EngineSuite:
 
   test("the defender uses it in the Counter Step: their DON!! are rested, it's trashed, then it resolves (7-1-3-1-2)"):
     val s0 = attacked(List(plus3k))
-    assert(legalActions(s0).contains(use))
+    assert(choices(s0).contains(use))
     val events = stepWithEvents(s0, use).fold(e => fail(e.toString), _.events)
     assertEquals(events, List(EventActivated(P2, plus3k)))
     val asked = run(s0, use)
@@ -45,17 +45,17 @@ class CounterEventTest extends EngineSuite:
 
   test("paid with the defender's active DON!! only"):
     val s = attacked(List(plus3k), activeDon = 0)
-    assert(!legalActions(s).contains(use))
+    assert(!choices(s).contains(use))
     assertEquals(rejected(s, use), GameError.NotEnoughDon(1, 0))
 
   test("only in the Counter Step (10-2-4-1): not in the Block Step, not as a [Main] Event"):
     val blocker = vanilla.copy(keywords = Set(Keyword.Blocker))
     val blockStep = run(midGame(p2 = player(hand = List(plus3k), board = List(inPlay("p2b", card = blocker)))), leaderAttack)
     assertEquals(blockStep.battle.map(_.step), Some(BattleStep.Block))
-    assert(!legalActions(blockStep).contains(use))
+    assert(!choices(blockStep).contains(use))
     assertEquals(rejected(blockStep, use), GameError.WrongBattleStep(BattleStep.Block))
     val main = midGame(p1 = player(hand = List(plus3k)))
-    assert(!legalActions(main).contains(use))
+    assert(!choices(main).contains(use))
     assertEquals(rejected(main, use), GameError.NotAMainEvent("CE"))
 
   test("an Event with both [Main] and [Counter] uses the one for the moment"):

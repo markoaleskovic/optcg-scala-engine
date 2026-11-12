@@ -46,7 +46,7 @@ class AttackTriggerTest extends EngineSuite:
     val a = charWith("A", 5000, ability(Timing.WhenAttacking, 1000))
     val b = charWith("B", 5000, ability(Timing.WhenAttacking, 1000))
     val s = attackFrom(player(board = List(inPlay("p1a", card = a), inPlay("p1b", card = b))))
-    assertEquals(s.modifiers, List(Modifier(P1, CardRef.Char("p1a"), 1000, ThisBattle)))
+    assertEquals(s.modifiers, List(Modifier(P1, CardRef.Char("p1a"), Change.Power(1000), Expiry.EndOfBattle)))
 
   test("an attack returns AttackDeclared"):
     val s0 = midGame(p1 = player(board = List(inPlay("p1a"))))
@@ -59,8 +59,8 @@ class AttackTriggerTest extends EngineSuite:
     val attacker = charWith("ATK", 5000, ability(Timing.WhenAttacking, 1000))
     val guard = charWith("GRD", 3000, ability(Timing.OnOpponentsAttack, 2000, Target.YourLeader))
     val s = attackFrom(player(board = List(inPlay("p1a", card = attacker))), player(board = List(inPlay("p2g", card = guard))))
-    assertEquals(s.modifiers, List(Modifier(P1, CardRef.Char("p1a"), 1000, ThisBattle),
-                                   Modifier(P2, CardRef.Leader, 2000, ThisBattle)))
+    assertEquals(s.modifiers, List(Modifier(P1, CardRef.Char("p1a"), Change.Power(1000), Expiry.EndOfBattle),
+                                   Modifier(P2, CardRef.Leader, Change.Power(2000), Expiry.EndOfBattle)))
     assertEquals(powerOf(s, P2, CardRef.Leader), Some(7000))
 
   test("[On Your Opponent's Attack] doesn't fire on your own attacks"):
@@ -93,7 +93,37 @@ class AttackTriggerTest extends EngineSuite:
   test("if the attacker or target left the field in the Attack Step, the battle ends"):
     for battle <- List(Battle(CardRef.Char("gone"), CardRef.Leader, step = BattleStep.Attack),
                        Battle(CardRef.Leader, CardRef.Char("gone"), step = BattleStep.Attack)) do
-      val s = midGame().copy(battle = Some(battle), modifiers = List(Modifier(P1, CardRef.Leader, 1000, ThisBattle)))
+      val s = midGame().copy(battle = Some(battle), modifiers = List(Modifier(P1, CardRef.Leader, Change.Power(1000), Expiry.EndOfBattle)))
       val ended = endAttackStep(s, battle)
-      assertEquals(ended.battle, None, battle.toString)
-      assertEquals(ended.modifiers, Nil, battle.toString)
+      assertEquals(ended.battle.map(_.step), Some(BattleStep.EndOfBattle), battle.toString) // no Block or Counter Step
+      val closed = runUntilDecision(Outcome(ended)) // then the End of the Battle (7-1-5)
+      assertEquals((closed.state.battle, closed.state.modifiers), (None, Nil), battle.toString)
+      assertEquals(closed.events, List(GameEvent.BattleEnded(P1, battle.attacker, battle.target)), battle.toString)
+
+  // --- End of the Block Step (7-1-2-3, R8) ---
+
+  val koAttacker = Ability(Timing.OnBlock, Effect.KO(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = false)))
+  val bounceSelf = Ability(Timing.OnBlock, Effect.ReturnToHand(Target.This))
+  def blockerWith(a: Ability) =
+    Character("BLK", "Blocker", Set(Color.Red), cost = 2, power = 4000, keywords = Set(Keyword.Blocker), abilities = List(a))
+  def blockWith(a: Ability): GameState =
+    val s0 = attackFrom(player(board = List(inPlay("p1a", card = charWith("ATK", 5000)))),
+                        player(hand = List(counter2k), board = List(inPlay("p2b", card = blockerWith(a)))))
+    run(s0, Action.Block("p2b"))
+
+  test("[On Block] K.O.s the attacker: no Counter Step, the battle ends at once (7-1-2-3)"):
+    val s = blockWith(koAttacker)
+    assertEquals((s.battle, p1(s).board, p2(s).board.map(_.instanceId)), (None, Nil, List("p2b")))
+    assert(!choices(s).contains(Action.NoCounter))
+    assertEquals(actingPlayer(s), P1) // back to P1's Main Phase
+    assertEquals(p2(s).hand, List(counter2k)) // nothing was countered
+
+  test("[On Block] returns the blocker itself: the target left, the battle ends without damage"):
+    val s = blockWith(bounceSelf)
+    assertEquals((s.battle, p2(s).board, p2(s).life.size), (None, Nil, 5))
+    assertEquals(p2(s).hand.map(_.id), List(counter2k.id, "BLK"))
+
+  test("a block whose [On Block] leaves both cards in place goes on to the Counter Step"):
+    val s = blockWith(ability(Timing.OnBlock, 1000))
+    assertEquals(s.battle.map(_.step), Some(BattleStep.Counter))
+    assert(choices(s).contains(Action.NoCounter))

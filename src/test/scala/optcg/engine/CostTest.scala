@@ -23,13 +23,13 @@ class CostTest extends EngineSuite:
 
   test("a cost on an auto ability asks first; No means no cost and no effect (8-3-1-4)"):
     val s = play(onPlay(draw2, Cost.TrashFromHand(1)), p1 = player(hand = List(a, b)))
-    assertEquals(legalActions(s), List(Action.Yes, Action.No))
+    assertEquals(choices(s), List(Action.Yes, Action.No))
     val no = run(s, Action.No)
     assertEquals((p1(no).hand, p1(no).trash), (List(a, b), Nil))
 
   test("trash 1 card from your hand: choose which, then the effect"):
     val s0 = run(play(onPlay(draw2, Cost.TrashFromHand(1)), p1 = player(hand = List(a, b))), Action.Yes)
-    assertEquals(legalActions(s0), List(Action.Pick(0), Action.Pick(1))) // exactly 1: no DoneSelecting
+    assertEquals(choices(s0), List(Action.Pick(0), Action.Pick(1))) // exactly 1: no DoneSelecting
     assertEquals(events(s0, Action.Pick(1)), List(CardsMoved(P1, List(b), Zone.Hand, Destination.Trash), CardsDrawn(P1, 2)))
 
   test("a cost that can't be paid: the ability doesn't activate and nobody is asked (8-3-1-3)"):
@@ -39,11 +39,11 @@ class CostTest extends EngineSuite:
   test("a trash cost the hand can't match: still asked, with only No (8-3-1-3, C10)"):
     val navyOnly = Cost.TrashFromHand(1, List(Predicate.HasType(CardType.Navy)))
     val s = play(onPlay(draw2, navyOnly), p1 = player(hand = List(a)))
-    assertEquals(legalActions(s), List(Action.No))
+    assertEquals(choices(s), List(Action.No))
     assertEquals(rejected(s, Action.Yes), GameError.CantPayCost)
     assertEquals(p1(run(s, Action.No)).hand, List(a))
     val navy = Character("NV", "Navy", Set(Color.Red), cost = 1, power = 1000, types = List(CardType.Navy))
-    assertEquals(legalActions(play(onPlay(draw2, navyOnly), p1 = player(hand = List(a, navy)))), List(Action.Yes, Action.No))
+    assertEquals(choices(play(onPlay(draw2, navyOnly), p1 = player(hand = List(a, navy)))), List(Action.Yes, Action.No))
 
   // --- Each cost ---
 
@@ -66,7 +66,7 @@ class CostTest extends EngineSuite:
   test("DON!! −1 with active and rested DON!!: the player chooses where from"):
     val s0 = run(play(onPlay(draw2, Cost.DonMinus(1)), p1 = player(don = 3, activeDon = 3)), Action.Yes)
     // after paying 1 to play the card: 2 active and 1 rested
-    assertEquals(legalActions(s0), List(Action.ReturnDon(DonSource.CostRested), Action.ReturnDon(DonSource.CostActive)))
+    assertEquals(choices(s0), List(Action.ReturnDon(DonSource.CostRested), Action.ReturnDon(DonSource.CostActive)))
     val s = run(s0, Action.ReturnDon(DonSource.CostActive))
     assertEquals((p1(s).don, p1(s).activeDon), (2, 1))
     assertEquals(p1(s).hand.size, 2)
@@ -117,3 +117,28 @@ class CostTest extends EngineSuite:
     val s0 = run(play(onPlay(draw2, Cost.DonMinus(1)), p1 = player(don = 3, activeDon = 3)), Action.Yes)
     assertEquals(rejected(s0, Action.ReturnDon(DonSource.Given(CardRef.Leader))), GameError.NoDonThere(DonSource.Given(CardRef.Leader)))
     assertEquals(rejected(midGame(), Action.ReturnDon(DonSource.CostActive)), GameError.NoDecision)
+
+  // --- A cost that falls short while being paid (8-3-1-3-1, R9) ---
+
+  val navy = Character("NV", "Navy", Set(Color.Red), cost = 1, power = 1000, types = List(CardType.Navy))
+  val trashNavy = Cost.TrashFromHand(1, List(Predicate.HasType(CardType.Navy)))
+
+  test("two trash costs sharing one match: the second falls short, the effect doesn't happen, nothing gets stuck (R9)"):
+    val s0 = run(play(onPlay(draw2, trashNavy, trashNavy), p1 = player(hand = List(navy, a))), Action.Yes)
+    val s1 = run(s0, Action.Pick(0)) // the only Navy card pays the first cost
+    assertEquals(choices(s1), List(Action.DoneSelecting)) // the second has nothing to take: as much as possible is none
+    val s = run(s1, Action.DoneSelecting)
+    assertEquals((s.pending, p1(s).hand, p1(s).trash), (None, List(a), List(navy))) // no cards drawn
+
+  test("a choice that leaves a later cost short: the costs after it are still paid as far as possible, the effect is off"):
+    val card = onPlay(draw2, Cost.TrashFromHand(1), trashNavy, Cost.RestDon(1))
+    val s0 = run(play(card, p1 = player(hand = List(navy, a))), Action.Yes)
+    val es = events(s0, Action.Pick(0), Action.DoneSelecting) // trash the Navy card for the first cost
+    assertEquals(es, List(CardsMoved(P1, List(navy), Zone.Hand, Destination.Trash), DonRested(P1, 1)))
+    val s = run(s0, Action.Pick(0), Action.DoneSelecting)
+    assertEquals((p1(s).hand, p1(s).activeDon), (List(a), 8)) // 10 − 1 to play − 1 for ①; no draw
+
+  test("the same costs paid well: the effect happens"):
+    val card = onPlay(draw2, Cost.TrashFromHand(1), trashNavy)
+    val s = run(play(card, p1 = player(hand = List(navy, a))), Action.Yes, Action.Pick(1), Action.Pick(0))
+    assertEquals((p1(s).trash, p1(s).hand.size), (List(a, navy), 2))

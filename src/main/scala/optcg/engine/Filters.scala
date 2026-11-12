@@ -35,6 +35,9 @@ def cardHolds(card: Card, pred: Predicate): Boolean = pred match
   case Predicate.HasColor(col)   => card.colors.contains(col)
   case Predicate.HasAttribute(a) => hasAttribute(card, a)
   case Predicate.OfCategory(cat) => categoryOf(card).contains(cat)
+  case Predicate.Multicolor      => card.colors.size > 1
+  case Predicate.NoBaseEffect    => hasNoText(card)
+  case Predicate.CardNumber(id)  => card.id == id
   case Predicate.Not(p)          => !cardHolds(card, p)
 
 // Only Leaders and Characters have power (2-6-2)
@@ -63,7 +66,7 @@ def categoryOf(card: Card): Option[Category] = card match
 def kindOf(ref: CardRef): Option[Kind] = ref match
   case CardRef.Leader   => Some(Kind.Leader)
   case CardRef.Char(_)  => Some(Kind.Character)
-  case CardRef.Stage(_) => None
+  case CardRef.Stage(_) => Some(Kind.Stage)
 
 def matching(state: GameState, controller: PlayerId, filter: CardFilter): List[Chosen] =
   matchingWith(state, controller, filter, (owner, ref) => powerOf(state, owner, ref))

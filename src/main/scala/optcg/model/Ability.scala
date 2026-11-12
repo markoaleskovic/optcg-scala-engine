@@ -16,11 +16,26 @@ enum Timing:
   case ActivateMain       // [Activate: Main] (10-2-2-1): not triggered; the turn player activates it as a Main Phase action
   case Main               // [Main] on an Event (10-2-3-1): resolves when the Event is activated in the Main Phase
   case Counter            // [Counter] on an Event (10-2-4-1): resolves when the Event is activated in the opponent's Counter Step
+  case StartOfYourTurn        // "at the start of your turn" (6-2-2): in your Refresh Phase, before DON!! return and cards are set active
+  case StartOfOpponentsTurn   // "at the start of your opponent's turn" (6-2-2), after the turn player's
+  case StartOfYourMainPhase   // "at the start of your Main Phase" (6-5-1), before you act
+  case StartOfOpponentsMainPhase
+  case EndOfThisBattle        // "at the end of a battle in which this card battles" (7-1-5-2): it attacked or was attacked
+  case StartOfGame            // "At the start of the game" on a Leader (5-2-1-5-1): after the turn order is chosen
 
 // What an effect does. Only effects that need no player decision (no "may", "up to", "choose").
 enum Effect:
-  case Draw(n: Int)               // draw n cards, as many as possible (8-1-2)
+  // draw n cards, as many as possible (8-1-2); "up to": before each card the player may stop (4-5-4)
+  case Draw(n: Int, upTo: Boolean = false)
+  case ShuffleDeck                // "shuffle your deck" (3-2-4): through the seed, like setup
+  case WinGame, LoseGame          // "you win / lose the game" (1-2-5): at once, while the effect resolves
   case PowerMod(target: Target, amount: Int, until: Duration) // +/- power for a while (8-1-4-2)
+  case Gain(target: Target, keyword: Keyword, until: Duration)  // "gains [Blocker] during this turn"
+  case Forbid(target: Target, r: Restriction, until: Duration)  // "can't attack until the start of your next turn" (1-3-3)
+  // "<you / your opponent> can't play ..." for a while: a restriction on a player (4-7-2)
+  case ForbidPlayer(whose: Side, what: PlayerCant, until: Duration)
+  // "...then, at the end of this battle / turn, <effect>": a delayed effect, activated then (7-1-5-2, 6-6-1-1)
+  case Later(at: Moment, effect: Effect)
   case All(effects: List[Effect]) // several effects in order, top to bottom
   case May(effect: Effect)        // "you may ..." (8-1-2): the controller decides, yes or no
   case KO(target: Target)           // 10-2-1-2: Characters to their owner's trash; [On K.O.] fires; Leaders can't be K.O.'d
@@ -33,7 +48,11 @@ enum Effect:
   // them to your hand. Then, place the rest at the bottom of your deck in any order."
   case LookAtTop(n: Int, take: Take, rest: Placement)
   case TrashFromTop(n: Int)       // "Trash n cards from the top of your deck"
-  case Pay(cost: Cost)            // carry out one activation cost; abilities run their costs as these, before the effect
+  // An ability's activation costs, paid in order (8-3-1-1), then its effect. A cost that can't be
+  // paid in full when its turn comes is paid as far as possible, so are the costs after it, and the
+  // effect doesn't happen (8-3-1-3-1). Internal: abilities with a cost run as this.
+  case WithCost(costs: List[Cost], effect: Effect)
+  case Pay(cost: Cost)            // internal: one activation cost, as much of it as can be paid
   // "Add (up to) n DON!! cards from your DON!! deck and rest them / set them as active". As many as the
   // DON!! deck still holds. "Up to" asks once per DON!! (8-4-4-1: 0 is allowed); No stops.
   case AddDon(count: Int, rested: Boolean, upTo: Boolean = true)
@@ -50,10 +69,10 @@ enum Effect:
   // your deck". `whose` hand or trash, seen from the controller.
   case Move(from: Zone, to: Destination, count: Int, upTo: Boolean, where: List[Predicate] = Nil, whose: Side = Side.Yours)
 
-// The effects that apply to cards in play chosen by a Target: one of these four, no others. A union
+// The effects that apply to cards in play chosen by a Target: one of these six, no others. A union
 // type: no new class, the cases stay Effect cases, but code that takes a TargetedEffect (applyTo,
-// ChooseTargets) can only get these, and its matches cover exactly four cases.
-type TargetedEffect = Effect.PowerMod | Effect.KO | Effect.Rest | Effect.ReturnToHand
+// ChooseTargets) can only get these, and its matches cover exactly these cases.
+type TargetedEffect = Effect.PowerMod | Effect.KO | Effect.Rest | Effect.ReturnToHand | Effect.Gain | Effect.Forbid
 
 // What a targeted effect applies to (each of the four holds its own Target)
 def targetOf(e: TargetedEffect): Target = e match
@@ -61,6 +80,15 @@ def targetOf(e: TargetedEffect): Target = e match
   case Effect.KO(target)             => target
   case Effect.Rest(target)           => target
   case Effect.ReturnToHand(target)   => target
+  case Effect.Gain(target, _, _)     => target
+  case Effect.Forbid(target, _, _)   => target
+
+// How long a targeted effect lasts, for those that last
+def durationOf(e: TargetedEffect): Option[Duration] = e match
+  case Effect.PowerMod(_, _, d) => Some(d)
+  case Effect.Gain(_, _, d)     => Some(d)
+  case Effect.Forbid(_, _, d)   => Some(d)
+  case Effect.KO(_) | Effect.Rest(_) | Effect.ReturnToHand(_) => None
 
 // The "reveal up to N ... and add them to your hand" part of a search. Always "up to": a player
 // may choose nothing from a secret area, even if a card matches (8-4-4-2).
@@ -129,6 +157,8 @@ case class OnceKey(owner: PlayerId, source: CardRef, ability: Int)
 // (8-1-3-3-2) and their card is in play. The engine calculates them when needed; nothing is stored.
 enum PermanentEffect:
   case Power(target: Target, amount: Int) // e.g. "[DON!! x1] [Your Turn] This Character gains +1000 power"
+  case Gains(target: Target, keyword: Keyword) // "[DON!! x1] This Character gains [Rush]"
+  case Cant(target: Target, r: Restriction)    // "This Character can't be K.O.'d in battle"
 
 case class Permanent(effect: PermanentEffect, conditions: List[Condition] = Nil)
 
@@ -136,6 +166,15 @@ case class Permanent(effect: PermanentEffect, conditions: List[Condition] = Nil)
 enum TriggerSource:
   case InPlay(ref: CardRef) // must still be in play when it activates (8-1-3-1-3)
   case KOd(card: CardInPlay) // [On K.O.]: activated on the field with this snapshot, resolves from the trash (10-2-17-1)
+  case Delayed(ref: CardRef) // a delayed effect (Effect.Later) from this card; it happens even if the card left
+
+// When a delayed effect happens
+enum Moment:
+  case EndOfThisBattle // at the End of the Battle it was made in (7-1-5-2)
+  case EndOfThisTurn   // in the End Phase of the turn it was made in (6-6-1-1)
+
+// A delayed effect waiting for its moment: `controller`'s, from the card at `source`
+case class Delayed(controller: PlayerId, source: CardRef, effect: Effect, at: Moment)
 
 // An auto effect whose timing was met, waiting to be activated and resolved.
 // The source is seen from `controller`'s side; `index` is the ability's position on that card.

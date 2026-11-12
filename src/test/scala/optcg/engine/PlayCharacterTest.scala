@@ -26,7 +26,7 @@ class PlayCharacterTest extends EngineSuite:
   test("a character costing more than the active DON!! cannot be played"):
     val s = midGame(p1 = player(hand = List(big), activeDon = 4))
     assertEquals(rejected(s, Action.PlayCharacter("BIG")), GameError.NotEnoughDon(5, 4))
-    assert(!legalActions(s).contains(Action.PlayCharacter("BIG")))
+    assert(!choices(s).contains(Action.PlayCharacter("BIG")))
 
   val fullBoard = List.tabulate(5)(i => inPlay(s"p1$i"))
 
@@ -61,7 +61,7 @@ class PlayCharacterTest extends EngineSuite:
 
   test("a full board offers one play per character you could trash"):
     val s = midGame(p1 = player(hand = List(counter1k, vanilla), board = fullBoard))
-    val plays = legalActions(s).collect { case a: Action.PlayCharacter => a }
+    val plays = choices(s).collect { case a: Action.PlayCharacter => a }
     assertEquals(plays.size, 2 * 5)
     assert(plays.forall(_.replacing.isDefined))
 

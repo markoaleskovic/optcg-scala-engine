@@ -14,26 +14,60 @@ case class GameState (
   queue: List[TriggerGroup] = Nil, // triggered abilities waiting to resolve, in groups, first in first out (8-6).
                                    // Only non-empty between steps while a decision is pending.
   pending: Option[Pending] = None, // Some = an effect is waiting for a player's decision (8-4-4)
-  usedOnce: Set[OnceKey] = Set.empty // [Once Per Turn] abilities used this turn (10-2-13); cleared each turn
+  usedOnce: Set[OnceKey] = Set.empty, // [Once Per Turn] abilities used this turn (10-2-13); cleared each turn
+  restrictions: List[PlayerRestriction] = Nil, // "can't" effects on a player rather than a card (4-7-2)
+  delayed: List[Delayed] = Nil // "at the end of this battle / turn" effects waiting for their moment
   )
 
-// How long a continuous effect lasts
+// How long a continuous effect lasts, as card text says it: relative to the effect's controller.
+// When the effect is applied it becomes an Expiry, a fixed point in the game.
 enum Duration:
-  case ThisBattle // ends at the End of the Battle (7-1-5-3, 7-1-5-4)
-  case ThisTurn   // ends in the End Phase (6-6-1-3)
+  case ThisBattle               // ends at the End of the Battle (7-1-5-3, 7-1-5-4)
+  case ThisTurn                 // ends in the End Phase (6-6-1-3)
+  case UntilYourNextTurn        // "until the start of your next turn": ends in its Refresh Phase (6-2-1)
+  case ThroughOpponentsNextTurn // "until the end of your opponent's next turn": ends in its End Phase
 
-// A continuous power change on one card in play, e.g. a counter (7-1-3-1-1) or "+1000 during this turn".
-// `owner` is the player whose card it is, which disambiguates CardRef.Leader.
-// Power can go negative (1-3-6-1), so `amount` may be negative and totals aren't floored.
-case class Modifier(owner: PlayerId, target: CardRef, amount: Int, until: Duration)
+// When a continuous effect ends, fixed when it's applied, so "next turn" means the same thing
+// whoever's turn it is later
+enum Expiry:
+  case EndOfBattle
+  case EndOfTurn(turn: Int)   // in the End Phase of that turn (by turnCount)
+  case StartOfTurn(turn: Int) // in the Refresh Phase of that turn (6-2-1)
 
-// Where a battle is (7-1). Block and Counter wait for the defender. Attack and EndOfBattle only
-// exist while the engine resolves auto effects within a step: they're never seen between steps.
+// A continuous effect on one card in play (8-1-4-2): a power change (a counter, 7-1-3-1-1, or "+1000
+// during this turn"), a keyword it gains, or something it can't do. `owner` is the player whose card
+// it is, which disambiguates CardRef.Leader. Power can go negative (1-3-6-1), so totals aren't floored.
+case class Modifier(owner: PlayerId, target: CardRef, change: Change, until: Expiry)
+
+enum Change:
+  case Power(amount: Int)
+  case Gains(keyword: Keyword) // "gains [Blocker]"
+  case Cant(r: Restriction)    // "can't attack"; it wins over any effect requiring the action (1-3-3)
+
+// What a "can't" effect forbids a card in play
+enum Restriction:
+  case Attack
+  case Block          // activating [Blocker] (10-1-4)
+  case BeKOdInBattle  // "can't be K.O.'d in battle" (7-1-4-1-2)
+  case BeKOdByEffects // "can't be K.O.'d by effects" (10-2-1-2)
+
+// A "can't" effect on a player rather than a card in play
+case class PlayerRestriction(player: PlayerId, what: PlayerCant, until: Expiry)
+
+enum PlayerCant:
+  // "can't play <cards matching all of these>": paying the cost and playing or activating them from
+  // the hand (4-7-2); cards put into play by an effect without paying aren't affected
+  case PlayCards(where: List[Predicate])
+
+// Where a battle is (7-1). Block and Counter wait for the defender. Attack, EndOfBlock and EndOfBattle
+// only exist while the engine resolves auto effects within a step: they're never seen between steps.
 enum BattleStep:
   case Attack      // 7-1-1: auto effects of the attack resolve, then Block or Counter
   case Block       // 7-1-2: may activate one [Blocker]
+  case EndOfBlock  // 7-1-2-2: a [Blocker] was activated: its [On Block] effects resolve, then Counter (7-1-2-3)
   case Counter     // 7-1-3: may play counters
-  case EndOfBattle // after the Damage Step (7-1-4) and its auto effects (e.g. [On K.O.]), the battle ends (7-1-5)
+  case EndOfBattle // after the Damage Step (7-1-4), or a battle cut short: its auto effects (e.g. [On K.O.]) resolve
+  case Ended       // 7-1-5-1: the battle has ended; its end-of-battle effects resolve (7-1-5-2), then "this battle" effects end
 
 // `step` defaults to Counter because most attacks skip the Block Step: it only pauses
 // when the defender has a usable [Blocker] (see attackWith).
@@ -42,4 +76,7 @@ case class Battle(attacker: CardRef, target: CardRef, step: BattleStep = BattleS
 // Decisions made before turn 1 (5-2-1-4 to 5-2-1-6)
 enum Pregame:
   case ChooseOrder(chooser: PlayerId) // won the flip: picks going first or second
+  // the order is chosen: "At the start of the game" effects resolve, the chooser's first (5-2-1-5-1);
+  // `decks` as they were, so a deck those effects changed is shuffled afterwards (5-2-1-5-2)
+  case StartOfGame(chooser: PlayerId, decks: Map[PlayerId, List[Card]])
   case Mulligan(decider: PlayerId)    // may redraw once, first player decides first

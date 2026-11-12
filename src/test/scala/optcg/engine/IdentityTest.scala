@@ -79,3 +79,35 @@ class IdentityTest extends EngineSuite:
 
   test("cards made without identity get empty defaults"):
     assertEquals((vanilla.types, vanilla.attributes), (Nil, Set.empty))
+
+  // --- Identity from a card's own text (2-1-3, 2-4-4, 2-5-7) ---
+
+  val alias = Character("AL", "Straw Hat", Set(Color.Red), cost = 2, power = 3000, attributes = Set(Strike),
+                        identityText = List(IdentityText.AlsoNamed("Monkey.D.Luffy"), IdentityText.AlsoType(Navy),
+                                            IdentityText.AlsoAttribute(Wisdom)))
+
+  test("a name from the card's text counts like the printed one (2-1-3)"):
+    assert(hasName(alias, "Monkey.D.Luffy") && hasName(alias, "Straw Hat"))
+    assert(nameContains(alias, "Luffy"))
+    assert(cardHolds(alias, Predicate.Named("Monkey.D.Luffy")))
+
+  test("a type and an attribute from the card's text count too (2-4-4, 2-5-7)"):
+    assert(hasType(alias, Navy) && typeContains(alias, "Nav"))
+    assertEquals(attributesOf(alias), Set(Strike, Wisdom))
+    // an Event or Stage never has an attribute (2-5-5), whatever its text says
+    assertEquals(attributesOf(event.copy(identityText = List(IdentityText.AlsoAttribute(Slash)))), Set.empty)
+
+  test("it counts in deck construction: a Leader that excludes [Monkey.D.Luffy] excludes the alias (2-1-3)"):
+    val strict = leader.copy(deckRules = List(DeckRule.CantInclude(List(Predicate.Named("Monkey.D.Luffy")))))
+    assert(excludedBy(strict, alias))
+    assert(!excludedBy(strict, zoro))
+
+  test("it counts in a Leader condition"):
+    val navyLeader = leader.copy(identityText = List(IdentityText.AlsoType(Navy)))
+    val s = midGame().copy(players = midGame().players.updated(PlayerId.P1, player().withLeader(navyLeader)))
+    assert(conditionMet(s, PlayerId.P1, None, Condition.LeaderMatches(List(Predicate.HasType(Navy))), powerOf(s, _, _)))
+
+  test("identity text is card text: the card has a base effect, and the text reads as printed"):
+    assert(!hasNoText(alias))
+    assertEquals(optcg.driver.cardText(alias).head, "Also treat this card's name as [Monkey.D.Luffy] according to the rules.")
+    assertEquals(optcg.driver.showIdentity(alias), optcg.driver.showIdentity(alias.copy(identityText = Nil))) // the type line is printed

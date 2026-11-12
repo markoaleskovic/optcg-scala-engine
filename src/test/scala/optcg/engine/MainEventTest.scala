@@ -19,7 +19,7 @@ class MainEventTest extends EngineSuite:
   test("listed when affordable; activating rests DON!!, trashes it, then resolves (2-7-3)"):
     val ev = event(Effect.Draw(2), cost = 2)
     val s0 = withHand(List(ev), activeDon = 3)
-    assert(legalActions(s0).contains(act))
+    assert(choices(s0).contains(act))
     assertEquals(events(s0, act), List(EventActivated(P1, ev), CardsDrawn(P1, 2)))
     val s = run(s0, act)
     assertEquals((p1(s).hand.size, p1(s).trash, p1(s).activeDon, s.pending), (2, List(ev), 1, None))
@@ -60,7 +60,7 @@ class MainEventTest extends EngineSuite:
   test("if its own cost can't be paid, the Event can still be used: nothing is asked and the effect doesn't happen (8-3-1-3, 8-5)"):
     val ev = event(Effect.Draw(2), extra = List(Cost.TrashFromHand(1)))
     val s0 = withHand(List(ev)) // after the Event is trashed, the hand is empty
-    assert(legalActions(s0).contains(act))
+    assert(choices(s0).contains(act))
     val s = run(s0, act)
     assertEquals((s.pending, p1(s).hand, p1(s).trash), (None, Nil, List(ev)))
 
@@ -75,13 +75,13 @@ class MainEventTest extends EngineSuite:
 
   test("not when it costs more than the active DON!!"):
     val s = withHand(List(event(Effect.Draw(1), cost = 3)), activeDon = 2)
-    assert(!legalActions(s).contains(act))
+    assert(!choices(s).contains(act))
     assertEquals(rejected(s, act), GameError.NotEnoughDon(3, 2))
 
   test("a Character, or an Event without [Main], can't be activated as a [Main] Event"):
     val noMain = event(Effect.Draw(1), timing = Timing.OnPlay)
     val s = withHand(List(vanilla, noMain))
-    assert(!legalActions(s).exists(_.isInstanceOf[Action.ActivateEvent]))
+    assert(!choices(s).exists(_.isInstanceOf[Action.ActivateEvent]))
     assertEquals(rejected(s, Action.ActivateEvent("VAN")), GameError.NotAMainEvent("VAN"))
     assertEquals(rejected(s, act), GameError.NotAMainEvent("EV"))
     assertEquals(rejected(s, Action.ActivateEvent("nope")), GameError.CardNotInHand("nope"))
@@ -92,7 +92,7 @@ class MainEventTest extends EngineSuite:
     // in a battle ActivateEvent is the defender's [Counter]: the attacker's Event isn't theirs to use,
     // and a [Main]-only Event in the defender's hand isn't a [Counter] Event
     val inBattle = run(midGame(p1 = player(hand = List(ev)), p2 = player(hand = List(ev))), Action.Attack(CardRef.Leader, CardRef.Leader))
-    assert(!legalActions(inBattle).contains(act))
+    assert(!choices(inBattle).contains(act))
     assertEquals(rejected(inBattle, act), GameError.NotACounterEvent("EV"))
     val may = event(Effect.May(Effect.Draw(1)), id = "MAY")
     val asking = run(withHand(List(may, ev)), Action.ActivateEvent("MAY"))

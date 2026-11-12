@@ -26,12 +26,10 @@ class CombatTest extends EngineSuite:
     val id = p1(s).board.head.instanceId
     assert(attacks(s).contains(Action.Attack(CardRef.Char(id), CardRef.Leader)))
 
-  test("rested attackers and characters with CantAttack cannot attack"):
-    val board = List(
-      inPlay("rested", rested = true),
-      inPlay("blocked").copy(statuses = Set(Status.CantAttack))
-    )
+  test("rested attackers and characters that can't attack (1-3-3) cannot attack"):
+    val board = List(inPlay("rested", rested = true), inPlay("blocked"))
     val s = midGame(p1 = player(board = board, leaderRested = true))
+      .copy(modifiers = List(Modifier(P1, CardRef.Char("blocked"), Change.Cant(Restriction.Attack), Expiry.EndOfTurn(3))))
     assertEquals(attacks(s), Nil)
     assertEquals(rejected(s, leaderAttack), GameError.IllegalAttacker(CardRef.Leader))
 
@@ -57,7 +55,7 @@ class CombatTest extends EngineSuite:
 
   test("while a battle is open only the defender's counter choices are legal"):
     val s = run(midGame(p2 = player(hand = List(counter1k, vanilla))), leaderAttack)
-    assertEquals(legalActions(s), List(Action.Counter("K1", CardRef.Leader), Action.NoCounter))
+    assertEquals(choices(s), List(Action.Counter("K1", CardRef.Leader), Action.NoCounter))
     assertEquals(rejected(s, Action.EndTurn), GameError.BattlePending)
 
   // --- Damage step ---
@@ -99,7 +97,7 @@ class CombatTest extends EngineSuite:
   test("a hit on a leader with no life left wins the game"):
     val s = run(midGame(p2 = player(life = 0)), leaderAttack, Action.NoCounter)
     assertEquals(s.result, Some(GameResult.Winner(P1)))
-    assertEquals(legalActions(s), Nil)
+    assertEquals(choices(s), Nil)
     assertEquals(rejected(s, Action.EndTurn), GameError.GameOver)
 
   // --- Missing cards (C6, 7-1-3-1-3) ---

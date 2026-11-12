@@ -49,7 +49,7 @@ def findInPlay(p: CardsInPlay, ref: CardRef): Option[InPlay[Card]] = ref match
 def updateInPlay(p: Player, ref: CardRef)(f: InPlay[Card] => InPlay[Card]): Player =
   def update[C <: Card](c: InPlay[C]): InPlay[C] =
     val n = f(c)
-    c.copy(rested = n.rested, playedThisTurn = n.playedThisTurn, attachedDon = n.attachedDon, statuses = n.statuses)
+    c.copy(rested = n.rested, playedThisTurn = n.playedThisTurn, attachedDon = n.attachedDon)
   ref match
     case CardRef.Leader    => p.copy(leader = update(p.leader))
     case CardRef.Char(id)  => p.copy(board = p.board.map(c => if c.instanceId == id then update(c) else c))

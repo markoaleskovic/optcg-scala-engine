@@ -18,7 +18,7 @@ class StageTest extends EngineSuite:
   test("listed when affordable; playing rests DON!! and puts it in the Stage area, active (2-7-4, 3-8-4)"):
     val st = stage(cost = 2)
     val s0 = midGame(p1 = player(hand = List(st), activeDon = 3))
-    assert(legalActions(s0).contains(play()))
+    assert(choices(s0).contains(play()))
     val s = run(s0, play())
     assertEquals((stageOf(s).map(_.card), stageOf(s).map(_.rested), p1(s).hand, p1(s).activeDon), (Some(st), Some(false), Nil, 1))
     assertEquals(events(s0, play()), List(StagePlayed(P1, stageOf(s).get.instanceId, None)))
@@ -47,7 +47,7 @@ class StageTest extends EngineSuite:
 
   test("not when too expensive, not a Stage, not in hand; not in battle or while a decision is pending"):
     val s = midGame(p1 = player(hand = List(stage(cost = 3), vanilla), activeDon = 2))
-    assert(!legalActions(s).exists(_.isInstanceOf[Action.PlayStage]))
+    assert(!choices(s).exists(_.isInstanceOf[Action.PlayStage]))
     assertEquals(rejected(s, play()), GameError.NotEnoughDon(3, 2))
     assertEquals(rejected(s, play("VAN")), GameError.NotAStage("VAN"))
     assertEquals(rejected(s, play("nope")), GameError.CardNotInHand("nope"))
@@ -63,7 +63,7 @@ class StageTest extends EngineSuite:
     val s = run(midGame(p1 = player(hand = List(stage())), p2 = player(hand = List(counter1k))), play())
     val ref = stageRef(s)
     assertEquals(powerOf(s, P1, ref), None)
-    assert(!legalActions(s).exists {
+    assert(!choices(s).exists {
       case Action.AttachDon(`ref`) | Action.Attack(`ref`, _) => true
       case _                                                 => false
     })
@@ -72,9 +72,9 @@ class StageTest extends EngineSuite:
     assertEquals(matching(s, P1, CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character))).map(_.ref), List(CardRef.Leader))
     // the opponent can't attack it, and in their battle it isn't a counter target
     val theirTurn = run(s, Action.EndTurn)
-    assert(!legalActions(theirTurn).exists { case Action.Attack(_, CardRef.Stage(_)) => true; case _ => false })
+    assert(!choices(theirTurn).exists { case Action.Attack(_, CardRef.Stage(_)) => true; case _ => false })
     val countering = run(theirTurn, Action.Attack(CardRef.Leader, CardRef.Leader))
-    assert(!legalActions(countering).exists { case Action.Counter(_, CardRef.Stage(_)) => true; case _ => false })
+    assert(!choices(countering).exists { case Action.Counter(_, CardRef.Stage(_)) => true; case _ => false })
 
   // --- Its text, only in the Stage area (2-8-2) ---
 
@@ -91,21 +91,21 @@ class StageTest extends EngineSuite:
     val st = stage(abilities = List(Ability(Timing.ActivateMain, Effect.Draw(1), Nil, List(Cost.RestThis))))
     val s0 = run(midGame(p1 = player(hand = List(st))), play())
     val act = Action.Activate(stageRef(s0), 0)
-    assert(legalActions(s0).contains(act))
+    assert(choices(s0).contains(act))
     val s1 = run(s0, act)
     assertEquals((stageOf(s1).map(_.rested), p1(s1).hand.size), (Some(true), 1))
-    assert(!legalActions(s1).contains(act))
+    assert(!choices(s1).contains(act))
     val next = run(s1, Action.EndTurn, Action.EndTurn)
     assertEquals(stageOf(next).map(_.rested), Some(false))
-    assert(legalActions(next).contains(act))
+    assert(choices(next).contains(act))
 
   test("[Once Per Turn] on a Stage starts over when a new Stage is played (10-2-13-4)"):
     val st = stage(abilities = List(Ability(Timing.ActivateMain, Effect.Draw(1), oncePerTurn = true)))
     val s0 = run(midGame(p1 = player(hand = List(st, st))), play())
     val used = run(s0, Action.Activate(stageRef(s0), 0))
-    assert(!legalActions(used).contains(Action.Activate(stageRef(used), 0)))
+    assert(!choices(used).contains(Action.Activate(stageRef(used), 0)))
     val fresh = run(used, play())
-    assert(legalActions(fresh).contains(Action.Activate(stageRef(fresh), 0)))
+    assert(choices(fresh).contains(Action.Activate(stageRef(fresh), 0)))
 
   test("[End of Your Turn] and [On Your Opponent's Attack] on a Stage"):
     val st = stage(abilities = List(Ability(Timing.EndOfYourTurn, Effect.Draw(1)),
