@@ -12,7 +12,7 @@ class TriggerCardTest extends EngineSuite:
   def hit(life: List[Card], doubleAttack: Boolean = false, p2: Player = player()): GameState =
     val atk = Character("ATK", "Attacker", Set(Color.Red), cost = 4, power = 6000,
                         keywords = if doubleAttack then Set(Keyword.DoubleAttack) else Set.empty)
-    run(midGame(p1 = player(board = List(inPlay("p1a", card = atk))), p2 = p2.copy(life = life)),
+    run(midGame(p1 = player(board = List(inPlay("p1a", card = atk))), p2 = p2.withLife(life)),
         Action.Attack(CardRef.Char("p1a"), CardRef.Leader), Action.NoCounter)
 
   val onPlayDraw = Ability(Timing.OnPlay, Effect.Draw(1))

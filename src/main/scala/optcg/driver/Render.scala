@@ -100,6 +100,10 @@ def describe(v: PlayerView, action: Action): String =
       case Some(q: Question.PlaceCards) =>
         q.remaining.lift(i).fold(s"Place card ${i + 1} next")(c => s"Place ${c.name} [${c.id}] next (${placeWord(q.to)})")
       case _ => s"Place card ${i + 1} next"
+    case Action.PlaceLife(i, onTop) => question match
+      case Some(q: Question.ArrangeLife) =>
+        q.remaining.lift(i).fold(s"Place Life card ${i + 1}")(l => s"Place ${l.card.name} at the ${if onTop then "top" else "bottom"} of the Life cards")
+      case _ => s"Place Life card ${i + 1} at the ${if onTop then "top" else "bottom"}"
     case Action.ReturnDon(from)    => s"Return a DON!! ${donFromWord(v.players(v.acting), from)}"
     case Action.ResolveFirst(i)    => question match
       case Some(Question.OrderTriggers(options)) =>
@@ -123,7 +127,10 @@ def renderPlayer(v: PlayerView, id: PlayerId): String =
   val leaderLine =
     s"$id ${showRef(p, CardRef.Leader)} ${showPower(v, id, CardRef.Leader)}${keywords(CardRef.Leader)}$leaderFlags"
   val leaderText = (showIdentity(p.leader.card) match { case "" => Nil; case t => List(s"   $t") }) ++ textLines(p.leader.card, " ")
-  val stats = s" Life ${p.life.size} Deck ${p.deck.size} Hand ${p.hand.size} Trash ${p.trash.size} DON ${p.activeDon}/${p.don}"
+  // face-up Life cards are open (3-10-2-1): "Life 4 (face-up: Lucky, 3rd from the top)"
+  val faceUp = p.life.zipWithIndex.collect { case (Some(c), i) => s"${c.name}, ${if i == 0 then "on top" else s"${i + 1}. from the top"}" }
+  val lifeText = s"Life ${p.life.size}${if faceUp.isEmpty then "" else faceUp.mkString(" (face-up: ", "; ", ")")}"
+  val stats = s" $lifeText Deck ${p.deck.size} Hand ${p.hand.size} Trash ${p.trash.size} DON ${p.activeDon}/${p.don}"
   val board = p.board.map { c => 
     val ref = CardRef.Char(c.instanceId)
     val flags = (List(
@@ -158,6 +165,8 @@ def describeEvent(after: PlayerView, e: GameEvent): String =
     case GameEvent.TriggerRevealed(p, c)          => s"$p reveals ${c.name} from their life and activates its [Trigger]"
     case GameEvent.TriggerCardTrashed(p, c)       => s"$p's ${c.name} goes to the trash after its [Trigger]"
     case GameEvent.DeckShuffled(p)                => s"$p shuffles their deck"
+    case GameEvent.LookedAtLife(p, owner, n)      => s"$p looks at the top ${cards(n)} of ${if p == owner then "their" else s"$owner's"} Life"
+    case GameEvent.LifeArranged(owner, t, b)      => s"$owner's Life: $t placed on top, $b at the bottom"
     case GameEvent.Conceded(p)                    => s"$p concedes"
     case GameEvent.MainPhaseStarted(p)            => s"$p's Main Phase"
     case GameEvent.BattleEnded(_, _, _)           => "The battle ends"
@@ -179,6 +188,7 @@ def describeEvent(after: PlayerView, e: GameEvent): String =
         case Destination.Trash      => "to the trash"
         case Destination.DeckBottom => "to the bottom of their deck"
         case Destination.Field(r)   => if r then "to the field, rested" else "to the field"
+        case Destination.LifeTop(up) => s"to the top of their Life${if up then ", face-up" else ""}"
       s"$p moves ${cs.map(_.name).mkString(", ")} from ${zoneWord(from)} $where"
     case GameEvent.DonRested(p, n)                => s"$p rests $n DON!!"
     case GameEvent.DonReturned(p, from)           => s"$p returns a DON!! ${donFromWord(after.players(p), from)} to the DON!! deck"
@@ -203,12 +213,15 @@ def zoneWord(z: Zone): String = z match
   case Zone.Hand   => "hand"
   case Zone.Trash  => "the trash"
   case Zone.NoArea => "its [Trigger]"
+  case Zone.Life    => "the top of their Life"
+  case Zone.DeckTop => "the top of their deck"
 
 def destinationWord(to: Destination): String = to match
   case Destination.Hand       => "to add to hand"
   case Destination.Trash      => "to trash"
   case Destination.DeckBottom => "to place at the bottom of the deck (in the order chosen)"
   case Destination.Field(_)   => "to play (in the order chosen)"
+  case Destination.LifeTop(up) => s"to put on top of the Life cards${if up then " face-up" else ""} (in the order chosen)"
 
 def placeWord(to: Placement): String = to match
   case Placement.Bottom => "at the bottom of the deck"
@@ -233,6 +246,7 @@ def renderSecret(who: PlayerId, what: SecretQuestion): String =
     case SecretQuestion.PlaceCards(n, to)    => s"is choosing the order of $n cards going ${placeWord(to)}"
     case SecretQuestion.ChooseCards(from, n, to) => s"is choosing from their ${zoneWord(from)} of $n cards ${destinationWord(to)}"
     case SecretQuestion.LifeCard(n)          => s"is taking a life card${more(n)}"
+    case SecretQuestion.ArrangeLife(owner, n)  => s"is looking at $n of ${owner}'s Life cards and placing them at the top or bottom"
     case SecretQuestion.ChooseTrashToPlay(card, _, _) =>
       s"has a full Character area and is choosing a Character to trash so ${card.name} can be played"
   s"WAITING: $who $doing"
@@ -272,6 +286,9 @@ def renderQuestion(v: PlayerView, p: Pending): String =
       s"DECISION for $who: choose $howMany from ${zoneWord(q.from)} ${destinationWord(q.to)} (chosen: $picked)"
     case Question.OrderTriggers(options) =>
       s"DECISION for $who: ${options.size} of your effects trigger at the same time; choose which resolves first"
+    case q: Question.ArrangeLife =>
+      def names(cs: List[InLife]) = if cs.isEmpty then "none" else cs.map(l => s"${l.card.name}${if l.faceUp then " (face-up)" else ""}").mkString(", ")
+      s"DECISION for $who: ${q.owner}'s top Life cards: ${names(q.remaining)}. Place each at the top or bottom (top so far: ${names(q.top)}; bottom so far: ${names(q.bottom)})"
 
 def renderBattle(v: PlayerView, b: Battle): String =
   val me = v.players(v.turn)

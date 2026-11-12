@@ -64,6 +64,13 @@ enum Effect:
   // paid in full when its turn comes is paid as far as possible, so are the costs after it, and the
   // effect doesn't happen (8-3-1-3-1). Internal: abilities with a cost run as this.
   case WithCost(costs: List[Cost], effect: Effect)
+  case Resume(rest: Continuation) // internal: the rest of another controller's or card's effect (Continuation.andThen)
+  // "deal n damage to your opponent's Leader" (4-6-1): damage processing as in battle (4-6-2), [Trigger] included
+  case DealDamage(whose: Side, n: Int)
+  case DamageTo(player: PlayerId, n: Int) // internal: DealDamage to one player
+  // "look at n cards from the top of <whose> Life cards and place them at the top or bottom of the Life
+  // cards in any order" (3-10-3): the effect's player looks and places, one card at a time
+  case LookAtLife(whose: Side, n: Int)
   case Pay(cost: Cost)            // internal: one activation cost, as much of it as can be paid
   // "Add (up to) n DON!! cards from your DON!! deck and rest them / set them as active". As many as the
   // DON!! deck still holds. "Up to" asks once per DON!! (8-4-4-1: 0 is allowed); No stops.
@@ -125,6 +132,8 @@ case class Take(count: Int, where: List[Predicate] = Nil)
 enum Zone:
   case Hand, Trash
   case NoArea // the [Trigger] card being resolved (Player.resolving, 10-1-5-3); "Play this card" moves it from here
+  // the top of the Life area or of the deck: no choice, the top cards go (3-10-2, 3-2-3)
+  case Life, DeckTop
 
 // Where a Move puts the chosen cards. DeckBottom: in the order chosen, each under the previous one.
 // Field: the chosen Character cards are played (without paying their cost), in the order chosen;
@@ -132,6 +141,7 @@ enum Zone:
 enum Destination:
   case Hand, Trash, DeckBottom
   case Field(rested: Boolean)
+  case LifeTop(faceUp: Boolean) // onto the top of the Life area, one at a time; face-up makes it open (3-10-2-1)
 
 // Where the cards that were looked at and not taken go. Bottom and Top: in the order the owner
 // chooses (3-1-7), one card at a time (3-2-3).

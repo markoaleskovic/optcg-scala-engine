@@ -241,6 +241,17 @@ def showEffect(e: Effect, self: String): String = e match
   case Effect.If(conditions, inner)           => withIfs(conditions, showEffect(inner, self))
   case Effect.TrashFromTop(n)                 => s"Trash $n card${if n == 1 then "" else "s"} from the top of your deck."
   case Effect.Pay(cost)                       => s"${showCost(cost, self).capitalize}."
+  case Effect.Resume(rest)                    => rest.remaining.map(showEffect(_, self)).mkString(" ")
+  case Effect.DealDamage(whose, n)            =>
+    val whom = whose match
+      case Side.Opponents => "your opponent's Leader"
+      case Side.Yours     => "your Leader"
+      case Side.Either    => "each Leader"
+    s"Deal $n damage to $whom."
+  case Effect.DamageTo(_, n)                  => s"Deal $n damage."
+  case Effect.LookAtLife(whose, n)            =>
+    val of = if whose == Side.Opponents then "your opponent's" else "your"
+    s"Look at $n card${if n == 1 then "" else "s"} from the top of $of Life cards and place ${if n == 1 then "it" else "them"} at the top or bottom of the Life cards in any order."
   case Effect.WithCost(costs, effect)         => s"${costs.map(showCost(_, self)).mkString(" and ").capitalize}: ${showEffect(effect, self)}"
   // internal steps of damage processing, shown only if a log or prompt ever prints them
   case Effect.TrashTriggerCard                => "Trash the [Trigger] card."
@@ -255,11 +266,20 @@ def showEffect(e: Effect, self: String): String = e match
     val upToText = if upTo then "up to " else ""
     val what = showDeckCards(where, plural = count != 1)
     val zone = from match
-      case Zone.Hand   => "hand"
-      case Zone.Trash  => "trash"
-      case Zone.NoArea => "[Trigger] card"
+      case Zone.Hand    => "hand"
+      case Zone.Trash   => "trash"
+      case Zone.NoArea  => "[Trigger] card"
+      case Zone.Life    => "Life cards"
+      case Zone.DeckTop => "deck"
     val (yours, theirs) = if whose == Side.Opponents then ("their", "Your opponent") else ("your", "")
+    val top = from == Zone.Life || from == Zone.DeckTop
+    val cardsWord = s"card${if count == 1 then "" else "s"}"
     (from, to) match
+      case (_, Destination.LifeTop(faceUp)) =>
+        val source = if top then s"the top of $yours $zone" else s"$yours $zone"
+        s"Add $upToText$count ${if top then cardsWord else what} from $source to the top of $yours Life cards${if faceUp then " face-up" else ""}."
+      case (_, Destination.Trash) if top  => s"Trash $upToText$count $cardsWord from the top of $yours $zone."
+      case (_, Destination.Hand) if top   => s"Add $upToText$count $cardsWord from the top of $yours $zone to $yours hand."
       case (Zone.Hand, Destination.Trash) if whose == Side.Opponents => s"$theirs trashes $upToText$count $what from their hand."
       case (_, Destination.Trash)      => s"Trash $upToText$count $what from $yours $zone."
       case (_, Destination.Hand)       => s"Add $upToText$count $what from $yours $zone to $yours hand."

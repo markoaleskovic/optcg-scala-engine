@@ -15,15 +15,39 @@ def zoneCards(state: GameState, owner: PlayerId, zone: Zone): List[Card] = zone 
   case Zone.Hand   => state.players(owner).hand
   case Zone.Trash  => state.players(owner).trash
   case Zone.NoArea => state.players(owner).resolving.toList
+  case Zone.Life    => state.players(owner).lifeCards
+  case Zone.DeckTop => state.players(owner).deck
 
 // A secret zone (3-1-5): its owner chooses from it, and may choose nothing even if a card matches
 // (8-4-4-2). The trash is open (3-5); the [Trigger] card in no area has been revealed (10-1-5-1).
 def isSecret(zone: Zone): Boolean = zone match
-  case Zone.Hand                => true
-  case Zone.Trash | Zone.NoArea => false
+  case Zone.Hand | Zone.Life | Zone.DeckTop => true
+  case Zone.Trash | Zone.NoArea             => false
 
 def startMove(state: GameState, controller: PlayerId, m: Effect.Move, rest: Continuation): Outcome =
   val owner = if m.whose == Side.Opponents then opponent(controller) else controller
+  if m.from == Zone.Life || m.from == Zone.DeckTop then moveFromTop(state, controller, owner, m, rest)
+  else chooseAndMove(state, controller, owner, m, rest)
+
+// From the top of the Life area or the deck there's nothing to choose: the top cards go, one at a time
+// (3-10-2, 3-2-3); "up to" asks before each one. Playing them isn't one of these moves.
+def moveFromTop(state: GameState, controller: PlayerId, owner: PlayerId, m: Effect.Move, rest: Continuation): Outcome =
+  val available = zoneCards(state, owner, m.from).size
+  m.to match
+    case Destination.Field(_) => resolveList(state, rest)
+    case _ if m.upTo =>
+      upToOneAtATime(state, controller, rest.source, m.count, available, m.copy(count = 1, upTo = false), k => m.copy(count = k))
+    case to =>
+      val k = m.count min available
+      if k <= 0 then resolveList(state, rest)
+      else
+        val moved = zoneCards(state, owner, m.from).take(k)
+        val taken = updatePlayer(state, owner)(p =>
+          if m.from == Zone.Life then p.copy(life = p.life.drop(k)) else p.copy(deck = p.deck.drop(k)))
+        val placed = updatePlayer(taken, owner)(placeMoved(_, to, moved))
+        Outcome(placed).emit(GameEvent.CardsMoved(owner, moved, m.from, to)).map(checkDefeat).flatMap(resolveList(_, rest))
+
+def chooseAndMove(state: GameState, controller: PlayerId, owner: PlayerId, m: Effect.Move, rest: Continuation): Outcome =
   val cards = zoneCards(state, owner, m.from)
   // only Character cards can be played to the field this way (a Stage from a [Trigger] uses PlayThis)
   val playable: Card => Boolean = m.to match
@@ -71,17 +95,24 @@ def moveAll(state: GameState, owner: PlayerId, from: Zone, to: Destination, card
   val left = cards.indices.toList.filterNot(chosen.contains).map(cards)
   val updated = updatePlayer(state, owner) { p =>
     val emptied = from match
-      case Zone.Hand   => p.copy(hand = left)
-      case Zone.Trash  => p.copy(trash = left)
-      case Zone.NoArea => p.copy(resolving = left.headOption)
-    to match
-      case Destination.Hand       => emptied.copy(hand = emptied.hand ++ moved)
-      case Destination.Trash      => emptied.copy(trash = emptied.trash ++ moved)
-      case Destination.DeckBottom => emptied.copy(deck = emptied.deck ++ moved)
-      case Destination.Field(_)   => emptied // played one by one by playCards, never here
+      case Zone.Hand    => p.copy(hand = left)
+      case Zone.Trash   => p.copy(trash = left)
+      case Zone.NoArea  => p.copy(resolving = left.headOption)
+      case Zone.Life | Zone.DeckTop => p // never chosen from (moveFromTop)
+    placeMoved(emptied, to, moved)
   }
   val o = if moved.isEmpty then Outcome(updated) else Outcome(updated).emit(GameEvent.CardsMoved(owner, moved, from, to))
   o.map(checkDefeat).flatMap(resolveList(_, rest))
+
+// Put cards that left their zone where a move sends them: the hand, the trash (on top, 3-5-2), the
+// bottom of the deck in the order given, or the top of the Life area one at a time (so the last one
+// ends on top). The Field isn't here: cards are played one by one by playCards.
+def placeMoved(p: Player, to: Destination, moved: List[Card]): Player = to match
+  case Destination.Hand           => p.copy(hand = p.hand ++ moved)
+  case Destination.Trash          => p.copy(trash = p.trash ++ moved)
+  case Destination.DeckBottom     => p.copy(deck = p.deck ++ moved)
+  case Destination.LifeTop(faceUp) => p.copy(life = moved.reverse.map(InLife(_, faceUp)) ++ p.life)
+  case Destination.Field(_)       => p
 
 // Play the chosen Character cards one at a time, in the order chosen, without paying their cost.
 // Each goes through placeCharacter, so [On Play] fires (10-2-6-1). On a full board the player
@@ -105,6 +136,7 @@ def playOne(state: GameState, owner: PlayerId, from: Zone, card: Character, rest
       case Zone.Hand   => p.copy(hand = removeFirst(p.hand, card))
       case Zone.Trash  => p.copy(trash = removeFirst(p.trash, card))
       case Zone.NoArea => p.copy(resolving = p.resolving.filterNot(_ == card))
+      case Zone.Life | Zone.DeckTop => p // never played from (moveFromTop)
   }
   Outcome(taken).emit(GameEvent.CardsMoved(owner, List(card), from, Destination.Field(rested)))
     .flatMap(placeCharacter(_, owner, card, replacing, rested))

@@ -54,7 +54,7 @@ class SetupTest extends EngineSuite:
     assertEquals(s.turnCount, 0)
     for id <- PlayerId.values do
       assertEquals(s.players(id).hand, Nil)
-      assertEquals(s.players(id).life, Nil)
+      assertEquals(s.players(id).lifeCards, Nil)
       assertEquals(s.players(id).deck.size, 50)
 
   test("either player can win the flip, depending on the seed"):
@@ -96,7 +96,7 @@ class SetupTest extends EngineSuite:
     val beforeLife = run(freshGame(), Action.GoFirst, Action.KeepHand)
     val top5 = PlayerId.values.map(id => id -> beforeLife.players(id).deck.take(5)).toMap
     val s = run(beforeLife, Action.KeepHand)
-    for id <- PlayerId.values do assertEquals(s.players(id).life, top5(id).reverse)
+    for id <- PlayerId.values do assertEquals(s.players(id).lifeCards, top5(id).reverse)
 
   test("setup and game actions are rejected at the wrong time"):
     assertEquals(rejected(freshGame(), Action.EndTurn), GameError.SetupPending)

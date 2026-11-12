@@ -20,7 +20,7 @@ class LifeTriggerTest extends EngineSuite:
   def hit(life: List[Card], keywords: Set[Keyword] = Set.empty, p1Board: List[CardInPlay] = Nil, p2Deck: Int = 30): GameState =
     val atk = Character("ATK", "Attacker", Set(Color.Red), cost = 4, power = 6000, keywords = keywords)
     val s0 = midGame(p1 = player(board = inPlay("p1a", card = atk) :: p1Board),
-                     p2 = player(deck = p2Deck).copy(life = life))
+                     p2 = player(deck = p2Deck).withLife(life))
     run(s0, Action.Attack(CardRef.Char("p1a"), CardRef.Leader))
 
   test("a life card with [Trigger] asks the damaged player; it stays in life until the answer"):
@@ -64,7 +64,7 @@ class LifeTriggerTest extends EngineSuite:
   test("while its [Trigger] waits for a decision, the card is in no area (10-1-5-3)"):
     val s0 = run(hit(List(koTrig), p1Board = List(inPlay("p1b"))), Action.NoCounter, Action.Yes)
     assertEquals(s0.pending.map(_.decider), Some(P2)) // the defender chooses: it's their [Trigger]
-    assertEquals((p2(s0).resolving, p2(s0).life, p2(s0).hand, p2(s0).trash), (Some(koTrig), Nil, Nil, Nil))
+    assertEquals((p2(s0).resolving, p2(s0).lifeCards, p2(s0).hand, p2(s0).trash), (Some(koTrig), Nil, Nil, Nil))
     val s = run(s0, Action.Select(P1, CardRef.Char("p1b")))
     assertEquals((p1(s).board.map(_.instanceId), p2(s).trash, p2(s).resolving), (List("p1a"), List(koTrig), None))
 
@@ -76,13 +76,13 @@ class LifeTriggerTest extends EngineSuite:
     val second = trig(Effect.Draw(1), "SECOND")
     val s0 = run(hit(List(koTrig, second), keywords = Set(Keyword.DoubleAttack), p1Board = List(inPlay("p1b"))),
                  Action.NoCounter, Action.Yes)
-    assertEquals(p2(s0).life, List(second)) // not reached yet
+    assertEquals(p2(s0).lifeCards, List(second)) // not reached yet
     val s1 = run(s0, Action.Select(P1, CardRef.Char("p1b")))
     s1.pending match
       case Some(Pending(P2, Question.LifeCard(card, 0), _)) => assertEquals(card, second)
       case other                                        => fail(s"expected the second [Trigger] question, got $other")
     val s = run(s1, Action.Yes)
-    assertEquals((p2(s).life, p2(s).trash, p2(s).hand.size), (Nil, List(koTrig, second), 1))
+    assertEquals((p2(s).lifeCards, p2(s).trash, p2(s).hand.size), (Nil, List(koTrig, second), 1))
 
   test("a card without [Trigger] after one with asks too, with only \"add to hand\""):
     val s0 = run(hit(List(drawTrig, vanilla, vanilla), keywords = Set(Keyword.DoubleAttack)), Action.NoCounter, Action.No)

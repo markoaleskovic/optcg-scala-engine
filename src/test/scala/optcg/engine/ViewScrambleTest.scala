@@ -27,10 +27,15 @@ class ViewScrambleTest extends EngineSuite:
   def scramble(state: GameState, viewer: PlayerId, rng: scala.util.Random): GameState =
     val foe = opponent(viewer)
     val (f, m) = (state.players(foe), state.players(viewer))
-    val foeZones = splitInto(rng.shuffle(f.hand ++ f.deck ++ f.life), List(f.hand.size, f.deck.size, f.life.size))
-    val myZones  = splitInto(rng.shuffle(m.deck ++ m.life), List(m.deck.size, m.life.size))
-    val foeNow = f.copy(hand = foeZones(0), deck = foeZones(1), life = foeZones(2))
-    val pool = rng.shuffle(foeNow.hand ++ foeNow.deck ++ foeNow.life)
+    // face-down Life cards are hidden (3-10-2); face-up ones are open (3-10-2-1) and stay where they are
+    def faceDown(p: Player) = p.life.filterNot(_.faceUp).map(_.card)
+    def withFaceDown(p: Player, cards: List[Card]): List[InLife] =
+      p.life.foldLeft((cards, List.empty[InLife])) { case ((left, acc), l) =>
+        if l.faceUp then (left, acc :+ l) else (left.drop(1), acc :+ l.copy(card = left.head)) }._2
+    val foeZones = splitInto(rng.shuffle(f.hand ++ f.deck ++ faceDown(f)), List(f.hand.size, f.deck.size, faceDown(f).size))
+    val myZones  = splitInto(rng.shuffle(m.deck ++ faceDown(m)), List(m.deck.size, faceDown(m).size))
+    val foeNow = f.copy(hand = foeZones(0), deck = foeZones(1), life = withFaceDown(f, foeZones(2)))
+    val pool = rng.shuffle(foeNow.hand ++ foeNow.deck ++ faceDown(foeNow))
     def others(n: Int): List[Card] = rng.shuffle(pool).take(n)
     // the opponent's question, with its secret cards swapped for others
     val pending = state.pending.map {
@@ -43,11 +48,14 @@ class ViewScrambleTest extends EngineSuite:
         case q: Question.ChooseTrashToPlay if q.from == Zone.Hand =>
           q.copy(toPlay = rng.shuffle(pool.collect { case c: Character => c }).take(q.toPlay.size))
         case q: Question.LifeCard    => q.copy(card = others(1).headOption.getOrElse(q.card))
+        case q: Question.ArrangeLife => // the face-down cards looked at are secret; face-up ones are open
+          def swap(cs: List[InLife]) = cs.map(l => if l.faceUp then l else l.copy(card = others(1).headOption.getOrElse(l.card)))
+          q.copy(remaining = swap(q.remaining), top = swap(q.top), bottom = swap(q.bottom))
         case open                    => open)
     }
     state.copy(seed = rng.nextLong(), pending = pending, players = state.players
       .updated(foe, foeNow)
-      .updated(viewer, m.copy(deck = myZones(0), life = myZones(1))))
+      .updated(viewer, m.copy(deck = myZones(0), life = withFaceDown(m, myZones(1)))))
 
   // Every state of random games with the test deck and with the sample deck (which reaches every kind
   // of question), each paired with a seeded scrambler

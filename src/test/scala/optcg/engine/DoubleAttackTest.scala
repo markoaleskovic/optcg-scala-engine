@@ -14,15 +14,15 @@ class DoubleAttackTest extends EngineSuite:
 
   test("a Double Attack hit moves the top 2 life cards to hand, top first"):
     val life = List(counter1k, counter2k, vanilla, vanilla, vanilla)
-    val s = hitWith(player().copy(life = life))
-    assertEquals(p2(s).life, life.drop(2))
+    val s = hitWith(player().withLife(life))
+    assertEquals(p2(s).lifeCards, life.drop(2))
     assertEquals(p2(s).hand, List(counter1k, counter2k))
 
   // 7-1-4-1-1-1 checks for 0 Life once, when damage is determined. The second point
   // repeats only the card move (7-1-4-1-1-3), and there's no card left to move.
   test("against 1 life it takes the last card but doesn't win"):
     val s = hitWith(player(life = 1))
-    assertEquals(p2(s).life, Nil)
+    assertEquals(p2(s).lifeCards, Nil)
     assertEquals(p2(s).hand.size, 1)
     assertEquals(s.result, None)
 

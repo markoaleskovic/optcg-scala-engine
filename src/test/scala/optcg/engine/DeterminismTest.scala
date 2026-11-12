@@ -71,7 +71,7 @@ class DeterminismTest extends EngineSuite:
 
   def candidateActions(s: GameState): List[Action] =
     val players  = PlayerId.values.toList.map(s.players)
-    val cardIds  = players.flatMap(p => p.hand ++ p.deck ++ p.life ++ p.trash).map(_.id).distinct :+ ghost
+    val cardIds  = players.flatMap(p => p.hand ++ p.deck ++ p.lifeCards ++ p.trash).map(_.id).distinct :+ ghost
     val handIds  = players.flatMap(_.hand).map(_.id).distinct :+ ghost
     val instIds  = players.flatMap(_.board).map(_.instanceId) :+ ghost
     // Stage refs too, so attacks, DON!!, counters and selections aimed at a Stage are tried (and must be refused)
@@ -86,6 +86,7 @@ class DeterminismTest extends EngineSuite:
       // Pick indexes into a hand, trash or looked-at cards: up to one past the largest zone in this state
       (-1 to players.map(p => p.hand.size max p.trash.size max p.deck.size).max).toList.map(Action.Pick(_)) ++
       (-1 to 6).toList.map(Action.PlaceNext(_)) ++
+      (for i <- (-1 to 6).toList; onTop <- List(true, false) yield Action.PlaceLife(i, onTop)) ++
       (List(DonSource.CostActive, DonSource.CostRested) ++ refs.map(DonSource.Given(_))).map(Action.ReturnDon(_)) ++
       (for r <- refs; i <- -1 to 3 yield Action.Activate(r, i)) ++
       (for owner <- PlayerId.values.toList; r <- refs yield Action.Select(owner, r)) ++
@@ -128,11 +129,14 @@ class DeterminismTest extends EngineSuite:
               case GameEvent.CardsDrawn(`id`, n)       => n
               case GameEvent.RevealedToHand(`id`, cs)  => cs.size
               case GameEvent.TrashedFromDeck(`id`, cs) => cs.size
+              case GameEvent.CardsMoved(`id`, cs, Zone.DeckTop, _)           => cs.size
               case GameEvent.CardsMoved(`id`, cs, _, Destination.DeckBottom) => -cs.size
             }.sum
             val lifeLost = o.events.collect {
               case GameEvent.LeaderDamaged(`id`, n, _) => n
               case GameEvent.TriggerRevealed(`id`, _)  => 1 // leaves the life area for no area
+              case GameEvent.CardsMoved(`id`, cs, Zone.Life, _)               => cs.size
+              case GameEvent.CardsMoved(`id`, cs, _, Destination.LifeTop(_))  => -cs.size
             }.sum
             val donAdded = o.events.collect {
               case GameEvent.DonAdded(`id`, n, _) => n

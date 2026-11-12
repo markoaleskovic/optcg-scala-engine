@@ -19,8 +19,8 @@ class ViewTest extends EngineSuite:
   test("decks and life are only counted, for both players, your own too (3-2-2, 3-10-2, 3-1-4)"):
     for viewer <- PlayerId.values do
       val v = viewFor(game, viewer)
-      assertEquals((v.players(P1).deck, v.players(P1).life), (Cards.Hidden(20), Cards.Hidden(4)))
-      assertEquals((v.players(P2).deck, v.players(P2).life), (Cards.Hidden(25), Cards.Hidden(3)))
+      assertEquals((v.players(P1).deck, v.players(P1).life), (Cards.Hidden(20), List.fill(4)(None)))
+      assertEquals((v.players(P2).deck, v.players(P2).life), (Cards.Hidden(25), List.fill(3)(None)))
 
   test("open areas are the same for both players (3-1-5)"):
     for viewer <- PlayerId.values; id <- PlayerId.values do
@@ -54,7 +54,7 @@ class ViewTest extends EngineSuite:
 
   test("the opponent's hidden cards don't matter, only how many there are"):
     val other = game.copy(players = game.players.updated(P2, game.players(P2).copy(
-      hand = List(big), deck = List.fill(25)(counter1k), life = List.fill(3)(big))))
+      hand = List(big), deck = List.fill(25)(counter1k), life = List.fill(3)(InLife(big)))))
     assertEquals(viewFor(other, P1), viewFor(game, P1))
     assertNotEquals(viewFor(other, P2), viewFor(game, P2)) // P2 sees their own hand changed
 
@@ -108,7 +108,7 @@ class ViewTest extends EngineSuite:
 
   test("a life card looks the same to the attacker with or without a [Trigger] (C10)"):
     val trig = Character("TR", "Lucky", Set(Color.Red), cost = 1, power = 1000, trigger = Some(Effect.Draw(1)))
-    def hitOn(top: Card) = run(midGame(p1 = player(leaderDon = 1), p2 = player().copy(life = List(top, vanilla))),
+    def hitOn(top: Card) = run(midGame(p1 = player(leaderDon = 1), p2 = player().withLife(List(top, vanilla))),
                                Action.Attack(CardRef.Leader, CardRef.Leader), Action.NoCounter)
     val (withTrigger, without) = (hitOn(trig), hitOn(vanilla))
     assertEquals(viewFor(withTrigger, P1).pending, Some(PendingView.Secret(P2, SecretQuestion.LifeCard(0))))

@@ -2051,7 +2051,9 @@ enum PendingView:
 | 2-10-3, 2-10-4 | an effect may change a card's counter value; a card with several counters uses only the highest | — |
 | 2-14-3 | a card number can be referred to in card text | — |
 | 3-2-4 | shuffling a deck when an effect says so | randomness through the seed, like the mulligan |
+| 3-10-2-1, 3-10-3 | Life cards can be added face-up; effects can look at Life cards | face-up Life cards are open information; looking at Life |
 | 4-5-4 to 4-5-4-3, 4-8-2 | "draw up to X cards": the player may stop after each card | a question per card, like adding DON!! "up to" |
+| 4-6-1 | damage can also be dealt by an effect | effect damage goes through the same life-card processing, [Trigger] included |
 | 4-7-2 | "cannot be played" means it can't be paid for and played from the hand | — |
 | 4-9 to 4-9-2-2 | "base" power or cost: the printed value, which some effects set | — |
 | 4-12 to 4-12-2 | « Set Power to 0 »: lower power by its current amount for a while, nothing if already negative | — |
@@ -2107,10 +2109,10 @@ Every numbered rule of the Comprehensive Rules v1.2.1, by chapter (see [Rule ref
 
 | Mark | Meaning | Rows |
 |---|---|---:|
-| ✅ | implemented | 199 |
+| ✅ | implemented | 201 |
 | ⚠️ | partly implemented or simplified (the cell says what's missing) | 3 |
 | ⏳ | planned (the cell says when) | 0 |
-| ❌ | not implemented and not planned yet | 8 |
+| ❌ | not implemented and not planned yet | 6 |
 | ➖ | nothing to implement: a heading, a definition, or something that doesn't affect play | 7 |
 
 Tests name the rule they check in most cases (`grep -rn "7-1-2-1" src/test` finds them); the basic setup, turn and combat rules are covered by `SetupTest`, `TurnTest`, `DonTest`, `CombatTest` and `DeckTest` without always citing the number.
@@ -2206,8 +2208,8 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 3-7-6-1-1 | that trash is rule processing, so no effect applies | it isn't a K.O.: no [On K.O.] | ✅ trashed directly, no `CharacterKOd` event |
 | 3-8 to 3-8-5-1 | one Stage area; a Stage enters active; a new Stage trashes the old one first | `Player.stage`; replacing a Stage is a rule trash, not a K.O. | ✅ `placeStage` (4f step 3) |
 | 3-9 to 3-9-3 | the cost area holds DON!!: open; the player chooses which DON!! pay a cost; new DON!! come in active unless an effect says otherwise | — | ✅ `don`, `activeDon`, open in every view; active DON!! are alike, so paying needs no choice; DON!! −X asks where from (`Question.ReturnDon`); `DonAdded` says rested or not |
-| 3-10 to 3-10-2 | life is a secret area: face-down, nobody checks or reorders it; a card leaves from the top | damage takes the top card; a view only counts life, the owner's too | ✅ `takeLife`; `viewFor`: `Cards.Hidden` |
-| 3-10-2-1, 3-10-3 | Life cards can be added face-up; effects can look at Life cards | face-up Life cards are open information; looking at Life | ❌ not supported: Life is only taken by damage |
+| 3-10 to 3-10-2 | life is a secret area: face-down, nobody checks or reorders it; a card leaves from the top | damage takes the top card; a view only counts life, the owner's too | ✅ `takeLife`, `Zone.Life` moves take the top card; `viewFor` shows face-down Life cards as hidden, the owner's too |
+| 3-10-2-1, 3-10-3 | Life cards can be added face-up; effects can look at Life cards | face-up Life cards are open information; looking at Life | ✅ `InLife(card, faceUp)`; `Destination.LifeTop(faceUp)`; a face-up card is open in every view; `Effect.LookAtLife` asks the looker to place each card at the top or bottom (`Question.ArrangeLife`), and each keeps its side |
 
 ### Chapter 4: Basic game terms
 
@@ -2221,7 +2223,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 4-4-2 | DON!! given to a card are neither active nor rested | — | ✅ `InPlay.attachedDon` is counted apart from the cost area's active and rested DON!! (`restedInCost`) |
 | 4-5 to 4-5-3 | drawing: the top card of the deck to the hand, unrevealed, X times; 0 does nothing | — | ✅ `draw`, `Effect.Draw`; `CardsDrawn` gives only the count |
 | 4-5-4 to 4-5-4-3, 4-8-2 | "draw up to X cards": the player may stop after each card | a question per card, like adding DON!! "up to" | ✅ `Effect.Draw(n, upTo = true)`: a "you may" before each card; nothing is asked once the deck is empty |
-| 4-6-1 | damage can also be dealt by an effect | effect damage goes through the same life-card processing, [Trigger] included | ❌ not supported: only battles deal damage |
+| 4-6-1 | damage can also be dealt by an effect | effect damage goes through the same life-card processing, [Trigger] included | ✅ `Effect.DealDamage`: `takeLife` as in battle, [Trigger] included; at 0 Life the damaged player loses (9-2-1-1); the rest of the effect stays its controller's (`Effect.Resume`) |
 | 4-6, 4-6-2 to 4-6-3-1 | damage moves the top life card once per point; a life card with [Trigger] taken this way may activate it, unless it can't go to the hand | a question for every life card, with a [Trigger] or not, so a pause doesn't give the card away (C10); "activate" only for a card with one | ✅ `Question.LifeCard` (4f step 4; every card since Phase 5 step 1); no effect stops a life card going to the hand yet |
 | 4-7, 4-7-1 | playing a card: paying its cost and activating or playing it from the hand | — | ✅ `payFromHand` (Characters, Stages, Events) |
 | 4-7-2 | "cannot be played" means it can't be paid for and played from the hand | — | ✅ `Effect.ForbidPlayer` with `PlayerCant.PlayCards`; `payFromHand` refuses it (`GameError.CantBePlayed`), so it's never a legal action; playing by an effect without paying isn't affected |

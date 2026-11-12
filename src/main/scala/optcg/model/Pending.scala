@@ -7,7 +7,13 @@ package optcg.model
 // The rest of an effect still to run after the answer: who controls it, the card it comes from,
 // and the effects left, in order (8-3-1-1, "from the text closest to the top")
 case class Continuation(controller: PlayerId, source: CardRef, remaining: List[Effect]):
-  def andThen(more: List[Effect]): Continuation = copy(remaining = remaining ++ more)
+  // Then the rest of an outer effect. It joins this list when it's the same controller's, from the same
+  // card; otherwise it stays its own (Effect.Resume), so it still resolves as its controller's, with
+  // "this card" still its card (e.g. the rest of an effect after the damage it dealt was answered).
+  def andThen(outer: Continuation): Continuation =
+    if outer.remaining.isEmpty then this
+    else if outer.controller == controller && outer.source == source then copy(remaining = remaining ++ outer.remaining)
+    else copy(remaining = remaining :+ Effect.Resume(outer))
 
 // "Choose between `min` and `max` of these", one at a time (8-4-4, 8-4-4-1), for any kind of thing:
 // targets in play (A = Chosen) or cards in a zone (A = index). `chosen` so far, in the order picked.
@@ -22,8 +28,8 @@ case class Selection[A](candidates: List[A], min: Int, max: Int, chosen: List[A]
 
 // `decider` must answer `question`; then the effect goes on with `rest`
 case class Pending(decider: PlayerId, question: Question, rest: Continuation):
-  // Effects left after the current one finishes (used when an effect inside All pauses)
-  def andThen(more: List[Effect]): Pending = copy(rest = rest.andThen(more))
+  // The rest of an outer effect after the current one finishes (used when an effect inside it pauses)
+  def andThen(outer: Continuation): Pending = copy(rest = rest.andThen(outer))
 
 enum Question:
   // "you may ..." (8-1-2): Yes runs `effect` then the rest, No runs only the rest. `once`: a
@@ -55,3 +61,7 @@ enum Question:
   // the other player the card has one (C10). Damage processing is paused (8-6-2-1): `remaining`
   // more life cards follow. The card stays on top of life until the answer.
   case LifeCard(card: Card, remaining: Int)
+  // looking at the top Life cards of `owner` (3-10-3): each of `remaining` goes to the top or the bottom
+  // of their Life, one at a time; `top` and `bottom` are placed already. The cards stay in the Life area
+  // meanwhile (11-3-2), and keep their side, face-up or face-down.
+  case ArrangeLife(owner: PlayerId, remaining: List[InLife], top: List[InLife], bottom: List[InLife])

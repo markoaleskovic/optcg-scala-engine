@@ -86,7 +86,7 @@ def actionKind(a: Action): ActionKind = a match
   case Action.Concede(_) => ActionKind.Any
   case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => ActionKind.Setup
   case Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_) |
-       Action.Pick(_) | Action.PlaceNext(_) | Action.ReturnDon(_) => ActionKind.Answer
+       Action.Pick(_) | Action.PlaceNext(_) | Action.PlaceLife(_, _) | Action.ReturnDon(_) => ActionKind.Answer
   case Action.Block(_) | Action.NoBlock | Action.Counter(_, _) | Action.NoCounter => ActionKind.Battle
   case Action.EndTurn | Action.PlayCharacter(_, _) | Action.PlayStage(_) | Action.Attack(_, _) |
        Action.AttachDon(_) | Action.Activate(_, _) | Action.ActivateEvent(_) => ActionKind.Main
@@ -145,6 +145,9 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
     case (q: Question.LifeCard, Action.Yes) =>
       q.card.trigger.toRight(GameError.NoTrigger).map(activateLifeTrigger(cleared, who, q, _, p.rest))
     case (q: Question.LifeCard, Action.No)  => Right(declineLifeTrigger(cleared, who, q, p.rest))
+    case (q: Question.ArrangeLife, Action.PlaceLife(i, onTop)) =>
+      if !q.remaining.indices.contains(i) then Left(GameError.NoSuchOption(i))
+      else Right(arrangeLife(cleared, who, q, i, onTop, p.rest))
     case (q: Question.PlaceCards, Action.PlaceNext(i)) =>
       if q.remaining.indices.contains(i) then Right(placeNext(cleared, who, q, i, p.rest)) else Left(GameError.NoSuchOption(i))
     case (Question.OrderTriggers(options), Action.ResolveFirst(i)) =>
@@ -163,6 +166,7 @@ def pendingActions(state: GameState, p: Pending): List[Action] =
     case q: Question.ChooseCards          => q.sel.options.map(Action.Pick(_)) ++ doneIf(q.sel)
     case Question.OrderTriggers(options)  => options.indices.toList.map(Action.ResolveFirst(_))
     case q: Question.PlaceCards           => q.remaining.indices.toList.map(Action.PlaceNext(_))
+    case q: Question.ArrangeLife          => q.remaining.indices.toList.flatMap(i => List(Action.PlaceLife(i, true), Action.PlaceLife(i, false)))
     case q: Question.ChooseTrashToPlay    => q.candidates.map(id => Action.Select(p.decider, CardRef.Char(id)))
     case q: Question.ReturnDon            => q.options.map(Action.ReturnDon(_))
 

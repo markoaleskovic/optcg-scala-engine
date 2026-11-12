@@ -45,3 +45,5 @@ enum GameEvent:
   case CardSetActive(owner: PlayerId, ref: CardRef)     // set active by an effect (only if it was rested)
   case DonGiven(player: PlayerId, to: CardRef, count: Int) // rested DON!! from the cost area, given by an effect
   case DonSetActive(player: PlayerId, count: Int)       // rested DON!! in the cost area set active by an effect
+  case LookedAtLife(player: PlayerId, owner: PlayerId, count: Int) // only `player` sees which (11-3-1, 3-10-3)
+  case LifeArranged(owner: PlayerId, top: Int, bottom: Int)        // how many went where; not which

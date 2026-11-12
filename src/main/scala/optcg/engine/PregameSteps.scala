@@ -63,4 +63,4 @@ def startGame(state: GameState): Outcome =
 // cards are reversed.
 def placeLife(p: Player, lifeValue: Int): Player =
   val (life, rest) = draw(p.deck, lifeValue)
-  p.copy(life = life.reverse, deck = rest)
+  p.copy(life = life.reverse.map(InLife(_)), deck = rest)

@@ -99,7 +99,8 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
          GameEvent.PlacedOnDeck(_, _, _) | GameEvent.CardsMoved(_, _, _, _) | GameEvent.DonRested(_, _) |
          GameEvent.DonReturned(_, _) | GameEvent.EventActivated(_, _) | GameEvent.TriggerRevealed(_, _) |
          GameEvent.DeckShuffled(_) | GameEvent.Conceded(_) | GameEvent.CardSetActive(_, _) |
-         GameEvent.DonGiven(_, _, _) | GameEvent.DonSetActive(_, _) |
+         GameEvent.DonGiven(_, _, _) | GameEvent.DonSetActive(_, _) | GameEvent.LookedAtLife(_, _, _) |
+         GameEvent.LifeArranged(_, _, _) |
          GameEvent.TriggerCardTrashed(_, _) => Nil
   }
   // a [Once Per Turn] ability already used this turn can't activate (10-2-13-3), so it isn't
@@ -246,7 +247,7 @@ def resolveList(state: GameState, c: Continuation): Outcome = c.remaining match
   case e :: rest =>
     val o = resolve(state, c.controller, c.source, e)
     o.state.pending match
-      case Some(p) => o.map(_.copy(pending = Some(p.andThen(rest))))
+      case Some(p) => o.map(_.copy(pending = Some(p.andThen(c.copy(remaining = rest)))))
       case None    => o.flatMap(resolveList(_, c.copy(remaining = rest)))
 
 // Carry out one effect for `controller`, from the card `source`
@@ -274,6 +275,22 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
   case Effect.TrashFromTop(n) => trashFromTop(state, controller, n).map(checkDefeat)
   case m: Effect.Move         => startMove(state, controller, m, Continuation(controller, source, Nil))
   case Effect.Pay(cost)       => payCost(state, controller, source, cost)
+  case Effect.Resume(rest)    => resolveList(state, rest)
+  case Effect.LookAtLife(whose, n) =>
+    val owner = if whose == Side.Opponents then opponent(controller) else controller
+    val looked = state.players(owner).life.take(n max 0)
+    if looked.isEmpty then Outcome(state)
+    else ask(state, controller, Question.ArrangeLife(owner, looked, Nil, Nil), Continuation(controller, source, Nil))
+      .emit(GameEvent.LookedAtLife(controller, owner, looked.size))
+  case Effect.DealDamage(whose, n) =>
+    resolveList(state, Continuation(controller, source, sidesFor(controller, whose).map(Effect.DamageTo(_, n))))
+  // 9-2-1-1: damage to a Leader at 0 Life is a defeat condition (decided once, when the damage is
+  // dealt, as in battle, 7-1-4-1-1-1); otherwise the Life cards go one at a time, [Trigger] included (4-6-2, 4-6-3)
+  case Effect.DamageTo(player, n) =>
+    if n <= 0 then Outcome(state)
+    else if state.players(player).life.isEmpty then
+      Outcome(state.copy(result = Some(GameResult.Winner(opponent(player))))).emit(GameEvent.LeaderDamaged(player, 0, banished = false))
+    else takeLife(state, player, n, banish = false, Continuation(player, CardRef.Leader, Nil))
   case Effect.WithCost(Nil, effect)          => resolve(state, controller, source, effect)
   case Effect.WithCost(cost :: more, effect) =>
     // checked now, with the costs before it paid: if it falls short, the effect is off (8-3-1-3-1)

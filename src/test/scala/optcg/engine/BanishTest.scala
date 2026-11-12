@@ -14,8 +14,8 @@ class BanishTest extends EngineSuite:
 
   test("a Banish hit trashes the life card instead of adding it to hand"):
     val life = List(counter1k, vanilla, vanilla, vanilla, vanilla)
-    val s = run(midGame(p1 = attackerWith(Keyword.Banish), p2 = player().copy(life = life)), attack, Action.NoCounter)
-    assertEquals(p2(s).life, life.tail)
+    val s = run(midGame(p1 = attackerWith(Keyword.Banish), p2 = player().withLife(life)), attack, Action.NoCounter)
+    assertEquals(p2(s).lifeCards, life.tail)
     assertEquals(p2(s).hand, Nil)
     assertEquals(p2(s).trash, List(counter1k))
 

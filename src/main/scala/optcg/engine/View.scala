@@ -31,7 +31,8 @@ case class SideView(
   leader: InPlay[Leader],
   hand: Cards,  // Shown to its owner only (3-4-2, 3-4-3)
   deck: Cards,  // Hidden from both (3-2-2)
-  life: Cards,  // Hidden from both (3-10-2)
+  // top first: a face-up card is open (3-10-2-1), a face-down one is hidden from both, its owner too (3-10-2)
+  life: List[Option[Card]],
   board: List[CardInPlay],
   don: Int,
   activeDon: Int,
@@ -79,10 +80,11 @@ enum SecretQuestion:
   case Search(looked: Int)                       // looking at the top `looked` cards of their deck (11-3-1)
   case PlaceCards(remaining: Int, to: Placement) // which cards go there, and in what order, is hidden (3-1-8)
   case ChooseCards(from: Zone, among: Int, to: Destination) // choosing from their hand of `among` cards (3-4-3)
-  case LifeCard(remaining: Int)                  // a life card, with a [Trigger] or not (C10); `remaining` damage follows
+  case LifeCard(remaining: Int)                // a life card, with a [Trigger] or not (C10); `remaining` damage follows
   // playing `card` on a full board: which Character to trash first (3-7-6-1). `card` is being played,
   // so it's open; the `stillToPlay` cards chosen with it are still in the hand
   case ChooseTrashToPlay(card: Character, candidates: List[String], stillToPlay: Int)
+  case ArrangeLife(owner: PlayerId, remaining: Int) // looking at Life cards: which ones is secret (11-3-1)
 
 // The view of `state` for `viewer`. Both GameState and Player are taken apart field by field, so a
 // new field doesn't compile until someone decides whether players may see it.
@@ -98,7 +100,7 @@ def viewFor(state: GameState, viewer: PlayerId): PlayerView =
     SideView(leader,
              hand = if owner == viewer then Cards.Shown(hand) else Cards.Hidden(hand.size),
              deck = Cards.Hidden(deck.size),
-             life = Cards.Hidden(life.size),
+             life = life.map(l => Option.when(l.faceUp)(l.card)),
              board, don, activeDon, trash, stage, resolving,
              power = allInPlay(p).flatMap((ref, _) => powerOf(state, owner, ref).map(ref -> _)).toMap,
              keywords = allInPlay(p).flatMap((ref, _) => keywordsOf(state, owner, ref).map(ref -> _)).toMap,
@@ -133,3 +135,4 @@ def secretPart(q: Question): Option[SecretQuestion] = q match
   case q: Question.ChooseTrashToPlay     =>
     Option.when(isSecret(q.from))(SecretQuestion.ChooseTrashToPlay(q.card, q.candidates, q.toPlay.size))
   case Question.LifeCard(_, remaining)   => Some(SecretQuestion.LifeCard(remaining))
+  case q: Question.ArrangeLife           => Some(SecretQuestion.ArrangeLife(q.owner, q.remaining.size))

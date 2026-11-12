@@ -133,7 +133,7 @@ class RenderTest extends EngineSuite:
     val tr = Character("TR", "Lucky", Set(Color.Red), cost = 1, power = 1000, trigger = Some(Effect.Draw(1)))
     assertEquals(cardText(tr), List("[Trigger] Draw 1 card."))
     val atk = Character("ATK", "Attacker", Set(Color.Red), cost = 4, power = 6000)
-    val s = run(midGame(p1 = player(board = List(inPlay("p1a", card = atk))), p2 = player().copy(life = List(tr))),
+    val s = run(midGame(p1 = player(board = List(inPlay("p1a", card = atk))), p2 = player().withLife(List(tr))),
                 Action.Attack(CardRef.Char("p1a"), CardRef.Leader), Action.NoCounter)
     assert(render(seen(s)).contains("DECISION for P2: your life card Lucky has [Trigger] Draw 1 card."))
     assertEquals(describe(seen(s), Action.Yes), "Yes: reveal Lucky and activate its [Trigger]: Draw 1 card.")
@@ -142,7 +142,7 @@ class RenderTest extends EngineSuite:
 
   test("a life card without [Trigger]: the question and its one answer"):
     val atk = Character("ATK", "Attacker", Set(Color.Red), cost = 4, power = 6000, keywords = Set(Keyword.DoubleAttack))
-    val s = run(midGame(p1 = player(board = List(inPlay("p1a", card = atk))), p2 = player().copy(life = List(vanilla, vanilla))),
+    val s = run(midGame(p1 = player(board = List(inPlay("p1a", card = atk))), p2 = player().withLife(List(vanilla, vanilla))),
                 Action.Attack(CardRef.Char("p1a"), CardRef.Leader), Action.NoCounter)
     assert(render(seen(s)).contains(s"DECISION for P2: your life card ${vanilla.name} goes to your hand (1 more damage after this)"))
     assert(render(seen(s)).contains("BATTLE (Damage Step)"))
@@ -158,7 +158,7 @@ class RenderTest extends EngineSuite:
   test("the battle header names the step as the rules do"):
     val tr = Character("TR", "Lucky", Set(Color.Red), cost = 1, power = 1000, trigger = Some(Effect.Draw(1)))
     val atk = Character("ATK", "Attacker", Set(Color.Red), cost = 4, power = 6000)
-    val s0 = run(midGame(p1 = player(board = List(inPlay("p1a", card = atk))), p2 = player().copy(life = List(tr))),
+    val s0 = run(midGame(p1 = player(board = List(inPlay("p1a", card = atk))), p2 = player().withLife(List(tr))),
                  Action.Attack(CardRef.Char("p1a"), CardRef.Leader))
     assert(render(seen(s0)).contains("BATTLE (Counter Step)"))
     assert(render(seen(run(s0, Action.NoCounter))).contains("BATTLE (Damage Step)")) // the [Trigger] question

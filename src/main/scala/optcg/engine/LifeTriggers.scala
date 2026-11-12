@@ -20,9 +20,9 @@ import optcg.model.*
 def takeLife(state: GameState, player: PlayerId, n: Int, banish: Boolean, rest: Continuation): Outcome =
   state.players(player).life match
     case top :: others if n > 0 =>
-      if !banish then ask(state, player, Question.LifeCard(top, n - 1), rest)
+      if !banish then ask(state, player, Question.LifeCard(top.card, n - 1), rest)
       else
-        val moved = updatePlayer(state, player)(p => p.copy(life = others, trash = p.trash :+ top))
+        val moved = updatePlayer(state, player)(p => p.copy(life = others, trash = p.trash :+ top.card))
         Outcome(moved).emit(GameEvent.LeaderDamaged(player, 1, banished = true))
           .flatMap(takeLife(_, player, n - 1, banish, rest))
     case _ => resolveList(state, rest)
@@ -41,6 +41,21 @@ def declineLifeTrigger(state: GameState, player: PlayerId, q: Question.LifeCard,
   val taken = updatePlayer(state, player)(p => p.copy(life = p.life.drop(1), hand = p.hand :+ q.card))
   Outcome(taken).emit(GameEvent.LeaderDamaged(player, 1, banished = false))
     .flatMap(takeLife(_, player, q.remaining, banish = false, rest))
+
+// Looking at Life (3-10-3): place one of the cards looked at on top of the ones placed on top so far, or
+// under the ones placed at the bottom. Once all are placed, the Life area becomes: the top ones (the
+// last placed on top), the cards that weren't looked at, the bottom ones (the last placed at the bottom).
+// Each keeps its side.
+def arrangeLife(state: GameState, decider: PlayerId, q: Question.ArrangeLife, index: Int, onTop: Boolean,
+                rest: Continuation): Outcome =
+  val card = q.remaining(index)
+  val next = q.copy(remaining = q.remaining.patch(index, Nil, 1),
+                    top = if onTop then card :: q.top else q.top, bottom = if onTop then q.bottom else q.bottom :+ card)
+  if next.remaining.nonEmpty then ask(state, decider, next, rest)
+  else
+    val looked = next.top.size + next.bottom.size
+    val arranged = updatePlayer(state, q.owner)(p => p.copy(life = next.top ++ p.life.drop(looked) ++ next.bottom))
+    Outcome(arranged).emit(GameEvent.LifeArranged(q.owner, next.top.size, next.bottom.size)).flatMap(resolveList(_, rest))
 
 // After the [Trigger]: its card goes to the trash, unless its effect already moved it (10-1-5-3)
 def trashTriggerCard(state: GameState, player: PlayerId): Outcome =

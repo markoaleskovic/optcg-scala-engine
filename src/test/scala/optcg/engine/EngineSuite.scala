@@ -32,13 +32,15 @@ abstract class EngineSuite extends munit.FunSuite:
                  Ability(Timing.EndOfOpponentsTurn, Effect.Move(Zone.Hand, Destination.DeckBottom, 1, upTo = true)),
                  Ability(Timing.OnPlay, Effect.ReturnToHand(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Stage)), 1, upTo = true))),
                  Ability(Timing.StartOfOpponentsTurn, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisTurn))),
-                 Ability(Timing.WhenAttacking, Effect.PowerPerCount(Target.This, Count.HandCards(Side.Yours), 1000, 2, Duration.ThisBattle))),
+                 Ability(Timing.WhenAttacking, Effect.PowerPerCount(Target.This, Count.HandCards(Side.Yours), 1000, 2, Duration.ThisBattle)),
+                 Ability(Timing.OnPlay, Effect.DealDamage(Side.Opponents, 1), oncePerTurn = true)),
       2  -> List(Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Trash, 1, upTo = false)),
                  Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(1), Effect.PowerMod(Target.This, 1000, Duration.ThisTurn))),
                          List(Condition.YourTurn)),
                  Ability(Timing.OnPlay, Effect.All(List(Effect.Draw(2, upTo = true), Effect.ShuffleDeck))),
                  Ability(Timing.StartOfYourTurn, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn))),
       1  -> List(Ability(Timing.OnBlock, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle)), oncePerTurn = true),
+                 Ability(Timing.OnPlay, Effect.LookAtLife(Side.Opponents, 2)),
                  Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle), oncePerTurn = true)),
       3  -> List(Ability(Timing.OnPlay, Effect.Draw(1), Nil, List(Cost.RestThis)),
                  Ability(Timing.EndOfThisBattle, Effect.SetActive(Target.This), oncePerTurn = true),
@@ -48,7 +50,8 @@ abstract class EngineSuite extends munit.FunSuite:
                    Predicate.Not(Predicate.Named("Test 4")), Predicate.Not(Predicate.CardNumber("T00")))), Placement.Bottom)),
                  Ability(Timing.OnPlay, Effect.KO(Target.Choose(
                    CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(2))), 1, upTo = true))),
-                 Ability(Timing.OnPlay, Effect.SetDonActive(1, upTo = true))),
+                 Ability(Timing.OnPlay, Effect.SetDonActive(1, upTo = true)),
+                 Ability(Timing.OnPlay, Effect.Move(Zone.DeckTop, Destination.LifeTop(faceUp = true), 1, upTo = true))),
       9  -> List(Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Trash, 1, upTo = false, whose = Side.Opponents)),
                  Ability(Timing.OnPlay, Effect.PowerMod(
               Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3), Predicate.Not(Predicate.Multicolor))),
@@ -61,6 +64,7 @@ abstract class EngineSuite extends munit.FunSuite:
                  Ability(Timing.OnKO, Effect.LookAtTop(3, Take(0), Placement.Top)),
                  Ability(Timing.OnPlay, Effect.Gain(Target.This, Keyword.Blocker, Duration.ThroughOpponentsNextTurn))),
       6  -> List(Ability(Timing.OnPlay, Effect.Draw(2), Nil, List(Cost.TrashFromHand(1))),
+                 Ability(Timing.OnPlay, Effect.Move(Zone.Life, Destination.Trash, 1, upTo = true, whose = Side.Opponents)),
                  Ability(Timing.OnPlay, Effect.SetPowerToZero(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true),
                                                               Duration.ThisTurn)),
                  Ability(Timing.OnPlay, Effect.May(Effect.Draw(1))),
@@ -220,6 +224,9 @@ abstract class EngineSuite extends munit.FunSuite:
     val order = if actingPlayer(fresh) == P1 then Action.GoFirst else Action.GoSecond
     run(fresh, order, Action.KeepHand, Action.KeepHand)
 
+  // Life cards, top first, face-down, as tests mostly want them
+  extension (p: Player) def withLife(cards: List[Card]): Player = p.copy(life = cards.map(InLife(_)))
+
   // A player built by hand, for setting up exact mid-game situations
   def player(
     hand: List[Card] = Nil,
@@ -236,7 +243,7 @@ abstract class EngineSuite extends munit.FunSuite:
       leader = InPlay(LeaderId, leader, rested = leaderRested, attachedDon = leaderDon),
       hand = hand,
       deck = List.fill(deck)(vanilla),
-      life = List.fill(life)(vanilla),
+      life = List.fill(life)(InLife(vanilla)),
       board = board,
       don = don,
       activeDon = activeDon,
