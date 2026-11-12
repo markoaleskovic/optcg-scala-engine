@@ -38,12 +38,14 @@ abstract class EngineSuite extends munit.FunSuite:
       1  -> List(Ability(Timing.OnBlock, Effect.May(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle)), oncePerTurn = true),
                  Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle), oncePerTurn = true)),
       3  -> List(Ability(Timing.OnPlay, Effect.Draw(1), Nil, List(Cost.RestThis)),
+                 Ability(Timing.EndOfThisBattle, Effect.SetActive(Target.This), oncePerTurn = true),
                  Ability(Timing.WhenAttacking, Effect.PowerMod(
               Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = false), 1000, Duration.ThisBattle))),
       4  -> List(Ability(Timing.OnPlay, Effect.LookAtTop(5, Take(1, List(Predicate.OfCategory(Category.Character),
                    Predicate.Not(Predicate.Named("Test 4")), Predicate.Not(Predicate.CardNumber("T00")))), Placement.Bottom)),
                  Ability(Timing.OnPlay, Effect.KO(Target.Choose(
-                   CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(2))), 1, upTo = true)))),
+                   CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(2))), 1, upTo = true))),
+                 Ability(Timing.OnPlay, Effect.SetDonActive(1, upTo = true))),
       9  -> List(Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Trash, 1, upTo = false, whose = Side.Opponents)),
                  Ability(Timing.OnPlay, Effect.PowerMod(
               Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(3), Predicate.Not(Predicate.Multicolor))),
@@ -70,6 +72,7 @@ abstract class EngineSuite extends munit.FunSuite:
                  Ability(Timing.EndOfThisBattle, Effect.May(Effect.Draw(1)))),
       7  -> List(Ability(Timing.WhenAttacking, Effect.Draw(1), Nil, List(Cost.DonMinus(1))),
                  Ability(Timing.WhenAttacking, Effect.Later(Moment.EndOfThisTurn, Effect.ReturnToHand(Target.This)), oncePerTurn = true),
+                 Ability(Timing.WhenAttacking, Effect.Forbid(Target.This, Restriction.BecomeActive, Duration.ThroughYourNextTurn)),
                  Ability(Timing.WhenAttacking, Effect.All(List(Effect.PowerMod(Target.This, 1000, Duration.ThisBattle),
                                                                   Effect.May(Effect.Draw(1))))),
                  Ability(Timing.WhenAttacking, Effect.ForbidPlayer(Side.Opponents,
@@ -81,8 +84,11 @@ abstract class EngineSuite extends munit.FunSuite:
                    List(Predicate.CostAtMost(3)))),
                  Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisBattle)),
                  Ability(Timing.OnOpponentsAttack, Effect.ReturnToHand(Target.Choose(
-                   CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true)))),
+                   CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true))),
+                 Ability(Timing.OnPlay, Effect.RestDon(Side.Opponents, 1, upTo = true))),
       11 -> List(Ability(Timing.OnPlay, Effect.AddDon(1, rested = false, upTo = false)),
+                 Ability(Timing.OnPlay, Effect.GiveDon(Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = true),
+                                                       2, upTo = true)),
                  Ability(Timing.OnBlock, Effect.PowerMod(Target.This, 2000, Duration.ThisBattle),
                          List(Condition.DonAtLeast(0))),
                  Ability(Timing.OnBlock, Effect.All(List(Effect.TrashFromTop(1),

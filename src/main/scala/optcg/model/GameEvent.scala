@@ -42,3 +42,6 @@ enum GameEvent:
   case MainPhaseStarted(player: PlayerId)               // 6-5-1
   case BattleEnded(player: PlayerId, attacker: CardRef, target: CardRef) // 7-1-5-1; refs from each side, as in AttackDeclared
   case GameStarting(chooser: PlayerId)                  // 5-2-1-5-1: the order is chosen, hands aren't drawn yet
+  case CardSetActive(owner: PlayerId, ref: CardRef)     // set active by an effect (only if it was rested)
+  case DonGiven(player: PlayerId, to: CardRef, count: Int) // rested DON!! from the cost area, given by an effect
+  case DonSetActive(player: PlayerId, count: Int)       // rested DON!! in the cost area set active by an effect

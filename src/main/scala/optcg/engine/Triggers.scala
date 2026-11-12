@@ -98,7 +98,8 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
          GameEvent.LookedAtTop(_, _) | GameEvent.RevealedToHand(_, _) | GameEvent.TrashedFromDeck(_, _) |
          GameEvent.PlacedOnDeck(_, _, _) | GameEvent.CardsMoved(_, _, _, _) | GameEvent.DonRested(_, _) |
          GameEvent.DonReturned(_, _) | GameEvent.EventActivated(_, _) | GameEvent.TriggerRevealed(_, _) |
-         GameEvent.DeckShuffled(_) | GameEvent.Conceded(_) |
+         GameEvent.DeckShuffled(_) | GameEvent.Conceded(_) | GameEvent.CardSetActive(_, _) |
+         GameEvent.DonGiven(_, _, _) | GameEvent.DonSetActive(_, _) |
          GameEvent.TriggerCardTrashed(_, _) => Nil
   }
   // a [Once Per Turn] ability already used this turn can't activate (10-2-13-3), so it isn't
@@ -253,10 +254,7 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
   case Effect.Draw(n, false) => drawCards(state, controller, n).map(checkDefeat)
   // "draw up to n" (4-5-4): before each card the player may stop; nothing to ask once the deck is empty
   case Effect.Draw(n, true) =>
-    if n <= 0 || state.players(controller).deck.isEmpty then Outcome(state)
-    else
-      val one = if n == 1 then Effect.Draw(1) else Effect.All(List(Effect.Draw(1), Effect.Draw(n - 1, upTo = true)))
-      ask(state, controller, Question.YesNo(one), Continuation(controller, source, Nil))
+    upToOneAtATime(state, controller, source, n, state.players(controller).deck.size, Effect.Draw(1), Effect.Draw(_, upTo = true))
   case Effect.ShuffleDeck =>
     val p = state.players(controller)
     val (shuffled, seeded) = withRng(state)(Rng.shuffle(p.deck, _))
@@ -287,14 +285,30 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
   case Effect.ActivateThisMain     => activateTriggerMain(state, controller, source)
   case Effect.ContinueDamage(n)    => takeLife(state, controller, n, banish = false, Continuation(controller, source, Nil))
   case Effect.AddDon(n, rested, upTo) =>
-    val available = donDeck(state.players(controller))
-    if n <= 0 || available <= 0 then Outcome(state) // nothing left to add: no question
-    else if upTo then
-      // one DON!! per question, so "up to 2" can stop at 0, 1 or 2
-      val one = Effect.AddDon(1, rested, upTo = false)
-      val asked = if n == 1 then one else Effect.All(List(one, Effect.AddDon(n - 1, rested, upTo = true)))
-      ask(state, controller, Question.YesNo(asked), Continuation(controller, source, Nil))
+    if upTo then upToOneAtATime(state, controller, source, n, donDeck(state.players(controller)),
+                                Effect.AddDon(1, rested, upTo = false), Effect.AddDon(_, rested, upTo = true))
     else addDonFromDeck(state, controller, n, rested)
+  case Effect.GiveDonTo(card, n, upTo) =>
+    val available = restedInCost(state.players(controller))
+    if upTo then upToOneAtATime(state, controller, source, n, available, Effect.GiveDonTo(card, 1, upTo = false), Effect.GiveDonTo(card, _, upTo = true))
+    else giveDon(state, controller, card, n min available)
+  case Effect.SetDonActive(n, upTo) =>
+    val available = restedInCost(state.players(controller))
+    if upTo then upToOneAtATime(state, controller, source, n, available, Effect.SetDonActive(1), Effect.SetDonActive(_, upTo = true))
+    else
+      val k = n min available
+      if k <= 0 then Outcome(state)
+      else Outcome(updatePlayer(state, controller)(p => p.copy(activeDon = p.activeDon + k))).emit(GameEvent.DonSetActive(controller, k))
+  case Effect.RestDon(Side.Either, n, upTo) => // both players' DON!!, the controller's first
+    resolveList(state, Continuation(controller, source, List(Effect.RestDon(Side.Yours, n, upTo), Effect.RestDon(Side.Opponents, n, upTo))))
+  case Effect.RestDon(whose, n, upTo) =>
+    val owner = if whose == Side.Opponents then opponent(controller) else controller
+    val available = state.players(owner).activeDon
+    if upTo then upToOneAtATime(state, controller, source, n, available, Effect.RestDon(whose, 1), Effect.RestDon(whose, _, upTo = true))
+    else
+      val k = n min available
+      if k <= 0 then Outcome(state)
+      else Outcome(updatePlayer(state, owner)(p => p.copy(activeDon = p.activeDon - k))).emit(GameEvent.DonRested(owner, k))
   case Effect.LookAtTop(n, take, restTo) =>
     startSearch(state, controller, n, take, restTo, Continuation(controller, source, Nil)).map(checkDefeat)
   case Effect.If(conditions, inner) =>
@@ -317,10 +331,10 @@ def withTargets(state: GameState, controller: PlayerId, source: CardRef, effect:
       val max = count min candidates.size
       val min = if upTo then 0 else max // 8-4-4-1: as many as possible, unless "up to"
       if max == 0 then Outcome(state)   // nothing to choose
-      else if canAutoPick(candidates, min) then applyTo(state, controller, effect, candidates)
+      else if canAutoPick(candidates, min) then applyTo(state, controller, source, effect, candidates)
       else ask(state, controller, Question.ChooseTargets(Selection(candidates, min, max), effect),
                Continuation(controller, source, Nil))
-    case fixed => applyTo(state, controller, effect, fixedTargets(state, controller, source, fixed, powerOf(state, _, _)))
+    case fixed => applyTo(state, controller, source, effect, fixedTargets(state, controller, source, fixed, powerOf(state, _, _)))
 
 // A choice is forced when the chooser must take every candidate. Then it's made automatically:
 // no timing reacts to a card being chosen (8-1-3-1-1), restrictions are already applied in the
@@ -344,7 +358,7 @@ def fixedTargets(state: GameState, controller: PlayerId, source: CardRef, target
 // Apply a targeted effect of `controller`'s to its targets, in the order chosen. A modifier belongs
 // to the target's owner; its end is fixed now (expiryOf). Cards that have left the field in the
 // meantime are skipped.
-def applyTo(state: GameState, controller: PlayerId, effect: TargetedEffect, targets: List[Chosen]): Outcome =
+def applyTo(state: GameState, controller: PlayerId, source: CardRef, effect: TargetedEffect, targets: List[Chosen]): Outcome =
   def each(f: (GameState, Chosen) => Outcome): Outcome =
     targets.foldLeft(Outcome(state))((o, c) => o.flatMap(s => if cardAt(s, c).isDefined then f(s, c) else Outcome(s)))
   // a continuous effect on Leaders and Characters; a Stage has no power or keywords (2-6-2)
@@ -364,12 +378,35 @@ def applyTo(state: GameState, controller: PlayerId, effect: TargetedEffect, targ
         case CardRef.Leader | CardRef.Stage(_) => Outcome(s)) // only Characters are K.O.'d (10-2-1-2)
     case Effect.Rest(_) =>
       each((s, c) =>
-        if isRested(s, c) then Outcome(s)
+        if isRested(s, c) then Outcome(s) // already rested: nothing happens (1-3-2-1)
         else Outcome(updatePlayer(s, c.owner)(rest(_, c.ref))).emit(GameEvent.CardRested(c.owner, c.ref)))
+    case Effect.SetActive(_) =>
+      each((s, c) =>
+        if !isRested(s, c) then Outcome(s)
+        else Outcome(updatePlayer(s, c.owner)(updateInPlay(_, c.ref)(_.copy(rested = false)))).emit(GameEvent.CardSetActive(c.owner, c.ref)))
+    case Effect.GiveDon(_, n, upTo) => // one target at a time, since "up to" asks; DON!! only go to a Leader or Character
+      val givable = targets.filterNot(_.ref.isInstanceOf[CardRef.Stage])
+      resolveList(state, Continuation(controller, source, givable.map(Effect.GiveDonTo(_, n, upTo))))
     case Effect.ReturnToHand(_) =>
       each((s, c) => c.ref match
         case CardRef.Char(_) | CardRef.Stage(_) => returnToHand(s, c.owner, c.ref)
         case CardRef.Leader => Outcome(s)) // a Leader never leaves its area (3-6-3)
+
+// "Up to n" of something that happens one at a time (4-8-1): a "you may" before each one, so the player
+// can stop at any count, and nothing is asked once nothing is left (`available`). `one` does it once,
+// `more(k)` is the same "up to" for k more. Used by every "up to n" DON!! effect and "draw up to n".
+def upToOneAtATime(state: GameState, controller: PlayerId, source: CardRef, n: Int, available: Int,
+                   one: Effect, more: Int => Effect): Outcome =
+  if n <= 0 || available <= 0 then Outcome(state)
+  else ask(state, controller, Question.YesNo(if n == 1 then one else Effect.All(List(one, more(n - 1)))),
+           Continuation(controller, source, Nil))
+
+// Give `n` rested DON!! from the controller's cost area to `card`, if it's still in play (6-5-5).
+// Rested DON!! leave the cost area, so `don` and `activeDon` don't change, only the card's attachedDon.
+def giveDon(state: GameState, controller: PlayerId, card: Chosen, n: Int): Outcome =
+  if n <= 0 || cardAt(state, card).isEmpty then Outcome(state)
+  else Outcome(updatePlayer(state, card.owner)(updateInPlay(_, card.ref)(c => c.copy(attachedDon = c.attachedDon + n))))
+         .emit(GameEvent.DonGiven(card.owner, card.ref, n))
 
 // Move `owner`'s character to their hand (3-1-6: it's a new card from then on). Its DON!! go
 // back to the cost area rested (6-5-5-4): `don` is unchanged and `activeDon` doesn't go up.
@@ -389,7 +426,7 @@ def returnToHand(state: GameState, owner: PlayerId, ref: CardRef): Outcome =
 
 // The answer to a ChooseTargets: apply the effect to the chosen cards, then run the rest
 def finishChoice(state: GameState, effect: TargetedEffect, chosen: List[Chosen], rest: Continuation): Outcome =
-  applyTo(state, rest.controller, effect, chosen).flatMap(resolveList(_, rest))
+  applyTo(state, rest.controller, rest.source, effect, chosen).flatMap(resolveList(_, rest))
 
 // Draw up to n cards: as many as the deck has (8-1-2, "to the extent possible")
 def drawCards(state: GameState, player: PlayerId, n: Int): Outcome =

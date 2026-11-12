@@ -26,6 +26,7 @@ enum Duration:
   case ThisTurn                 // ends in the End Phase (6-6-1-3)
   case UntilYourNextTurn        // "until the start of your next turn": ends in its Refresh Phase (6-2-1)
   case ThroughOpponentsNextTurn // "until the end of your opponent's next turn": ends in its End Phase
+  case ThroughYourNextTurn      // "until the end of your next turn" (e.g. "won't become active in your next Refresh Phase")
 
 // When a continuous effect ends, fixed when it's applied, so "next turn" means the same thing
 // whoever's turn it is later
@@ -50,6 +51,7 @@ enum Restriction:
   case Block          // activating [Blocker] (10-1-4)
   case BeKOdInBattle  // "can't be K.O.'d in battle" (7-1-4-1-2)
   case BeKOdByEffects // "can't be K.O.'d by effects" (10-2-1-2)
+  case BecomeActive   // "won't become active in the Refresh Phase" (6-2-4): it stays rested
 
 // A "can't" effect on a player rather than a card in play
 case class PlayerRestriction(player: PlayerId, what: PlayerCant, until: Expiry)

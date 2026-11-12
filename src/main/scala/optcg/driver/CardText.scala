@@ -159,12 +159,14 @@ def restrictionWords(r: Restriction): String = r match
   case Restriction.Block          => "can't activate [Blocker]"
   case Restriction.BeKOdInBattle  => "can't be K.O.'d in battle"
   case Restriction.BeKOdByEffects => "can't be K.O.'d by effects"
+  case Restriction.BecomeActive   => "won't become active in the Refresh Phase"
 
 def showDuration(d: Duration): String = d match
   case Duration.ThisBattle               => "during this battle"
   case Duration.ThisTurn                 => "during this turn"
   case Duration.UntilYourNextTurn        => "until the start of your next turn"
   case Duration.ThroughOpponentsNextTurn => "until the end of your opponent's next turn"
+  case Duration.ThroughYourNextTurn      => "until the end of your next turn"
 
 // A player restriction: "your opponent can't play Character cards with a cost of 5 or more"
 def showPlayerCant(whose: Side, what: PlayerCant): String =
@@ -185,6 +187,18 @@ def showEffect(e: Effect, self: String): String = e match
   case Effect.Gain(target, keyword, until)    => s"${showGain(target, keyword, self)} ${showDuration(until)}."
   case Effect.Forbid(target, r, until)        => s"${showCant(target, r, self)} ${showDuration(until)}."
   case Effect.ForbidPlayer(whose, what, until) => s"${showPlayerCant(whose, what).capitalize} ${showDuration(until)}."
+  case Effect.SetActive(target)               => s"Set ${lowerFirst(showTarget(target, self))} as active."
+  case Effect.GiveDon(target, n, upTo)        =>
+    s"Give ${if upTo then "up to " else ""}$n rested DON!! card${if n == 1 then "" else "s"} to ${lowerFirst(showTarget(target, self))}."
+  case Effect.GiveDonTo(_, n, _)              => s"Give $n rested DON!! card${if n == 1 then "" else "s"} to the chosen card."
+  case Effect.SetDonActive(n, upTo)           =>
+    s"Set ${if upTo then "up to " else ""}$n of your DON!! card${if n == 1 then "" else "s"} as active."
+  case Effect.RestDon(whose, n, upTo)         =>
+    val of = whose match
+      case Side.Yours     => "your"
+      case Side.Opponents => "your opponent's"
+      case Side.Either    => "each player's"
+    s"Rest ${if upTo then "up to " else ""}$n of $of DON!! card${if n == 1 then "" else "s"}."
   case Effect.Later(at, effect)               =>
     val when = at match
       case Moment.EndOfThisBattle => "At the end of this battle"

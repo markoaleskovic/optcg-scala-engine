@@ -82,6 +82,7 @@ def expiryOf(state: GameState, controller: PlayerId, d: Duration): Option[Expiry
   case Duration.ThisTurn                 => Some(Expiry.EndOfTurn(state.turnCount))
   case Duration.UntilYourNextTurn        => Some(Expiry.StartOfTurn(nextTurnOf(state, controller)))
   case Duration.ThroughOpponentsNextTurn => Some(Expiry.EndOfTurn(nextTurnOf(state, opponent(controller))))
+  case Duration.ThroughYourNextTurn      => Some(Expiry.EndOfTurn(nextTurnOf(state, controller)))
 
 // The turn number of `p`'s next turn: never the current one (turns alternate)
 def nextTurnOf(state: GameState, p: PlayerId): Int =

@@ -2014,6 +2014,7 @@ enum PendingView:
 | 1-2-3, 1-2-4 | a player may concede at any time and loses at once; no card can affect, force or replace a concession | an action any player can take at any moment, even when it isn't their move |
 | 1-2-5 | an effect can make a player win or lose, during its processing | — |
 | 1-3-3 | when an effect prohibits an action, the prohibition wins over an effect requiring it | — |
+| 1-3-8 | resting and setting a card active at the same time: resting wins | — |
 | 2-1-3 | some cards get a card name from their text, even during deck construction | a card whose name comes from its text |
 | 2-2-6-1, 2-2-6-2 | "Stage" in text means a Stage card (in play: the Stage area) | effects that choose or target a Stage in play |
 | 2-3-6 | "multicolor" in text means a card with several colors | — |
@@ -2075,10 +2076,10 @@ Every numbered rule of the Comprehensive Rules v1.2.1, by chapter (see [Rule ref
 
 | Mark | Meaning | Rows |
 |---|---|---:|
-| ✅ | implemented | 191 |
+| ✅ | implemented | 192 |
 | ⚠️ | partly implemented or simplified (the cell says what's missing) | 4 |
 | ⏳ | planned (the cell says when) | 0 |
-| ❌ | not implemented and not planned yet | 15 |
+| ❌ | not implemented and not planned yet | 14 |
 | ➖ | nothing to implement: a heading, a definition, or something that doesn't affect play | 7 |
 
 Tests name the rule they check in most cases (`grep -rn "7-1-2-1" src/test` finds them); the basic setup, turn and combat rules are covered by `SetupTest`, `TurnTest`, `DonTest`, `CombatTest` and `DeckTest` without always citing the number.
@@ -2102,7 +2103,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 1-3-6-1, 1-3-6-1-1 | power can be negative; a card with negative power stays where it is | power totals are never floored at 0 | ✅ `Modifier.amount` may be negative and `powerOf` adds without a floor |
 | 1-3-6-2, 1-3-6-2-1 | a cost may be negative only during a calculation, otherwise it counts as 0 | — | ❌ no effect changes costs yet (2-7-6) |
 | 1-3-7 | effects happen in the order written on the card | — | ✅ `Effect.All` resolves top to bottom (2-8-3, 8-3-1-1) |
-| 1-3-8 | resting and setting a card active at the same time: resting wins | — | ❌ no effect sets a card active yet |
+| 1-3-8 | resting and setting a card active at the same time: resting wins | — | ✅ effects apply one at a time in their order (1-3-7), so a rest and a set-active (`Effect.Rest`, `Effect.SetActive`) only meet in the Refresh Phase: a card that "won't become active" (`Restriction.BecomeActive`) stays rested there |
 | 1-3-9 to 1-3-9-2 | "cost" is what playing a card costs, "activation cost" what activating an effect costs | — | ✅ `costOf` (the printed cost), `Cost` (activation costs, 8-3) |
 | 1-3-10 | when both players must act at the same time, the turn player acts first | — | ❌ no effect makes both players act yet |
 
@@ -2224,7 +2225,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 6-1 to 6-1-2 | Refresh → Draw → DON!! → Main → End | one `step` runs from Refresh to Main; the End Phase resolves, then the turn passes | ✅ `enterPhase`, `finishTurn` |
 | 6-2-1 | effects "until the start of your next turn" end | needs a new duration | ✅ `Duration.UntilYourNextTurn` becomes `Expiry.StartOfTurn(n)` when applied; the Refresh Phase of turn n removes it (`expire`) |
 | 6-2-2 | "at the start of your turn" effects activate | would listen to `TurnStarted` | ✅ `Timing.StartOfYourTurn`, `StartOfOpponentsTurn` from `TurnStarted`; the Refresh Phase pauses for them, then `finishRefresh` does 6-2-3 and 6-2-4 |
-| 6-2, 6-2-3, 6-2-4 | given DON!! go back to the cost area; everything rested becomes active | refresh resets DON!! and rested flags, the Stage's too | ✅ `finishRefresh`, after 6-2-1 and 6-2-2 |
+| 6-2, 6-2-3, 6-2-4 | given DON!! go back to the cost area; everything rested becomes active | refresh resets DON!! and rested flags, the Stage's too | ✅ `finishRefresh`, after 6-2-1 and 6-2-2; a card that "won't become active" (`Restriction.BecomeActive`) stays rested |
 | 6-3, 6-3-1 | draw 1; the first player skips it on their first turn | — | ✅ `enterPhase(Draw)` |
 | 6-4, 6-4-1 to 6-4-3 | add 2 DON!! (1 on the first player's first turn), fewer if the DON!! deck runs out | capped at the Leader's `maxDon`; effects that add DON!! use the same rule | ✅ `addDonFromDeck`, `DonAdded` |
 | 6-5, 6-5-2, 6-5-2-1 | in the Main Phase, play cards, activate effects, give DON!! and battle, in any order, as often as wanted; then the End Phase | — | ✅ `mainStep`, `legalActions`; `EndTurn` enters the End Phase |

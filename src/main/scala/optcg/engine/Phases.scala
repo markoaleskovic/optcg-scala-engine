@@ -34,11 +34,14 @@ def enterPhase(phase: Phase, state: GameState): Outcome = phase match
 
 // The rest of the Refresh Phase, after "at the start of your turn" effects: given DON!! go back to the
 // cost area and every card in play is set active (6-2-3, 6-2-4); then the Draw Phase
+// A card that "won't become active" (Restriction.BecomeActive) stays rested (1-3-3).
 def finishRefresh(state: GameState): Outcome =
-  def refresh[C <: Card](c: InPlay[C]): InPlay[C] = c.copy(rested = false, playedThisTurn = false, attachedDon = 0)
-  val refreshed = updateActive(state)(p =>
-    p.copy(leader = refresh(p.leader), board = p.board.map(refresh), stage = p.stage.map(refresh), activeDon = p.don))
-  enterPhase(Phase.Draw, refreshed)
+  val owner = state.turn
+  val refreshed = allInPlay(state.players(owner)).foldLeft(state) { case (s, (ref, _)) =>
+    val stays = cant(s, owner, ref, Restriction.BecomeActive)
+    updatePlayer(s, owner)(updateInPlay(_, ref)(c => c.copy(rested = c.rested && stays, playedThisTurn = false, attachedDon = 0)))
+  }
+  enterPhase(Phase.Draw, updateActive(refreshed)(p => p.copy(activeDon = p.don)))
 
 // The rest of the End Phase, after its auto effects resolved:
 // effects that last "during this turn" end (6-6-1-2, 6-6-1-3), then the turn passes (6-6-1-4)

@@ -32,6 +32,12 @@ enum Effect:
   case PowerMod(target: Target, amount: Int, until: Duration) // +/- power for a while (8-1-4-2)
   case Gain(target: Target, keyword: Keyword, until: Duration)  // "gains [Blocker] during this turn"
   case Forbid(target: Target, r: Restriction, until: Duration)  // "can't attack until the start of your next turn" (1-3-3)
+  case SetActive(target: Target)                                // "set up to 1 of your Characters as active"
+  // "give (up to) n rested DON!! cards to your Leader or 1 of your Characters" (from the cost area)
+  case GiveDon(target: Target, n: Int, upTo: Boolean = false)
+  case GiveDonTo(card: Chosen, n: Int, upTo: Boolean) // internal: GiveDon once its target is chosen
+  case SetDonActive(n: Int, upTo: Boolean = false)    // "set (up to) n of your DON!! cards as active"
+  case RestDon(whose: Side, n: Int, upTo: Boolean = false) // "rest (up to) n of your opponent's DON!! cards"
   // "<you / your opponent> can't play ..." for a while: a restriction on a player (4-7-2)
   case ForbidPlayer(whose: Side, what: PlayerCant, until: Duration)
   // "...then, at the end of this battle / turn, <effect>": a delayed effect, activated then (7-1-5-2, 6-6-1-1)
@@ -72,7 +78,8 @@ enum Effect:
 // The effects that apply to cards in play chosen by a Target: one of these six, no others. A union
 // type: no new class, the cases stay Effect cases, but code that takes a TargetedEffect (applyTo,
 // ChooseTargets) can only get these, and its matches cover exactly these cases.
-type TargetedEffect = Effect.PowerMod | Effect.KO | Effect.Rest | Effect.ReturnToHand | Effect.Gain | Effect.Forbid
+type TargetedEffect = Effect.PowerMod | Effect.KO | Effect.Rest | Effect.ReturnToHand | Effect.Gain | Effect.Forbid |
+                      Effect.SetActive | Effect.GiveDon
 
 // What a targeted effect applies to (each of the four holds its own Target)
 def targetOf(e: TargetedEffect): Target = e match
@@ -82,13 +89,15 @@ def targetOf(e: TargetedEffect): Target = e match
   case Effect.ReturnToHand(target)   => target
   case Effect.Gain(target, _, _)     => target
   case Effect.Forbid(target, _, _)   => target
+  case Effect.SetActive(target)      => target
+  case Effect.GiveDon(target, _, _)  => target
 
 // How long a targeted effect lasts, for those that last
 def durationOf(e: TargetedEffect): Option[Duration] = e match
   case Effect.PowerMod(_, _, d) => Some(d)
   case Effect.Gain(_, _, d)     => Some(d)
   case Effect.Forbid(_, _, d)   => Some(d)
-  case Effect.KO(_) | Effect.Rest(_) | Effect.ReturnToHand(_) => None
+  case Effect.KO(_) | Effect.Rest(_) | Effect.ReturnToHand(_) | Effect.SetActive(_) | Effect.GiveDon(_, _, _) => None
 
 // The "reveal up to N ... and add them to your hand" part of a search. Always "up to": a player
 // may choose nothing from a secret area, even if a card matches (8-4-4-2).
