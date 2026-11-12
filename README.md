@@ -2048,9 +2048,12 @@ enum PendingView:
 | 1-2-3, 1-2-4 | a player may concede at any time and loses at once; no card can affect, force or replace a concession | an action any player can take at any moment, even when it isn't their move |
 | 1-2-5 | an effect can make a player win or lose, during its processing | — |
 | 1-3-3 | when an effect prohibits an action, the prohibition wins over an effect requiring it | — |
+| 1-3-4 | when both players choose at the same time, the turn player chooses first | — |
+| 1-3-5, 1-3-5-1 | a chosen number is a whole number of 0 or more; "up to" with no minimum allows 0 | — |
 | 1-3-6 | numbers on cards are whole; numbers other than power never go below 0 | — |
 | 1-3-6-2, 1-3-6-2-1 | a cost may be negative only during a calculation, otherwise it counts as 0 | — |
 | 1-3-8 | resting and setting a card active at the same time: resting wins | — |
+| 1-3-10 | when both players must act at the same time, the turn player acts first | — |
 | 2-1-3 | some cards get a card name from their text, even during deck construction | a card whose name comes from its text |
 | 2-2-6-1, 2-2-6-2 | "Stage" in text means a Stage card (in play: the Stage area) | effects that choose or target a Stage in play |
 | 2-3-6 | "multicolor" in text means a card with several colors | — |
@@ -2120,10 +2123,10 @@ Every numbered rule of the Comprehensive Rules v1.2.1, by chapter (see [Rule ref
 
 | Mark | Meaning | Rows |
 |---|---|---:|
-| ✅ | implemented | 201 |
-| ⚠️ | partly implemented or simplified (the cell says what's missing) | 3 |
+| ✅ | implemented | 203 |
+| ⚠️ | partly implemented or simplified (the cell says what's missing) | 2 |
 | ⏳ | planned (the cell says when) | 0 |
-| ❌ | not implemented and not planned yet | 6 |
+| ❌ | not implemented and not planned yet | 5 |
 | ➖ | nothing to implement: a heading, a definition, or something that doesn't affect play | 7 |
 
 Tests name the rule they check in most cases (`grep -rn "7-1-2-1" src/test` finds them); the basic setup, turn and combat rules are covered by `SetupTest`, `TurnTest`, `DonTest`, `CombatTest` and `DeckTest` without always citing the number.
@@ -2141,15 +2144,15 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 1-3, 1-3-1 | card text takes precedence over the rules | — | ✅ each exception the engine knows is coded where its rule is: [Rush] and [Rush: Character] for 3-7-4, `DeckRule` for 5-1-2-3, "Play this card" for 10-1-5-3 |
 | 1-3-2 to 1-3-2-2 | an impossible action isn't carried out, and as much as possible of the rest is; a card already in a state stays so; doing something 0 or fewer times does nothing | — | ✅ drawing and deck effects take as many cards as there are; resting a rested card does nothing (no `CardRested`); a count of 0 does nothing |
 | 1-3-3 | when an effect prohibits an action, the prohibition wins over an effect requiring it | — | ✅ every "can't" goes through `cant` (modifiers and permanent effects: `Restriction.Attack`, `Block`, `BeKOdInBattle`, `BeKOdByEffects`) and `cantPlay` (player restrictions); the checks that would require the action (attacking, blocking, K.O.ing, playing) consult them |
-| 1-3-4 | when both players choose at the same time, the turn player chooses first | — | ✅ the turn player's triggers first (8-6-1); the first player's mulligan first (5-2-1-6) |
-| 1-3-5, 1-3-5-1 | a chosen number is a whole number of 0 or more; "up to" with no minimum allows 0 | — | ⚠️ "up to" allows 0 in every choice (`Selection` with min 0); no effect asks for a number yet |
+| 1-3-4 | when both players choose at the same time, the turn player chooses first | — | ✅ the turn player's triggers first (8-6-1); the first player's mulligan first (5-2-1-6); "each player" choices the turn player first (`Effect.By`) |
+| 1-3-5, 1-3-5-1 | a chosen number is a whole number of 0 or more; "up to" with no minimum allows 0 | — | ✅ `Choose.number` builds one option per whole number from 0 up (`Effect.ChooseOne`, `Question.ChooseOption`); "up to" allows 0 in every choice (`Selection` with min 0) |
 | 1-3-6 | numbers on cards are whole; numbers other than power never go below 0 | — | ✅ power, cost and counter changes are whole numbers; a cost is never below 0 outside its calculation (1-3-6-2), a counter never below 0 (`counterOf`), a Life value only grows (`lifeValueOf`); power may go negative (1-3-6-1) |
 | 1-3-6-1, 1-3-6-1-1 | power can be negative; a card with negative power stays where it is | power totals are never floored at 0 | ✅ `Modifier.amount` may be negative and `powerOf` adds without a floor |
 | 1-3-6-2, 1-3-6-2-1 | a cost may be negative only during a calculation, otherwise it counts as 0 | — | ✅ `Lookup.cost` and `handCostOf` add every change first, a negative sum included, then floor the result at 0 |
 | 1-3-7 | effects happen in the order written on the card | — | ✅ `Effect.All` resolves top to bottom (2-8-3, 8-3-1-1) |
 | 1-3-8 | resting and setting a card active at the same time: resting wins | — | ✅ effects apply one at a time in their order (1-3-7), so a rest and a set-active (`Effect.Rest`, `Effect.SetActive`) only meet in the Refresh Phase: a card that "won't become active" (`Restriction.BecomeActive`) stays rested there |
 | 1-3-9 to 1-3-9-2 | "cost" is what playing a card costs, "activation cost" what activating an effect costs | — | ✅ `costOf` (the printed cost), `Cost` (activation costs, 8-3) |
-| 1-3-10 | when both players must act at the same time, the turn player acts first | — | ❌ no effect makes both players act yet |
+| 1-3-10 | when both players must act at the same time, the turn player acts first | — | ✅ `Effect.By(whose, effect)` carries an effect out as each player, the turn player first, whoever controls it; their questions come in that order too (1-3-4) |
 
 ### Chapter 2: Card information
 

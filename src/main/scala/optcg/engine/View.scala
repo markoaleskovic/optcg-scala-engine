@@ -128,6 +128,7 @@ def secretPart(q: Question): Option[SecretQuestion] = q match
   case Question.ChooseTargets(_, _)      => None // cards in play
   case Question.OrderTriggers(_)         => None // triggers of cards in play or K.O.'d
   case Question.ReturnDon(_, _)          => None // DON!! are open
+  case Question.ChooseOption(_)          => None // the options are card text
   case Question.Search(looked, _, _)     => Some(SecretQuestion.Search(looked.size))
   case Question.PlaceCards(remaining, _, to) => Some(SecretQuestion.PlaceCards(remaining.size, to))
   case q: Question.ChooseCards           =>

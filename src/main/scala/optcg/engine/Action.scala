@@ -25,6 +25,7 @@ enum Action:
   case Pick(index: Int)                      // choose a card in a search, hand or trash (index into those cards)
   case PlaceNext(index: Int)                 // put this remaining card in its spot next (index into the remaining)
   case PlaceLife(index: Int, onTop: Boolean) // a Life card looked at goes to the top or the bottom of the Life cards next
+  case ChooseOption(index: Int)              // one of the options of "choose one" or "choose a number"
   case ReturnDon(from: DonSource)            // DON!! −X: return one DON!! from here
   // Pregame
   case GoFirst, GoSecond // the flip winner's choice

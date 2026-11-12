@@ -71,6 +71,13 @@ enum Effect:
   // "look at n cards from the top of <whose> Life cards and place them at the top or bottom of the Life
   // cards in any order" (3-10-3): the effect's player looks and places, one card at a time
   case LookAtLife(whose: Side, n: Int)
+  // "choose one: …", "your opponent chooses one: …", "choose a number": `chooser` (seen from the controller)
+  // picks one of `options`, which then resolves as the controller's
+  case ChooseOne(chooser: Side, options: List[ChoiceOption])
+  // "each player draws 1 card", "your opponent trashes 1 card from their hand": `effect` carried out as
+  // that player; for each player, the turn player first (1-3-10, 1-3-4)
+  case By(whose: Side, effect: Effect)
+  case AsPlayer(player: PlayerId, effect: Effect) // internal: By for one player
   case Pay(cost: Cost)            // internal: one activation cost, as much of it as can be paid
   // "Add (up to) n DON!! cards from your DON!! deck and rest them / set them as active". As many as the
   // DON!! deck still holds. "Up to" asks once per DON!! (8-4-4-1: 0 is allowed); No stops.
@@ -212,6 +219,19 @@ enum TriggerSource:
   case InPlay(ref: CardRef) // must still be in play when it activates (8-1-3-1-3)
   case KOd(card: CardInPlay) // [On K.O.]: activated on the field with this snapshot, resolves from the trash (10-2-17-1)
   case Delayed(ref: CardRef) // a delayed effect (Effect.Later) from this card; it happens even if the card left
+
+// One option of a ChooseOne: an effect, labelled with its number when the choice is a number (1-3-5)
+case class ChoiceOption(number: Option[Int], effect: Effect)
+
+object Choose:
+  // "choose a number from `from` to `to`": a whole number of 0 or more (1-3-5), one option per number
+  def number(chooser: Side, from: Int, to: Int)(f: Int => Effect): Effect =
+    Effect.ChooseOne(chooser, ((from max 0) to to).toList.map(n => ChoiceOption(Some(n), f(n))))
+  // "choose one: …"
+  def one(chooser: Side, options: Effect*): Effect = Effect.ChooseOne(chooser, options.toList.map(ChoiceOption(None, _)))
+  // "choose a player: that player …": the controller or their opponent carries `effect` out
+  def player(chooser: Side, effect: Effect): Effect =
+    one(chooser, Effect.By(Side.Yours, effect), Effect.By(Side.Opponents, effect))
 
 // What a "for every" counts, seen from the effect's controller
 enum Count:

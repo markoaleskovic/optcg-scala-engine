@@ -86,6 +86,7 @@ class DeterminismTest extends EngineSuite:
       // Pick indexes into a hand, trash or looked-at cards: up to one past the largest zone in this state
       (-1 to players.map(p => p.hand.size max p.trash.size max p.deck.size).max).toList.map(Action.Pick(_)) ++
       (-1 to 6).toList.map(Action.PlaceNext(_)) ++
+      (-1 to 10).toList.map(Action.ChooseOption(_)) ++
       (for i <- (-1 to 6).toList; onTop <- List(true, false) yield Action.PlaceLife(i, onTop)) ++
       (List(DonSource.CostActive, DonSource.CostRested) ++ refs.map(DonSource.Given(_))).map(Action.ReturnDon(_)) ++
       (for r <- refs; i <- -1 to 3 yield Action.Activate(r, i)) ++

@@ -65,3 +65,5 @@ enum Question:
   // of their Life, one at a time; `top` and `bottom` are placed already. The cards stay in the Life area
   // meanwhile (11-3-2), and keep their side, face-up or face-down.
   case ArrangeLife(owner: PlayerId, remaining: List[InLife], top: List[InLife], bottom: List[InLife])
+  // one of `options` (Effect.ChooseOne): it then resolves for the effect's controller, before the rest
+  case ChooseOption(options: List[ChoiceOption])

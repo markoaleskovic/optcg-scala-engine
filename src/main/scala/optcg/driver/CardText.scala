@@ -249,6 +249,18 @@ def showEffect(e: Effect, self: String): String = e match
       case Side.Either    => "each Leader"
     s"Deal $n damage to $whom."
   case Effect.DamageTo(_, n)                  => s"Deal $n damage."
+  case Effect.ChooseOne(chooser, options)     =>
+    val who = if chooser == Side.Opponents then "Your opponent chooses" else "Choose"
+    options.flatMap(_.number) match
+      case Nil     => s"$who one: ${options.map(o => showEffect(o.effect, self)).mkString(" Or: ")}"
+      case numbers => s"$who a number from ${numbers.min} to ${numbers.max}: " +
+                        options.map(o => s"${o.number.getOrElse(0)}: ${showEffect(o.effect, self)}").mkString(" / ")
+  case Effect.By(whose, effect)               =>
+    whose match
+      case Side.Yours     => showEffect(effect, self)
+      case Side.Opponents => s"Your opponent: ${showEffect(effect, self)}"
+      case Side.Either    => s"Each player, the turn player first: ${showEffect(effect, self)}"
+  case Effect.AsPlayer(_, effect)             => showEffect(effect, self)
   case Effect.LookAtLife(whose, n)            =>
     val of = if whose == Side.Opponents then "your opponent's" else "your"
     s"Look at $n card${if n == 1 then "" else "s"} from the top of $of Life cards and place ${if n == 1 then "it" else "them"} at the top or bottom of the Life cards in any order."

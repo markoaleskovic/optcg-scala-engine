@@ -100,6 +100,12 @@ def describe(v: PlayerView, action: Action): String =
       case Some(q: Question.PlaceCards) =>
         q.remaining.lift(i).fold(s"Place card ${i + 1} next")(c => s"Place ${c.name} [${c.id}] next (${placeWord(q.to)})")
       case _ => s"Place card ${i + 1} next"
+    case Action.ChooseOption(i)    => question match
+      case Some(Question.ChooseOption(options)) =>
+        options.lift(i).fold(s"Choose option ${i + 1}") { o =>
+          o.number.fold(s"Choose: ${showEffect(o.effect, selfName(openQuestion(v).fold(CardRef.Leader)(_.rest.source)))}")(n => s"Choose $n")
+        }
+      case _ => s"Choose option ${i + 1}"
     case Action.PlaceLife(i, onTop) => question match
       case Some(q: Question.ArrangeLife) =>
         q.remaining.lift(i).fold(s"Place Life card ${i + 1}")(l => s"Place ${l.card.name} at the ${if onTop then "top" else "bottom"} of the Life cards")
@@ -286,6 +292,9 @@ def renderQuestion(v: PlayerView, p: Pending): String =
       s"DECISION for $who: choose $howMany from ${zoneWord(q.from)} ${destinationWord(q.to)} (chosen: $picked)"
     case Question.OrderTriggers(options) =>
       s"DECISION for $who: ${options.size} of your effects trigger at the same time; choose which resolves first"
+    case Question.ChooseOption(options) =>
+      val what = if options.exists(_.number.isDefined) then "a number" else "one option"
+      s"DECISION for $who: an effect of ${showRef(v.players(p.rest.controller), p.rest.source)} asks you to choose $what"
     case q: Question.ArrangeLife =>
       def names(cs: List[InLife]) = if cs.isEmpty then "none" else cs.map(l => s"${l.card.name}${if l.faceUp then " (face-up)" else ""}").mkString(", ")
       s"DECISION for $who: ${q.owner}'s top Life cards: ${names(q.remaining)}. Place each at the top or bottom (top so far: ${names(q.top)}; bottom so far: ${names(q.bottom)})"

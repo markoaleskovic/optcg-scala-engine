@@ -282,6 +282,15 @@ def resolve(state: GameState, controller: PlayerId, source: CardRef, effect: Eff
     if looked.isEmpty then Outcome(state)
     else ask(state, controller, Question.ArrangeLife(owner, looked, Nil, Nil), Continuation(controller, source, Nil))
       .emit(GameEvent.LookedAtLife(controller, owner, looked.size))
+  case Effect.ChooseOne(chooser, options) =>
+    if options.isEmpty then Outcome(state)
+    else
+      val decider = if chooser == Side.Opponents then opponent(controller) else controller
+      ask(state, decider, Question.ChooseOption(options), Continuation(controller, source, Nil))
+  case Effect.By(whose, effect) => // for each player the turn player first (1-3-10)
+    val players = List(state.turn, opponent(state.turn)).filter(sidesFor(controller, whose).contains)
+    resolveList(state, Continuation(controller, source, players.map(Effect.AsPlayer(_, effect))))
+  case Effect.AsPlayer(player, effect) => resolve(state, player, source, effect)
   case Effect.DealDamage(whose, n) =>
     resolveList(state, Continuation(controller, source, sidesFor(controller, whose).map(Effect.DamageTo(_, n))))
   // 9-2-1-1: damage to a Leader at 0 Life is a defeat condition (decided once, when the damage is
