@@ -16,8 +16,8 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | about 3220 lines of engine, driver and catalog code, about 4770 lines of tests (515 tests), plus about 850 lines for the rule list behind the README's rule tables (`optcg.docs`) |
-| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 done (4a–4g): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) is done: cards in a compile-checked catalog, decks in the simulator's text format, deck-construction text, [Rush: Character] (every keyword of chapter 10 is implemented), and a gap list of what the rules define that the engine can't do yet. Phase 5 (per-player views) is done: each player gets a view with only what the rules let them see, the engine never skips a question because of secret cards (every life card asks), a scramble test over every state of 50 random games guards both, and the text driver shows only views. R8 and R9 are fixed. Next: Phase 6, every remaining rule and the card effects real cards need, before any API (see the [Phase 6 plan](#phase-6-plan-every-rule)). |
+| Size | about 3650 lines of engine, driver and catalog code, about 5300 lines of tests (570 tests), plus about 850 lines for the rule list behind the README's rule tables (`optcg.docs`) |
+| Status | Phases 0–3 done (vanilla game playable end to end). All vanilla rule deviations fixed, including deck validation. Phase 4 done (4a–4g): 4a (keywords), 4b (Blocker, battle steps), 4c (triggered abilities, permanent power effects, events) and 4d (choices: "you may", chosen targets on either side, K.O./Rest/Return by effect, Leader and count conditions, the order of simultaneous triggers) are done. Cards carry types and attributes. 4e (costs, [Once Per Turn], [Activate: Main], searching the deck, choosing from hand and trash, playing by effect) is done too. 4f (Events, Stages, life [Trigger]) is done: [Main] and [Counter] Events, adding DON!! from the DON!! deck, Stages, life [Trigger] with "Play this card" and "activate this card's [Main]". Every card category is playable. The cleanup that followed is done too. 4g (card catalog and deck lists) is done: cards in a compile-checked catalog, decks in the simulator's text format, deck-construction text, [Rush: Character] (every keyword of chapter 10 is implemented), and a gap list of what the rules define that the engine can't do yet. Phase 5 (per-player views) is done: each player gets a view with only what the rules let them see, the engine never skips a question because of secret cards (every life card asks), a scramble test over every state of 50 random games guards both, and the text driver shows only views. R8 and R9 are fixed. Phase 6 (every remaining rule and the card effects real cards need, before any API) in progress: steps 1–4 of 12 done (small rules and conceding; identity from card text; keywords, "can't" and durations from effects; new timings and delayed effects); see the [Phase 6 plan](#phase-6-plan-every-rule). |
 
 ```mermaid
 flowchart LR
@@ -244,21 +244,30 @@ classDiagram
     Block
     Counter
     EndOfBattle
+    Ended
   }
   class Modifier {
     owner: PlayerId
     target: CardRef
-    amount: Int
-    until: Duration
+    change: Change
+    until: Expiry
   }
-  class Duration {
+  class Change {
     <<enum>>
-    ThisBattle
-    ThisTurn
+    Power(amount)
+    Gains(keyword)
+    Cant(restriction)
+  }
+  class Expiry {
+    <<enum>>
+    EndOfBattle
+    EndOfTurn(turn)
+    StartOfTurn(turn)
   }
   class Pregame {
     <<enum>>
     ChooseOrder(chooser)
+    StartOfGame(chooser, decks)
     Mulligan(decider)
   }
   class InPlay~C~ {
@@ -267,7 +276,6 @@ classDiagram
     rested: Boolean
     playedThisTurn: Boolean
     attachedDon: Int
-    statuses: Set~Status~
   }
   class Card {
     <<sealed trait>>
@@ -1072,6 +1080,25 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Phase 6 steps 1 to 4, with R8 and R9 (`ec5bd26`)
+**What:** the two open rule deviations fixed, and the first four steps of the [Phase 6 plan](#phase-6-plan-every-rule): 19 ❌ and ⚠️ rows became ✅ (15 ❌ left). 570 tests.
+
+**R9, a cost that falls short (8-3-1-3-1):** costs run as one internal effect, `Effect.WithCost(costs, effect)`, which checks each cost just before paying it. One that falls short is paid as far as possible, so are the costs after it, and the effect doesn't happen. `payCost` never asks for more than there is, so the question that couldn't be answered is gone.
+
+**R8, leaving in the Block Step (7-1-2-3):** a block goes through `BattleStep.EndOfBlock`; once its [On Block] effects resolve, the battle ends there if the attacker or the target left, with no Counter Step. One `bothStillThere` check serves the Attack and the Block Step.
+
+**Step 1, small rules:** `Action.Concede(player)` at any moment, from either player (1-2-3, 1-2-4): `legalActions` lists it for the acting player and `legalActionsFor` for the other, so every view has it. Effects that win or lose (1-2-5). "Multicolor", "no base effect" and card numbers in card text (2-3-6, 2-8-5, 2-14-3). `Kind.Stage`, so filters and targets can pick a Stage (2-2-6): rest and return to hand work on it, K.O. and power changes don't. Shuffling a deck by an effect, through the seed (3-2-4). "Draw up to X", with a "you may" before each card (4-5-4). Tests compare `choices(s)`, the legal actions without conceding, and random players never concede. A planted bug showed `concede` duplicated what the end of the game already does (dropping the question and the queue); the copy is gone.
+
+**Step 2, identity from card text (2-1-3, 2-4-4, 2-5-7):** `IdentityText` (`AlsoNamed`, `AlsoType`, `AlsoAttribute`) on every card kind. Every name, type and attribute check goes through `namesOf`, `typesOf` or `attributesOf`, so filters, conditions and deck construction all see it. Events and Stages never get attributes (2-5-5).
+
+**Step 3, keywords, "can't" and durations from effects (1-3-3, 4-7-2, 6-2-1):** a `Modifier` is now a `Change` (power, a gained keyword, or a "can't": attack, block, be K.O.'d in battle or by effects) with an `Expiry`. Card text keeps relative durations, two of them new ("until the start of your next turn", "until the end of your opponent's next turn"); `expiryOf` fixes them when the effect applies, so "next turn" never means the current one. Every keyword check goes through `keywordsOf` and every "can't" through `cant`; both include permanent effects (`PermanentEffect.Gains`, `PermanentEffect.Cant`), found by one `permanentsOn` that power uses too. "Can't play …" is a `PlayerRestriction`, checked in `payFromHand`, the one place that validates playing from the hand. `Status` and `InPlay.statuses` are gone (C7). Views show current keywords and the restrictions.
+
+**Step 4, new timings (6-2-2, 6-5-1, 7-1-5-2, 5-2-1-5-1, 5-2-1-5-2):** the Refresh Phase pauses for "at the start of your / your opponent's turn" effects, then does 6-2-3 and 6-2-4. Entering the Main Phase emits `MainPhaseStarted` (6-5-1). A battle ends through `closeBattle`: `BattleEnded` activates the end-of-battle effects of the cards that battled while "during this battle" effects still apply, then `endBattle`; battles cut short end the same way. Delayed effects (`Effect.Later`, "…then, at the end of this battle / turn, …") wait in `GameState.delayed`. "At the start of the game" Leader effects resolve after the turn order is chosen, the chooser's first; a deck they changed is shuffled, then hands are dealt (the view blanks the decks kept for that check). An open question now comes before setup, so one asked then is answered instead of refused. 8-4-5 (move timings only into open areas) is ⚠️ until replacement effects (step 9).
+
+**Also fixed:** `lowerFirst` turned "K.O." into "k.O." in card text; the illegal-action check tried trigger orders up to 7 only, and a game had 8 (now sized from the state).
+
+**Checks:** 54 planted bugs across R8, R9 and steps 1–4 were caught (one only after removing the duplicate above; two were planted wrong first and caught once planted correctly). In 20 random games the test deck now rests and returns Stages, draws "up to", shuffles, gains keywords (over 1,000 states), refuses plays from the hand (386 times), pauses at the start of turns (45) and ends 609 battles through the new step.
+
 ### Rule cross-check (`bd06a1a`)
 **What:** every numbered rule of the official rules was checked against the engine. The rules PDF was downloaded again and is still v1.2.1 (last updated 8/28/2026). Now each of the 481 numbered rules is in exactly one row of the rule list, and a test keeps it that way.
 **How:**
@@ -1399,7 +1426,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `ModifierTest` | 8 | counters as battle-length modifiers, expiry at end of battle and end of turn (both players), owner-only, adding up with DON!!, negative power, dropped when the card leaves |
 | `OutcomeTest` | 4 | `map`, `flatMap` (event order), for-comprehension, `emit` |
 | `TriggerTest` | 13 | [On Play] Draw, returned events, full-board play, `All`, deck-out mid-resolution (9-1-2), source left the field (8-1-3-1-3), turn player first (8-6-1), nothing resolves after game over |
-| `AttackTriggerTest` | 11 | [When Attacking] (wins a battle, resolves before the Block step, Leader version, only the attacker), `AttackDeclared`, [On Your Opponent's Attack] after [When Attacking], [On Block], 7-1-1-4 |
+| `AttackTriggerTest` | 14 | [When Attacking] (wins a battle, resolves before the Block step, Leader version, only the attacker), `AttackDeclared`, [On Your Opponent's Attack] after [When Attacking], [On Block], 7-1-1-4; the End of the Block Step (7-1-2-3, R8): [On Block] K.O.s the attacker or returns the blocker, or leaves both |
 | `EffectTest` | 11 | PowerMod on This / YourLeader / AllYourCharacters, negative power, this-turn and this-battle durations, conditions, all conditions must hold, Draw-then-PowerMod after a deck-out, no modifiers for cards not in play |
 | `PermanentTest` | 12 | [Your Turn], [DON!! x1] with the DON!! bonus, [Opponent's Turn], all conditions, YourLeader, the bonus leaving with its card, AllYourCharacters, Leader permanents, adding up, negative power, hand/trash ignored, deciding a battle |
 | `LifeTriggerTest` | 14 | asks the damaged player, a card without [Trigger] asks too with only "add to hand" (C10), Double Attack asks once per card, No (10-1-5-2), Yes then trashed (10-1-5-1, 10-1-5-3), in no area while asking, Banish (10-1-3-1), Double Attack order (8-6-2-1), a card without [Trigger] after one with asks too, auto effects wait (8-6-2), the owner's "your", deck-out (9-1-2), 0 life, only Yes or No |
@@ -1409,20 +1436,20 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `MainEventTest` | 10 | order and events (2-7-3), in the trash while asking (8-4-2), effects afterwards (8-6-3), deck-out (9-1-2), own cost Yes/No (8-3-1-4), unpayable own cost (8-3-1-3, 8-5), ① after the card cost, too expensive, not a [Main] Event, only in the Main Phase (in a battle the action is the defender's [Counter]) (10-2-3-1) |
 | `AddDonTest` | 7 | rested, active, refresh, up to 1 (8-4-4-1), up to 2, the DON!! deck limit, the DON!! Phase |
 | `MayTest` | 12 | asking, Yes/No, the rest of an effect, queued triggers wait, deck-out while answering, pauses in the Attack step / end of battle / End Phase, the non-turn player answering, rejections, the game-over guard |
-| `FilterTest` | 7 | sides relative to the controller, kinds, every predicate (cost, current power, rested/active, type, name, color, attribute), all must hold |
+| `FilterTest` | 11 | sides relative to the controller, kinds, every predicate (cost, current power, rested/active, type, name, color, attribute), all must hold; multicolor, no base effect, card numbers (2-3-6, 2-8-5, 2-14-3) and their text |
 | `TargetTest` | 17 | asking, the maximum, the minimum (8-4-4-1), multi-pick in order, no candidates, auto-pick, rejections, your own cards, `AllMatching`, continuing the effect, the non-turn player choosing, permanent effects across sides, the power guard, `Choose` in permanents |
 | `RemovalTest` | 14 | K.O. (opponent's, own, Leader immune, DON!!, chosen order, [On K.O.] chain with the owner deciding), Rest (Leader/character, Blocker can't block, already rested), Return (to hand, modifiers and DON!!, replayed as a new card), removing the attacker in the Attack step (7-1-1-4) |
 | `ConditionTest` | 11 | Leader name/type/partial type, own Leader only, all predicates, abilities with Leader conditions, counts on either side, `If` (4-10-1, 4-10-2, checked when reached), permanent effects with conditions, the no-loop guard |
 | `OrderTest` | 7 | the controller chooses and the order is followed, identical triggers don't ask, the owner orders a double K.O., the End Phase for both players (6-6-1-1-3/4), 8-6-1-1, 8-6-1 against the other player's group, rejections |
-| `DeckEffectTest` | 16 | search: only matching cards, taking none, revealed to hand, the exact bottom order and the next draws, top order, trash, identical cards still asked (C10), no match still asked (C10), short decks, deck-out, card counts while deciding, continuation, deck filters, events; trash from top; rejections |
+| `DeckEffectTest` | 19 | search: only matching cards, taking none, revealed to hand, the exact bottom order and the next draws, top order, trash, identical cards still asked (C10), no match still asked (C10), short decks, deck-out, card counts while deciding, continuation, deck filters, events; trash from top; rejections; shuffling by an effect (3-2-4), draw up to X (4-5-4) |
 | `HandEffectTest` | 12 | discarding (yours, the opponent's), 8-4-4-1 vs 8-4-4-2, from the hand always asked even with one answer or no match (C10), from the trash a one-answer choice made at once, empty hand, "up to 2", trash to hand, hand to the bottom in order, continuation, rejections |
 | `PlayEffectTest` | 10 | from hand (no cost, Characters only), [On Play] fires, from trash rested, can't attack yet, 8-4-4-2, the full-board question, rule trash vs K.O., "up to 2" filling the board, rejections, the 8-6-3 order |
 | `ActivateTest` | 12 | activating and its event order, a Leader's ability, [Once Per Turn] then next turn, repeat while payable, unpayable (8-3-1-3), conditions, only your own cards, not in battle or while a decision is pending (10-2-2-1), bad position or wrong timing, played this turn, an effect with a choice, triggered effects afterwards (8-6-3) |
-| `CostTest` | 15 | the question and No (8-3-1-4), the hand cost, unpayable costs (8-3-1-3), a trash cost the hand can't match asked with only No (C10), costs with a property, rest this card, ①, DON!! −X with no choice / a choice / from a card / all / too many, order (8-3-1-1), [On K.O.], rejections, DON!! given to a card isn't also counted as rested |
+| `CostTest` | 18 | the question and No (8-3-1-4), the hand cost, unpayable costs (8-3-1-3), a trash cost the hand can't match asked with only No (C10), costs with a property, rest this card, ①, DON!! −X with no choice / a choice / from a card / all / too many, order (8-3-1-1), [On K.O.], rejections, DON!! given to a card isn't also counted as rested; a cost that falls short while being paid (8-3-1-3-1, R9): two trash costs sharing a match, a choice that leaves a later cost short, the same costs paid well |
 | `OncePerTurnTest` | 8 | once per turn, control without it, reset next turn, each card separately (10-2-13-2), No vs Yes (8-1-2), Yes to a cost (10-2-13-5), a returning card is new (10-2-13-4), the check at activation |
 | `OnKOTest` | 9 | fires for the owner, event snapshot, resolves from the trash, not on a rule trash, [DON!! xX] and turn conditions at K.O. time, a K.O.'d Blocker, `EndOfBattle` order, `koCharacter` with an owner |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
-| `DeterminismTest` | 8 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change, a board-flooding deck reaches full-board plays and keeps every rule, a deck of [Trigger]s and Double Attack reaches paused damage and keeps every rule |
+| `DeterminismTest` | 9 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change, a board-flooding deck reaches full-board plays and keeps every rule, a deck of [Trigger]s and Double Attack reaches paused damage and keeps every rule; a Leader with "At the start of the game" effects |
 | `EventTest` | 6 | new turn (start, draw, DON!!), DON!! cap, first turn, leader damage with Double Attack, Banish, 1 and 0 life |
 | `CatalogTest` (`optcg.cards`) | 7 | finding every card by number, Leaders, a duplicate card number (with its sets), the card number format (no `_`, spaces or lowercase), every problem at once, every card's text renders, only `Catalog.from` builds one |
 | `DeckListTest` (`optcg.cards`) | 9 | a simulator deck list (pasted as exported), the Leader by kind, art variants and copies by card number (2-14-2), lenient input, line-numbered errors, Leader rules, `load` with deck checks (5-1-2), `write` round trip, the sample deck file |
@@ -1433,7 +1460,11 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `CardTextTest` (`optcg.driver`) | 6 | card text for abilities, combined effects, permanent effects, leaders, the type line and attributes |
 | `ViewTest` | 22 | per-player views (C10): own hand shown and the opponent's counted (3-4-2, 3-4-3), decks and Life counted for both (3-2-2, 3-10-2, 3-1-4), open areas the same for both (3-1-5), `legal` for the acting player only (Main Phase, battle, setup), no seed, the opponent's hidden cards don't change your view, open game facts; questions: open to the decider, only counts for the other player (search, placing, hand, trash cost, life card, a full-board play) and open to both (targets, "you may", the trash); the other player's view is the same with or without matching hidden cards (search, placing, hand, a cost the hand can or can't pay); power in the view, the same for both |
 | `ViewScrambleTest` | 3 | the main guard for views (C10): in every state of 50 random games, for both players, what that player can't see is scrambled (the opponent's hand, deck and Life, their own deck and Life, the seed, the secret cards inside the opponent's questions) and the view, `legal` included, must stay the same; the random games reach the secret questions; a built full-board play from the hand |
-| `IdentityTest` | 12 | the six attributes, unique type labels that round-trip, unknown labels rejected, [Name] / partial name / {Type} / partial type / `<Attribute>` with case-sensitivity, Events and Stages, the typo check |
+| `GameEndTest` | 5 | conceding (1-2-3, 1-2-4) by either player, at any moment, then nothing more; effects that win or lose (1-2-5) |
+| `StageTargetTest` | 5 | a Stage as a filter and target kind (2-2-6-1): rest, return to hand, never K.O.'d, no power; its text |
+| `ContinuousEffectTest` | 13 | keywords gained for a while, "until the start of your next turn" (6-2-1) and "until the end of your opponent's next turn", "next turn" from either side, "this battle" outside a battle; can't attack / block / be K.O.'d in battle or by effects (1-3-3); permanent keywords and "can't"; "can't play" (4-7-2); views; text |
+| `TimingTest` | 13 | at the start of a turn (6-2-2, before 6-2-3 and 6-2-4), of the Main Phase (6-5-1) and of the game (5-2-1-5-1, 5-2-1-5-2); at the end of a battle (7-1-5-2), also one cut short; delayed effects; text |
+| `IdentityTest` | 17 | the six attributes, unique type labels that round-trip, unknown labels rejected, [Name] / partial name / {Type} / partial type / `<Attribute>` with case-sensitivity, Events and Stages, the typo check; names, types and attributes from card text (2-1-3, 2-4-4, 2-5-7), in filters, deck construction and conditions |
 
 For each of 20 random games, `DeterminismTest` starts before setup (`freshGame`), so the random agents also choose the turn order and mulligan. It checks the following after **every** step:
 - each player has exactly 50 cards across hand, deck, life, board, trash, the Stage area and no area (a [Trigger] card being resolved)
@@ -1494,8 +1525,8 @@ The rule list's ❌ rows (see [All rules](#all-rules)) are what the *rules* defi
 
 | Effect | Example wording | What it needs |
 |---|---|---|
-| Giving a keyword | "This Character gains [Blocker] during this turn" | keywords from effects, with a duration, read wherever `keywords` is |
-| "Can't" effects with a duration | "can't attack", "can't block", "can't be K.O.'d" (10-2-1-3) "until the end of your opponent's next turn" | statuses set by effects that expire (C7: today nothing sets them and they never expire) |
+| ~~Giving a keyword~~ | "This Character gains [Blocker] during this turn" | **Done in Phase 6 step 3:** `Effect.Gain`, `PermanentEffect.Gains`, read through `keywordsOf` |
+| ~~"Can't" effects with a duration~~ | "can't attack", "can't block", "can't be K.O.'d" (10-2-1-3) "until the end of your opponent's next turn" | **Done in Phase 6 step 3:** `Effect.Forbid`, `PermanentEffect.Cant`, `Effect.ForbidPlayer`, read through `cant` and `cantPlay`; fixed `Expiry`s |
 | Giving DON!! by effect | "Give up to 1 rested DON!! card to your Leader" | a DON!! effect beside `AddDon` |
 | Changing DON!! state | "Set up to 2 of your DON!! cards as active", "Rest 1 of your opponent's DON!! cards" | DON!! effects on the cost area |
 | Power per count | "+1000 power for every 2 cards in your hand" | a power amount computed when applied |
@@ -1511,7 +1542,7 @@ The rule list's ❌ rows (see [All rules](#all-rules)) are what the *rules* defi
 | C4 | **Only board cards have identity.** Hand/deck/life/trash hold card definitions, and actions use card ids. | That's fine while copies are identical. It breaks when a card needs identity outside the board ("return this card to hand, then play it again", once-per-turn tracking, face-up life cards). |
 | C5 | **Point of view is partly hard-coded.** `damageLeader` and `playCounter` always act on `opponent(state.turn)`. (`placeCharacter` and, since 4c step 4, `koCharacter` take an explicit `owner`.) | Effects that KO your *own* characters, or that act during the opponent's turn, need an explicit `owner: PlayerId`. |
 | C6 | ~~Silent fallbacks: `powerOf` returns 0 for an unknown instance id, and `showRef` prints the raw id.~~ **Fixed:** `powerOf` returns `Option[Int]`, `resolveBattle` follows 7-1-3-1-3, and the driver shows `<missing …>`. | Internal helpers like `removeFirst` and `koCharacter` still do nothing for an unknown card. That's safe today because every caller checks the card first. Effects in Phase 4 must check their targets the same way. |
-| C7 | **Statuses never expire.** `Status` has 4 cases, only `CantAttack` is read, and nothing ever removes a status. | Phase 4 needs durations ("until end of turn", "during your opponent's next turn"). |
+| C7 | ~~**Statuses never expire.** `Status` has 4 cases, only `CantAttack` is read, and nothing ever removes a status.~~ **Fixed in Phase 6 step 3:** `Status` is gone; effects with a duration are `Modifier`s (power, keywords, "can't") with a fixed `Expiry`, removed at the End of the Battle, in the End Phase or in the Refresh Phase (`expire`). | Durations like "until the start of your next turn" work. |
 | C8 | ~~`legalActions` and `step` validate separately, and only *legal ⇒ accepted* is tested.~~ **Fixed:** `DeterminismTest` also checks *illegal ⇒ rejected* over about 291,000 generated actions. | They still validate separately, but any drift now fails a test. New `Action` cases must be added to `candidateActions`. |
 | C9 | **No public API boundary.** Every helper is a public top-level `def` in `optcg.engine`. | The driver could start depending on internals. Consider `private[engine]` for helpers. |
 | C10 | ~~**Perfect information.** `GameState` holds everything, including hands and deck order, and the driver shows both boards plus the acting player's hand.~~ **Fixed in Phase 5:** each player gets a `PlayerView` (`viewFor`) with only what the rules let them see, the engine never skips a question because of secret cards, and the driver shows only views. | A bot, a network client or a UI gets a view, never the state. See [Per-player views](#per-player-views). |
@@ -1963,11 +1994,11 @@ enum PendingView:
 
 | # | Step | Rules | Status |
 |---|---|---|---|
-| 1 | **Small rules:** conceding; effects that win or lose the game; "multicolor", "no base effect" and card numbers in card text; a Stage as a target or filter kind; shuffling a deck by an effect; "draw up to X" | 1-2-3, 1-2-4, 1-2-5, 2-3-6, 2-8-5, 2-14-3, 2-2-6-1, 2-2-6-2, 3-2-4, 4-5-4, 4-8-2 | next |
-| 2 | **Card identity from text:** names, types and attributes a card gets from its own text, during deck construction too | 2-1-3, 2-4-4, 2-5-7 | |
-| 3 | **Statuses and keywords from effects, with durations:** "can't attack", "can't block", "can't be K.O.'d", "can't be played"; giving a keyword; "until the start of your next turn" and "until the end of your opponent's next turn" (C7) | 1-3-3, 4-7-2, 6-2-1 | |
-| 4 | **New timings:** at the start of your turn, at the start of the Main Phase, at the end of the battle and "if this battles", at the start of the game, when a card moves (only into an open area) | 6-2-2, 6-5-1, 7-1-5-2, 5-2-1-5-1, 5-2-1-5-2, 8-4-5 | |
-| 5 | **Active, rested and DON!! effects:** setting a card or DON!! active, resting the opponent's cards or DON!!, giving DON!! by an effect; resting beats setting active | 1-3-8 | |
+| 1 | **Small rules:** conceding; effects that win or lose the game; "multicolor", "no base effect" and card numbers in card text; a Stage as a target or filter kind; shuffling a deck by an effect; "draw up to X" | 1-2-3, 1-2-4, 1-2-5, 2-3-6, 2-8-5, 2-14-3, 2-2-6-1, 2-2-6-2, 3-2-4, 4-5-4, 4-8-2 | ✅ `ec5bd26` |
+| 2 | **Card identity from text:** names, types and attributes a card gets from its own text, during deck construction too | 2-1-3, 2-4-4, 2-5-7 | ✅ `ec5bd26` |
+| 3 | **Statuses and keywords from effects, with durations:** "can't attack", "can't block", "can't be K.O.'d", "can't be played"; giving a keyword; "until the start of your next turn" and "until the end of your opponent's next turn" (C7) | 1-3-3, 4-7-2, 6-2-1 | ✅ `ec5bd26` |
+| 4 | **New timings:** at the start of your turn, at the start of the Main Phase, at the end of the battle and "if this battles", at the start of the game, when a card moves (only into an open area) | 6-2-2, 6-5-1, 7-1-5-2, 5-2-1-5-1, 5-2-1-5-2, 8-4-5 | ✅ `ec5bd26` |
+| 5 | **Active, rested and DON!! effects:** setting a card or DON!! active, resting the opponent's cards or DON!!, giving DON!! by an effect; resting beats setting active | 1-3-8 | next |
 | 6 | **Changed values:** cost changes (negative only during a calculation), counter changes, the Life value, "base" power and cost, « Set Power to 0 », power per count; the order permanent effects apply in | 2-7-6, 1-3-6-2, 1-3-6-2-1, 2-10-3, 2-10-4, 2-9-4, 4-9 to 4-9-2-2, 4-12 to 4-12-2, 8-1-3-3-5 | |
 | 7 | **Effect damage and Life effects:** damage dealt by an effect (with its [Trigger]), adding cards to Life face-up, looking at Life | 4-6-1, 3-10-2-1, 3-10-3 | |
 | 8 | **Choosing a number or a player; both players acting:** the turn player first | 1-3-5, 1-3-5-1, 1-3-10 | |
@@ -2007,7 +2038,7 @@ The order follows the dependencies: durations (3) come before the timings that e
 **Constraints the design must keep:**
 
 1. **State stays plain, comparable data.** Don't put functions, mutable collections or `Random` instances in `GameState` or `Card`. `DeterminismTest` relies on `==`.
-2. **Ordering is always explicit.** Don't let `Set`/`Map` iteration order decide anything in the game (which trigger runs first, which card is chosen). Use `List`, or sort explicitly. Today `Set`s are only used for membership checks (`colors`, `statuses`).
+2. **Ordering is always explicit.** Don't let `Set`/`Map` iteration order decide anything in the game (which trigger runs first, which card is chosen). Use `List`, or sort explicitly. Today `Set`s are only used for membership checks (`colors`, `keywords`, `attributes`).
 3. **The seed is threaded through every random operation.** Use `withRng(state)(…)` with the `Rng` functions. It reads `state.seed` and writes the new seed back. If one function uses an ambient or library RNG, replays break.
 4. **Every question to a player is a `Pending` value.** The engine never "asks" in the middle of a function. It stores the question and the rest of the work, then returns.
 5. **`legalActions` lists exactly what `step` accepts.** It's the contract that drivers, bots and the random-playout tests all depend on. `DeterminismTest` checks it in both directions, as long as `candidateActions` knows every `Action` case.
