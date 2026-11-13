@@ -47,6 +47,7 @@ enum Change:
   case SetBaseCost(value: Int)      // "base cost becomes 5" (4-9-2-2)
   case Gains(keyword: Keyword) // "gains [Blocker]"
   case Cant(r: Restriction)    // "can't attack"; it wins over any effect requiring the action (1-3-3)
+  case Negate(which: Negation) // "negate the effects of ... during this turn" (8-2-1-1)
 
 // What a "can't" effect forbids a card in play
 enum Restriction:

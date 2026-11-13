@@ -163,7 +163,7 @@ def describeEvent(after: PlayerView, e: GameEvent): String =
     case GameEvent.CardsDrawn(p, n)               => s"$p draws ${cards(n)}"
     case GameEvent.AttackDeclared(p, a, t)        => s"$p attacks ${name(opponent(p), t)} with ${name(p, a)}"
     case GameEvent.Blocked(p, id)                 => s"$p blocks with ${name(p, CardRef.Char(id))}"
-    case GameEvent.CharacterKOd(owner, card)      => s"$owner's ${card.card.name} [${card.instanceId}] is K.O.'d"
+    case GameEvent.CharacterKOd(owner, card, _)   => s"$owner's ${card.card.name} [${card.instanceId}] is K.O.'d"
     case GameEvent.EndPhase(p)                    => s"$p's End Phase"
     case GameEvent.TurnStarted(p, n)              => s"Turn $n starts: $p"
     case GameEvent.DonAdded(p, n, rested)         => s"$p adds $n DON!!${if rested then ", rested" else ""}"
@@ -214,7 +214,7 @@ def describeEvent(after: PlayerView, e: GameEvent): String =
 def showTrigger(v: PlayerView, t: Trigger): String =
   val (where, self) = t.source match
     case TriggerSource.InPlay(ref) => (showRef(v.players(t.controller), ref), selfName(ref))
-    case TriggerSource.KOd(card)   => (s"${card.card.name} [${card.instanceId}] (K.O.'d)", "This Character")
+    case TriggerSource.KOd(card, _) => (s"${card.card.name} [${card.instanceId}] (K.O.'d)", "This Character")
     case TriggerSource.Delayed(ref) => (s"${showRef(v.players(t.controller), ref)} (delayed)", selfName(ref))
   s"$where: ${showAbility(t.ability, self)}"
 

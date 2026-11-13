@@ -37,7 +37,7 @@ class MainEventTest extends EngineSuite:
     val s0 = midGame(p1 = player(hand = List(ev)), p2 = player(board = List(inPlay("p2k", card = koDraw))))
     val order = events(s0, act).collect {
       case EventActivated(_, _) => "Event"
-      case CharacterKOd(_, _)   => "K.O."
+      case CharacterKOd(_, _, _)   => "K.O."
       case CardsDrawn(P1, _)    => "P1 draws (rest of the Event)"
       case CardsDrawn(P2, _)    => "P2 draws ([On K.O.])"
     }

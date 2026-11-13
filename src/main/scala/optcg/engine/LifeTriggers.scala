@@ -75,11 +75,13 @@ def playTriggerCard(state: GameState, player: PlayerId, source: CardRef): Outcom
     case Some(s: Stage)     => placeStage(updatePlayer(state, player)(_.copy(resolving = None)), player, s)
     case _                  => Outcome(state) // an Event can't be played; nothing in no area: nothing to play
 
-// "Activate this card's [Main] effect" (10-2-3-1-1): an Event's [Main] resolves from no area,
-// without paying the Event's cost. Its own "You may [cost]:" still asks (withCost). It isn't card
-// activation, which means using an Event from the hand (8-5-2), so no EventActivated.
-def activateTriggerMain(state: GameState, player: PlayerId, source: CardRef): Outcome =
+// "Activate this card's [Main] effect" (10-2-3-1-1) and "... [Counter] effect" (10-2-4-1-1): an
+// Event's ability with that timing resolves from no area, without paying the Event's cost. Its own
+// "You may [cost]:" still asks (withCost). It isn't card activation, which means using an Event from
+// the hand (8-5-2), so no EventActivated. Each activates only its own timing (10-2-4-1-2).
+def activateTriggerEvent(state: GameState, player: PlayerId, source: CardRef, timing: Timing): Outcome =
   state.players(player).resolving match
     case Some(e: Event) =>
-      mainAbility(e).fold(Outcome(state))(a => withCost(state, player, source, None, a, OnceKey(player, source, 0)))
+      eventAbility(e, timing).fold(Outcome(state))(a =>
+        withCost(state, player, source, None, AbilityNow.printed(a), OnceKey(player, source, 0)))
     case _ => Outcome(state)

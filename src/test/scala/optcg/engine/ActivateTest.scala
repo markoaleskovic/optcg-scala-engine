@@ -93,7 +93,7 @@ class ActivateTest extends EngineSuite:
     val wipe = activator(Effect.All(List(Effect.KO(Target.AllMatching(CardFilter(Side.Opponents))), Effect.Draw(1))))
     val s0 = midGame(p1 = player(board = List(inPlay("p1a", card = wipe))), p2 = player(board = List(inPlay("p2k", card = koDraw))))
     val order = events(s0, act).collect {
-      case CharacterKOd(_, _)  => "K.O."
+      case CharacterKOd(_, _, _)  => "K.O."
       case CardsDrawn(P1, _)   => "P1 draws (rest of the effect)"
       case CardsDrawn(P2, _)   => "P2 draws ([On K.O.])"
     }

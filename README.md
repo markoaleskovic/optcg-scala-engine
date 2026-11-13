@@ -2099,7 +2099,10 @@ enum PendingView:
 | 7-1-5-2 | "at the end of the battle" and "if this … battles" effects activate | a new timing at the End of the Battle |
 | 8-1-3-3-5 | the order permanent effects are applied in when they affect each other | — |
 | 8-1-3-4 to 8-1-3-4-7 | replacement effects ("instead") | must act before an event happens, not after |
+| 8-2, 8-2-1 to 8-2-4 | effects that make other effects valid or invalid | — |
+| 8-3-1-2, 8-3-1-7, 8-3-2-2 | costs or conditions added, or a cost replaced, by other effects | — |
 | 8-4-5 | auto effects on a card moving to an area only activate if that area is open | matters once there are "when a card is trashed"-style timings |
+| 10-2-4-1-1, 10-2-4-1-2 | an effect (e.g. a [Trigger]) may activate a [Counter], only if it says "activate [Counter]" | — |
 
 The order follows the dependencies: durations (3) come before the timings that end them (4), statuses before the effects that set them, and replacement effects (9) and effects on effects (10) last, since they act on everything before them.
 
@@ -2145,10 +2148,10 @@ Every numbered rule of the Comprehensive Rules v1.2.1, by chapter (see [Rule ref
 
 | Mark | Meaning | Rows |
 |---|---|---:|
-| ✅ | implemented | 205 |
-| ⚠️ | partly implemented or simplified (the cell says what's missing) | 1 |
+| ✅ | implemented | 209 |
+| ⚠️ | partly implemented or simplified (the cell says what's missing) | 0 |
 | ⏳ | planned (the cell says when) | 0 |
-| ❌ | not implemented and not planned yet | 4 |
+| ❌ | not implemented and not planned yet | 1 |
 | ➖ | nothing to implement: a heading, a definition, or something that doesn't affect play | 7 |
 
 Tests name the rule they check in most cases (`grep -rn "7-1-2-1" src/test` finds them); the basic setup, turn and combat rules are covered by `SetupTest`, `TurnTest`, `DonTest`, `CombatTest` and `DeckTest` without always citing the number.
@@ -2343,14 +2346,14 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 8-1-3-1-3 | if the source moved before activation, it doesn't activate | — | ✅ checked in `activate` |
 | 8-1-3-2 to 8-1-3-2-2 | activate effects: [Activate: Main] and [Main], in the turn player's Main Phase, some with costs or conditions | — | ✅ `Timing.ActivateMain`, `Timing.Main`, `activatable`, `usableNow` |
 | 8-1-3-3 to 8-1-3-3-2, 8-1-3-3-4 | permanent effects apply while valid, some only with conditions | calculated in `powerOf` from both players' cards | ✅ `permanentPower` |
-| 8-1-3-3-3 | "under the rules" permanent effects work even from a secret area | — | ⚠️ only deck-construction text (`DeckRule`, 5-1-2-4); other "under the rules" effects aren't supported |
+| 8-1-3-3-3 | "under the rules" permanent effects work even from a secret area | — | ✅ deck-construction text (`DeckRule`, 5-1-2-4) and the names, types and attributes a card also has (`IdentityText`, 2-1-3) are read wherever the card is; a negation doesn't touch them |
 | 8-1-3-3-5 | the order permanent effects are applied in when they affect each other | — | ✅ `permanentsApplied`: the turn player's effects, then the other player's, each reading the others' results, repeated until nothing changes; an effect never reads its own result, so a single self-referring effect settles (read literally, step III would never end for one) |
 | 8-1-3-4 to 8-1-3-4-7 | replacement effects ("instead") | must act before an event happens, not after | ✅ `PermanentEffect.Replace` for K.O.s (in battle, by an effect, by the opponent's effect) and removals by the opponent's effect; every K.O. and return goes through `happen`: only possible ones offered (8-1-3-4-5), the card's own first, then the turn player's, then the other's (8-1-3-4-2), declinable (8-1-3-4-1), never twice (8-1-3-4-3), carried out as the owner's (8-1-3-4-7), a return to hand replaceable in turn (8-1-3-4-6) |
 | 8-1-4 to 8-1-4-2 | continuous effects last a stated time | `Modifier(owner, target, amount, until)` | ✅ `Duration` in card text (this battle, this turn, until the start of your next turn, until the end of your opponent's next turn) becomes a fixed `Expiry` when applied (`expiryOf`); power, keywords and "can't" are all `Modifier`s |
-| 8-2, 8-2-1 to 8-2-4 | effects that make other effects valid or invalid | — | ❌ not supported |
+| 8-2, 8-2-1 to 8-2-4 | effects that make other effects valid or invalid | — | ✅ `Effect.Negate`, `PermanentEffect.Negate` (all effects, or one timing); `effectChanges` and `abilityNow`: an invalid ability isn't queued or activated, no choice, no cost (8-2-1-1); invalid permanent effects don't apply, invalid keywords are gone; "valid only if" is an effect's own conditions (8-2-1-2); not "no base effect" (8-2-2); what resolved stays (8-2-3); a keyword gained after the negation stays (8-2-4) |
 | 8-3, 8-3-1 | the text before ":" is the activation cost | `Ability.cost: List[Cost]` | ✅ `Costs.scala` |
 | 8-3-1-1 | several costs are paid in order from the top | pay each cost, then the effect | ✅ `Effect.WithCost` pays them in order before the effect |
-| 8-3-1-2, 8-3-1-7, 8-3-2-2 | costs or conditions added, or a cost replaced, by other effects | — | ❌ not supported: costs and conditions are only the printed ones |
+| 8-3-1-2, 8-3-1-7, 8-3-2-2 | costs or conditions added, or a cost replaced, by other effects | — | ✅ `PermanentEffect.ExtraCost`, `ExtraCondition`, `CostInstead` for one timing of the targeted cards; `abilityNow` adds them: added costs after the printed one, added conditions checked too, and with a replaced cost the player chooses which way to pay among those they can (`payWith`) |
 | 8-3-1-3 | if any part can't be paid, none of it can | an unpayable ability isn't activated; nobody is asked if the public counts show it (DON!!, hand size, the card rested), otherwise "you may" is asked with only No, so the other player can't tell what the hand holds (C10) | ✅ `canPay` = `canPayByCounts` + `enoughInHand` (shared resources counted together); `canSayYes` |
 | 8-3-1-3-1 | a cost that becomes unpayable while being paid: pay as much as possible, and the effect after the colon doesn't happen | each cost is checked just before it's paid; one that falls short is paid as far as possible, the costs after it too, and the effect is dropped | ✅ `Effect.WithCost`; `payCost` pays as much as it can (R9, fixed) |
 | 8-3-1-4 | costs can be optional ("you may"); not paying means no effect | "you may [cost]:" asks first | ✅ `withCost` |
@@ -2400,7 +2403,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 10-2-2, 10-2-2-1 | [Activate: Main]: in the Main Phase, not in battle | listed only when conditions, cost and [Once Per Turn] allow it | ✅ `activateActions`, `usableNow` |
 | 10-2-3, 10-2-3-1, 10-2-3-1-1 | [Main] Events: Main Phase, not in battle (or when a [Trigger] says so) | `ActivateEvent` only in the Main Phase with no battle open; a [Trigger] can activate it without paying (10-2-3-1-1) | ✅ `activateEvent` (4f step 1), `Effect.ActivateThisMain` (4f step 5) |
 | 10-2-4, 10-2-4-1 | [Counter] Events: only in the opponent's Counter Step | in a battle `ActivateEvent` is the defender's; the Block Step and the Main Phase refuse a [Counter] | ✅ `battleStep`, `activateEvent` (4f step 2) |
-| 10-2-4-1-1, 10-2-4-1-2 | an effect (e.g. a [Trigger]) may activate a [Counter], only if it says "activate [Counter]" | — | ❌ not supported: [Main] can be activated this way (`ActivateThisMain`), [Counter] can't |
+| 10-2-4-1-1, 10-2-4-1-2 | an effect (e.g. a [Trigger]) may activate a [Counter], only if it says "activate [Counter]" | — | ✅ `Effect.ActivateThisCounter`, like `ActivateThisMain` (`activateTriggerEvent`); each activates only its own timing |
 | 10-2-5, 10-2-5-1 | [When Attacking]: when you declare an attack | `AttackDeclared` event | ✅ `collectTriggers` |
 | 10-2-6, 10-2-6-1 | [On Play]: when the card is played | `CharacterPlayed` event, also when played by an effect | ✅ `collectTriggers`, `placeCharacter` |
 | 10-2-7, 10-2-7-1, 10-2-8, 10-2-8-1 | [End of Your Turn] / [End of Your Opponent's Turn] | — | ✅ `EndPhase` event |

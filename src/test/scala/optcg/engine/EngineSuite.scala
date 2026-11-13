@@ -90,7 +90,9 @@ abstract class EngineSuite extends munit.FunSuite:
                                                                   Effect.May(Effect.Draw(1))))),
                  Ability(Timing.WhenAttacking, Effect.ForbidPlayer(Side.Opponents,
                    PlayerCant.PlayCards(List(Predicate.OfCategory(Category.Character), Predicate.CostAtMost(2))),
-                   Duration.ThroughOpponentsNextTurn), oncePerTurn = true)),
+                   Duration.ThroughOpponentsNextTurn), oncePerTurn = true),
+                 Ability(Timing.WhenAttacking, Effect.Negate(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true),
+                                                             Negation.All, Duration.ThisTurn))),
       10 -> List(Ability(Timing.OnOpponentsAttack, Effect.PowerMod(Target.YourLeader, 2000, Duration.ThisBattle), Nil,
                    List(Cost.RestDon(1)), oncePerTurn = true),
                  Ability(Timing.OnPlay, Effect.Move(Zone.Hand, Destination.Field(rested = false), 1, upTo = true,
@@ -112,7 +114,9 @@ abstract class EngineSuite extends munit.FunSuite:
     Map(
       3 -> List(Permanent(PermanentEffect.Power(Target.This, 1000), List(Condition.DonAtLeast(1))),
                 Permanent(PermanentEffect.Cant(Target.This, Restriction.BeKOdByEffects))),
-      1 -> List(Permanent(PermanentEffect.BasePower(Target.This, 5000), List(Condition.YourTurn))),
+      1 -> List(Permanent(PermanentEffect.BasePower(Target.This, 5000), List(Condition.YourTurn)),
+                Permanent(PermanentEffect.Negate(Target.AllMatching(CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(1)))),
+                                                 Negation.OfTiming(Timing.OnPlay)))),
       2 -> List(Permanent(PermanentEffect.Replace(Replacement(Situation.KOd(Target.This, KOCause.Any), Instead.Pay(List(Cost.TrashFromHand(1))))))),
       12 -> List(Permanent(PermanentEffect.Replace(Replacement(Situation.RemovedByOpponent(Target.This), Instead.Pay(List(Cost.RestThis)))))),
       6 -> List(Permanent(PermanentEffect.Replace(Replacement(Situation.KOd(Target.This, KOCause.Battle), Instead.SendTo(Destination.DeckBottom),
@@ -121,7 +125,11 @@ abstract class EngineSuite extends munit.FunSuite:
                  Permanent(PermanentEffect.Cant(Target.This, Restriction.BeKOdInBattle), List(Condition.OpponentsTurn))),
       9 -> List(Permanent(PermanentEffect.Power(Target.YourLeader, 1000), List(Condition.OpponentsTurn)),
                 Permanent(PermanentEffect.Power(Target.AllMatching(
-                  CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.PowerAtMost(3000)))), -1000), List(Condition.YourTurn)))
+                  CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.PowerAtMost(3000)))), -1000), List(Condition.YourTurn)),
+                Permanent(PermanentEffect.ExtraCondition(Target.AllMatching(CardFilter(Side.Opponents, Set(Kind.Character))),
+                                                         Timing.WhenAttacking, List(Condition.DonAtLeast(1)))),
+                Permanent(PermanentEffect.ExtraCost(Target.AllMatching(CardFilter(Side.Opponents, Set(Kind.Leader, Kind.Character, Kind.Stage))),
+                                                    Timing.ActivateMain, List(Cost.RestDon(1)))))
     )
   val poolKeywords: Map[Int, Set[Keyword]] =
     Map(1 -> Set(Keyword.Blocker), 3 -> Set(Keyword.Rush), 4 -> Set(Keyword.RushCharacter), 6 -> Set(Keyword.DoubleAttack),
@@ -159,7 +167,8 @@ abstract class EngineSuite extends munit.FunSuite:
     Event("E3", "Test Event 3", Set(Color.Red), cost = 3, abilities = List(
       Ability(Timing.Main, Effect.AddDon(2, rested = true)),
       Ability(Timing.Counter, Effect.All(List(Effect.PowerMod(Target.YourLeader, 2000, Duration.ThisBattle),
-                                              Effect.AddDon(1, rested = true)))))),
+                                              Effect.AddDon(1, rested = true))))),
+      trigger = Some(Effect.ActivateThisCounter)),
     Event("E4", "Test Counter", Set(Color.Red), cost = 1, abilities = List(Ability(Timing.Counter,
       Effect.PowerMod(Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = true), 3000,
                       Duration.ThisBattle))),
@@ -171,7 +180,9 @@ abstract class EngineSuite extends munit.FunSuite:
     Stage("S0", "Test Stage 0", Set(Color.Red), cost = 1, abilities = List(Ability(Timing.ActivateMain,
       Effect.PowerMod(Target.Choose(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character)), 1, upTo = true), 1000,
                       Duration.ThisTurn), Nil, List(Cost.RestThis))),
-      permanents = List(Permanent(PermanentEffect.HandCost(List(Predicate.OfCategory(Category.Event)), -1))),
+      permanents = List(Permanent(PermanentEffect.HandCost(List(Predicate.OfCategory(Category.Event)), -1)),
+                        Permanent(PermanentEffect.CostInstead(Target.AllMatching(CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character, Kind.Stage))),
+                                                              Timing.ActivateMain, List(Cost.RestDon(1))))),
       trigger = Some(Effect.PlayThis)),
     Stage("S1", "Test Stage 1", Set(Color.Red), cost = 2,
       abilities = List(Ability(Timing.OnPlay, Effect.Draw(1)),

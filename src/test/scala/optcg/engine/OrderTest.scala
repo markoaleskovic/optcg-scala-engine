@@ -55,7 +55,7 @@ class OrderTest extends EngineSuite:
     val ab = card("AB", Ability(Timing.OnPlay, Effect.KO(Target.AllMatching(CardFilter(Side.Opponents)))), draw1)
     val s = run(midGame(p1 = player(hand = List(ab)), p2 = player(board = List(inPlay("p2c", card = c)))), Action.PlayCharacter("AB"))
     val order = events(s, Action.ResolveFirst(0)).collect {
-      case CharacterKOd(_, k) => s"A K.O.s ${k.card.id}"
+      case CharacterKOd(_, k, _) => s"A K.O.s ${k.card.id}"
       case CardsDrawn(P1, _)  => "B: P1 draws"
       case CardsDrawn(P2, _)  => "C: P2 draws"
     }

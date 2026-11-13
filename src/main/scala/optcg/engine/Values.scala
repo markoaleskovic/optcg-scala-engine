@@ -102,8 +102,10 @@ def permanentsApplied(state: GameState): List[Applied] =
       source <- cardsInPlay(state, p)
       perm   <- cardAt(state, Chosen(p, source)).toList.flatMap(_.permanents)
     yield (p, source, perm)).toVector
+  // an invalid permanent effect doesn't apply (8-2-1-1)
   def applyOne(look: Lookup, p: PlayerId, source: CardRef, perm: Permanent): List[Applied] =
-    if !perm.conditions.forall(conditionMet(state, p, donGivenTo(state, p, source), _, look)) then Nil
+    if allNegated(effectChanges(look, p, source)) then Nil
+    else if !perm.conditions.forall(conditionMet(state, p, donGivenTo(state, p, source), _, look)) then Nil
     else permanentTarget(perm.effect) match
       case Some(t) => fixedTargets(state, p, source, t, look).map(c => Applied(p, source, perm.effect, Some(c)))
       case None    => List(Applied(p, source, perm.effect, None))
@@ -133,6 +135,10 @@ def permanentTarget(e: PermanentEffect): Option[Target] = e match // a match, so
   case PermanentEffect.BasePower(t, _)           => Some(t)
   case PermanentEffect.BaseCost(t, _)            => Some(t)
   case PermanentEffect.PowerPerCount(t, _, _, _) => Some(t)
+  case PermanentEffect.Negate(t, _)              => Some(t)
+  case PermanentEffect.ExtraCost(t, _, _)        => Some(t)
+  case PermanentEffect.ExtraCondition(t, _, _)   => Some(t)
+  case PermanentEffect.CostInstead(t, _, _)      => Some(t)
   case PermanentEffect.HandCost(_, _) | PermanentEffect.CounterBonus(_, _) | PermanentEffect.ExtraCounter(_, _) |
        PermanentEffect.LifeValue(_) | PermanentEffect.Replace(_) => None // a replacement names its cards in its situation
 

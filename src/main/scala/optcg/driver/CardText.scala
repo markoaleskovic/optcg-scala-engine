@@ -272,6 +272,8 @@ def showEffect(e: Effect, self: String): String = e match
   case Effect.TrashTriggerCard                => "Trash the [Trigger] card."
   case Effect.PlayThis                        => "Play this card."
   case Effect.ActivateThisMain                => "Activate this card's [Main] effect."
+  case Effect.ActivateThisCounter             => "Activate this card's [Counter] effect."
+  case Effect.Negate(target, which, until)    => s"Negate ${negatedWords(which)} of ${lowerFirst(showTarget(target, self))} ${showDuration(until)}."
   case Effect.ContinueDamage(n)               => s"Take the remaining damage ($n)."
   case Effect.AddDon(n, rested, upTo)         =>
     val many = if n == 1 then "card" else "cards"
@@ -356,6 +358,11 @@ def showReplacement(r: Replacement, self: String): String =
     case Instead.SendTo(to) => sendWords(to)
   s"If $situation, ${if r.optional then "you may " else ""}$instead instead."
 
+// "the effects", "the [On Play] effects"
+def negatedWords(which: Negation): String = which match
+  case Negation.All         => "the effects"
+  case Negation.OfTiming(t) => s"the ${showTiming(t)} effects"
+
 def sendWords(to: Destination): String = to match
   case Destination.Hand           => "return it to its owner's hand"
   case Destination.Trash          => "trash it"
@@ -385,6 +392,13 @@ def showPermanent(p: Permanent, self: String): String =
     case PermanentEffect.ExtraCounter(where, v) => s"The ${showDeckCards(where, plural = true)} in your hand have a +$v Counter."
     case PermanentEffect.LifeValue(amount)      => s"Your Life value is +$amount."
     case PermanentEffect.Replace(r)             => showReplacement(r, self)
+    case PermanentEffect.Negate(target, which)  => s"${negatedWords(which).capitalize} of ${lowerFirst(showTarget(target, self))} are negated."
+    case PermanentEffect.ExtraCost(target, t, costs) =>
+      s"The ${showTiming(t)} effects of ${lowerFirst(showTarget(target, self))} also cost ${costs.map(showCost(_, "that card")).mkString(" and ")}."
+    case PermanentEffect.ExtraCondition(target, t, conditions) =>
+      s"The ${showTiming(t)} effects of ${lowerFirst(showTarget(target, self))} only activate if ${conditions.map(showCondition).mkString(" and ")}."
+    case PermanentEffect.CostInstead(target, t, costs) =>
+      s"The ${showTiming(t)} costs of ${lowerFirst(showTarget(target, self))} may be paid by ${costs.map(showCost(_, "that card")).mkString(" and ")} instead."
   (p.conditions.filter(isBracket).map(showCondition) :+ withIfs(p.conditions, text)).mkString(" ")
 
 // The type line and attributes as printed: "Impel Down/Straw Hat Crew <Slash><Strike>".

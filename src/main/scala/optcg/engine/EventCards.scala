@@ -41,4 +41,4 @@ def activateEvent(state: GameState, player: PlayerId, cardId: String, timing: Ti
     val (id, withId) = mintInstanceId(paid)
     val ref = CardRef.Char(id)
     Outcome(withId).emit(GameEvent.EventActivated(player, e))
-      .flatMap(withCost(_, player, ref, None, ability, OnceKey(player, ref, 0)))
+      .flatMap(withCost(_, player, ref, None, AbilityNow.printed(ability), OnceKey(player, ref, 0)))

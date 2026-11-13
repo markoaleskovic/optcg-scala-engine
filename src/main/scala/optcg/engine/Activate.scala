@@ -8,25 +8,30 @@ import optcg.model.*
 // resolves. Choosing to activate is choosing to pay, so there's no "you may" question.
 // legalActions lists exactly the abilities this accepts (activateActions uses the same check).
 
+// Other effects may make it invalid, or add costs and conditions (abilityOn, 8-2, 8-3): it's checked
+// as they leave it. With several ways to pay (8-3-1-7), the player chooses among those they can pay.
+
 // The turn player's [Activate: Main] ability at `index` on `ref`, if it can be activated now
-def activatable(state: GameState, ref: CardRef, index: Int): Either[GameError, Ability] =
+def activatable(state: GameState, ref: CardRef, index: Int): Either[GameError, AbilityNow] =
   val owner = state.turn
   for
     abilities <- abilitiesOf(state, owner, ref).toRight(GameError.NoSuchAbility(ref, index))
     ability   <- abilities.lift(index).filter(_.timing == Timing.ActivateMain).toRight(GameError.NoSuchAbility(ref, index))
-    _         <- Either.cond(usableNow(state, owner, ref, index, ability), (), GameError.AbilityUnusable(ref, index))
-  yield ability
+    now       <- abilityOn(state, owner, ref, ability).toRight(GameError.AbilityUnusable(ref, index)) // invalid (8-2-1-1)
+    _         <- Either.cond(usableNow(state, owner, ref, index, now), (), GameError.AbilityUnusable(ref, index))
+  yield now
 
-def usableNow(state: GameState, owner: PlayerId, ref: CardRef, index: Int, a: Ability): Boolean =
+def usableNow(state: GameState, owner: PlayerId, ref: CardRef, index: Int, now: AbilityNow): Boolean =
   val don = donGivenTo(state, owner, ref)
-  a.conditions.forall(conditionMet(state, owner, don, _, current(state))) &&
-    !(a.oncePerTurn && state.usedOnce.contains(OnceKey(owner, ref, index))) &&
-    (a.cost.isEmpty || canPay(state, owner, Some(ref), a.cost))
+  now.ability.conditions.forall(conditionMet(state, owner, don, _, current(state))) &&
+    !(now.ability.oncePerTurn && state.usedOnce.contains(OnceKey(owner, ref, index))) &&
+    now.costs.exists(canPay(state, owner, Some(ref), _))
 
 def activateAbility(state: GameState, ref: CardRef, index: Int): Either[GameError, Outcome] =
-  activatable(state, ref, index).map { a =>
-    val once = Option.when(a.oncePerTurn)(OnceKey(state.turn, ref, index))
-    resolve(markUsed(state, once), state.turn, ref, Effect.WithCost(a.cost, a.effect))
+  activatable(state, ref, index).map { now =>
+    val once = Option.when(now.ability.oncePerTurn)(OnceKey(state.turn, ref, index))
+    val payable = now.costs.filter(canPay(state, state.turn, Some(ref), _))
+    resolve(markUsed(state, once), state.turn, ref, payWith(payable, now.ability.effect))
   }
 
 // Every [Activate: Main] ability the turn player can activate now, leader first, then board order
@@ -34,5 +39,5 @@ def activateActions(state: GameState): List[Action] =
   for
     ref      <- cardsInPlay(state, state.turn)
     (a, i)   <- abilitiesOf(state, state.turn, ref).getOrElse(Nil).zipWithIndex
-    if a.timing == Timing.ActivateMain && usableNow(state, state.turn, ref, i, a)
+    if a.timing == Timing.ActivateMain && abilityOn(state, state.turn, ref, a).exists(usableNow(state, state.turn, ref, i, _))
   yield Action.Activate(ref, i)

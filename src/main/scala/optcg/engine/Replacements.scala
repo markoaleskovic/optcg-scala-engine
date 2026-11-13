@@ -85,6 +85,7 @@ def sendFromField(state: GameState, card: Chosen, to: Destination, kod: Boolean)
   findInPlay(state.players(card.owner), card.ref) match
     case None => Outcome(state)
     case Some(c) =>
+      val changes = effectChanges(current(state), card.owner, card.ref) // as on the field, for [On K.O.]
       val left = updatePlayer(state, card.owner) { p =>
         val gone = card.ref match
           case CardRef.Char(id)  => p.copy(board = p.board.filterNot(_.instanceId == id))
@@ -94,5 +95,5 @@ def sendFromField(state: GameState, card: Chosen, to: Destination, kod: Boolean)
       }
       (c.card, card.ref) match
         case (ch: Character, CardRef.Char(id)) if kod && to == Destination.Trash =>
-          Outcome(left).emit(GameEvent.CharacterKOd(card.owner, InPlay(id, ch, c.rested, c.playedThisTurn, c.attachedDon)))
+          Outcome(left).emit(GameEvent.CharacterKOd(card.owner, InPlay(id, ch, c.rested, c.playedThisTurn, c.attachedDon), changes))
         case _ => Outcome(left).emit(GameEvent.MovedFromField(card.owner, c, to, kod))

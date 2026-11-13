@@ -166,9 +166,10 @@ def koCharacter(state: GameState, owner: PlayerId, instanceId: String): Outcome 
   state.players(owner).board.find(_.instanceId == instanceId) match
     case None => Outcome(state)
     case Some(card) =>
+      val changes = effectChanges(current(state), owner, CardRef.Char(instanceId)) // as on the field, for [On K.O.]
       val koed = updatePlayer(state, owner)(p =>
         p.copy(board = p.board.filterNot(_.instanceId == instanceId), trash = p.trash :+ card.card))
-      Outcome(koed).emit(GameEvent.CharacterKOd(owner, card))
+      Outcome(koed).emit(GameEvent.CharacterKOd(owner, card, changes))
 
 def attackWith(state: GameState, attacker: CardRef, target: CardRef): Either[GameError, Outcome] =
   for

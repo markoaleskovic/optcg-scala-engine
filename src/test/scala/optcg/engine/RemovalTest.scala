@@ -60,7 +60,7 @@ class RemovalTest extends EngineSuite:
     val defender = player(board = List(inPlay("p2a"), inPlay("p2b"), inPlay("p2c")))
     val s0 = play(Effect.KO(Target.Choose(chars(Side.Opponents), 2, upTo = true)), p2 = defender)
     val s1 = run(s0, select(P2, "p2c"))
-    assertEquals(events(s1, select(P2, "p2a")).collect { case CharacterKOd(_, c) => c.instanceId }, List("p2c", "p2a"))
+    assertEquals(events(s1, select(P2, "p2a")).collect { case CharacterKOd(_, c, _) => c.instanceId }, List("p2c", "p2a"))
 
   // --- Rest ---
 

@@ -145,6 +145,8 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
     case (q: Question.LifeCard, Action.Yes) =>
       q.card.trigger.toRight(GameError.NoTrigger).map(activateLifeTrigger(cleared, who, q, _, p.rest))
     case (q: Question.LifeCard, Action.No)  => Right(declineLifeTrigger(cleared, who, q, p.rest))
+    case (Question.ChooseOption(options), Action.ChooseOption(i)) if options.lift(i).exists(o => !canSayYes(state, who, o.effect)) =>
+      Left(GameError.CantPayCost) // a way to pay the hand can't (8-3-1-7)
     case (Question.ChooseOption(options), Action.ChooseOption(i)) =>
       options.lift(i).toRight(GameError.NoSuchOption(i)).map(o => resolveList(cleared, p.rest.copy(remaining = o.effect :: p.rest.remaining)))
     case (q: Question.ArrangeLife, Action.PlaceLife(i, onTop)) =>
@@ -168,7 +170,8 @@ def pendingActions(state: GameState, p: Pending): List[Action] =
     case q: Question.ChooseCards          => q.sel.options.map(Action.Pick(_)) ++ doneIf(q.sel)
     case Question.OrderTriggers(options)  => options.indices.toList.map(Action.ResolveFirst(_))
     case q: Question.PlaceCards           => q.remaining.indices.toList.map(Action.PlaceNext(_))
-    case Question.ChooseOption(options)   => options.indices.toList.map(Action.ChooseOption(_))
+    case Question.ChooseOption(options)   =>
+      options.indices.toList.filter(i => canSayYes(state, p.decider, options(i).effect)).map(Action.ChooseOption(_))
     case q: Question.ArrangeLife          => q.remaining.indices.toList.flatMap(i => List(Action.PlaceLife(i, true), Action.PlaceLife(i, false)))
     case q: Question.ChooseTrashToPlay    => q.candidates.map(id => Action.Select(p.decider, CardRef.Char(id)))
     case q: Question.ReturnDon            => q.options.map(Action.ReturnDon(_))

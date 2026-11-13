@@ -94,6 +94,9 @@ enum Effect:
   // trashed ("unless otherwise specified"). Elsewhere they do nothing.
   case PlayThis         // "Play this card": a Character to the field, a Stage to the Stage area, without paying
   case ActivateThisMain // "Activate this card's [Main] effect": an Event's [Main], without paying its cost (10-2-3-1-1)
+  case ActivateThisCounter // "Activate this card's [Counter] effect" (10-2-4-1-1); nothing else activates a [Counter] (10-2-4-1-2)
+  // "Negate the effects of up to 1 of your opponent's Characters during this turn" (8-2-1-1)
+  case Negate(target: Target, which: Negation, until: Duration)
   // Choose cards in a hand or trash and move them: "Trash 1 card from your hand", "Add up to 1
   // {Navy} type card from your trash to your hand", "Place 1 card from your hand at the bottom of
   // your deck". `whose` hand or trash, seen from the controller.
@@ -104,7 +107,7 @@ enum Effect:
 // ChooseTargets) can only get these, and its matches cover exactly these cases.
 type TargetedEffect = Effect.PowerMod | Effect.KO | Effect.Rest | Effect.ReturnToHand | Effect.Gain | Effect.Forbid |
                       Effect.SetActive | Effect.GiveDon | Effect.CostMod | Effect.SetBasePower | Effect.SetBaseCost |
-                      Effect.SetPowerToZero | Effect.PowerPerCount
+                      Effect.SetPowerToZero | Effect.PowerPerCount | Effect.Negate
 
 // What a targeted effect applies to (each of the four holds its own Target)
 def targetOf(e: TargetedEffect): Target = e match
@@ -121,6 +124,7 @@ def targetOf(e: TargetedEffect): Target = e match
   case Effect.SetBaseCost(target, _, _)  => target
   case Effect.SetPowerToZero(target, _)  => target
   case Effect.PowerPerCount(target, _, _, _, _) => target
+  case Effect.Negate(target, _, _)       => target
 
 // How long a targeted effect lasts, for those that last
 def durationOf(e: TargetedEffect): Option[Duration] = e match
@@ -132,6 +136,7 @@ def durationOf(e: TargetedEffect): Option[Duration] = e match
   case Effect.SetBaseCost(_, _, d)  => Some(d)
   case Effect.SetPowerToZero(_, d)  => Some(d)
   case Effect.PowerPerCount(_, _, _, _, d) => Some(d)
+  case Effect.Negate(_, _, d)              => Some(d)
   case Effect.KO(_) | Effect.Rest(_) | Effect.ReturnToHand(_) | Effect.SetActive(_) | Effect.GiveDon(_, _, _) => None
 
 // The "reveal up to N ... and add them to your hand" part of a search. Always "up to": a player
@@ -216,13 +221,33 @@ enum PermanentEffect:
   case ExtraCounter(where: List[Predicate], value: Int)    // "... in your hand have a +2000 Counter": the highest counter applies
   case LifeValue(amount: Int)                              // "your Life value is +1": greater than printed, never less
   case Replace(r: Replacement)                             // a replacement effect (8-1-3-4), available while it's valid
+  // Effects on other effects (8-2, 8-3): on the targeted cards' own effects; `timing` picks which abilities.
+  // Added costs and conditions become part of those abilities: paid and checked by that card's player.
+  case Negate(target: Target, which: Negation)                  // "... have their effects negated" (8-2-1-1)
+  // (`optcg.model.Cost`: inside this enum, `Cost` is the cost-change case above)
+  case ExtraCost(target: Target, timing: Timing, costs: List[optcg.model.Cost])   // an activation cost added (8-3-1-2)
+  case ExtraCondition(target: Target, timing: Timing, conditions: List[Condition]) // a condition added (8-3-2-2)
+  case CostInstead(target: Target, timing: Timing, costs: List[optcg.model.Cost]) // "may be paid with ... instead" (8-3-1-7)
 
 case class Permanent(effect: PermanentEffect, conditions: List[Condition] = Nil)
+
+// Which of a card's own effects are invalid (8-2-1-1): all of them (its abilities, permanent effects
+// and keywords), or only its abilities with one timing ("[On Play] effects are negated")
+enum Negation:
+  case All
+  case OfTiming(timing: Timing)
+
+// What other effects do to one card's own effects right now (8-2, 8-3): read once (effectChanges), so
+// every activation and every permanent effect sees the same. For a K.O.'d card it's kept as it was on
+// the field, which is where [On K.O.] activates (10-2-17-1).
+case class EffectChanges(negated: List[Negation] = Nil, addedCosts: List[(Timing, List[Cost])] = Nil,
+                         addedConditions: List[(Timing, List[Condition])] = Nil,
+                         replacedCosts: List[(Timing, List[Cost])] = Nil)
 
 // Where a triggered ability comes from
 enum TriggerSource:
   case InPlay(ref: CardRef) // must still be in play when it activates (8-1-3-1-3)
-  case KOd(card: CardInPlay) // [On K.O.]: activated on the field with this snapshot, resolves from the trash (10-2-17-1)
+  case KOd(card: CardInPlay, changes: EffectChanges) // [On K.O.]: activated on the field with this snapshot, resolves from the trash (10-2-17-1)
   case Delayed(ref: CardRef) // a delayed effect (Effect.Later) from this card; it happens even if the card left
 
 // A replacement effect (8-1-3-4, "instead"): when `when` would happen, `instead` happens instead.
