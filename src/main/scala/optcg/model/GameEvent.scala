@@ -10,6 +10,7 @@ enum GameEvent:
   case AttackDeclared(player: PlayerId, attacker: CardRef, target: CardRef) // refs from each side's view
   case Blocked(player: PlayerId, instanceId: String)
   // the card as it was on the field, and what other effects did to its effects there (10-2-17-1)
+  case InfiniteLoop // a loop no player can stop: the game is a draw (11-1-1-1)
   case CharacterKOd(owner: PlayerId, card: CardInPlay, changes: EffectChanges = EffectChanges())
   // a replacement effect sent a card from the field somewhere else (8-1-3-4): `kod` if it was a K.O.
   // (still K.O.'d, 10-2-1, but [On K.O.] doesn't activate outside the open trash, 8-4-5). It was in play,

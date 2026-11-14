@@ -126,7 +126,7 @@ def playCards(state: GameState, owner: PlayerId, from: Zone, cards: List[Charact
     case card :: more =>
       val board = state.players(owner).board
       if board.size < 5 then playOne(state, owner, from, card, rested, None).flatMap(playCards(_, owner, from, more, rested, rest))
-      else ask(state, owner, Question.ChooseTrashToPlay(card, from, rested, board.map(_.instanceId), more), rest)
+      else ask(state, owner, Question.ChooseTrashToPlay(card, from, rested, board.map(c => CardRef.Char(c.instanceId)), more), rest)
 
 // Take `card` out of its zone and play it, trashing `replacing` first if the board was full
 def playOne(state: GameState, owner: PlayerId, from: Zone, card: Character, rested: Boolean,

@@ -2114,6 +2114,7 @@ enum PendingView:
 | 8-3-1-2, 8-3-1-7, 8-3-2-2 | costs or conditions added, or a cost replaced, by other effects | — |
 | 8-4-5 | auto effects on a card moving to an area only activate if that area is open | matters once there are "when a card is trashed"-style timings |
 | 10-2-4-1-1, 10-2-4-1-2 | an effect (e.g. a [Trigger]) may activate a [Counter], only if it says "activate [Counter]" | — |
+| 11-1 to 11-1-1-3 | infinite loops | a loop must end or be declared |
 
 The order follows the dependencies: durations (3) come before the timings that end them (4), statuses before the effects that set them, and replacement effects (9) and effects on effects (10) last, since they act on everything before them.
 
@@ -2159,10 +2160,10 @@ Every numbered rule of the Comprehensive Rules v1.2.1, by chapter (see [Rule ref
 
 | Mark | Meaning | Rows |
 |---|---|---:|
-| ✅ | implemented | 209 |
+| ✅ | implemented | 210 |
 | ⚠️ | partly implemented or simplified (the cell says what's missing) | 0 |
 | ⏳ | planned (the cell says when) | 0 |
-| ❌ | not implemented and not planned yet | 1 |
+| ❌ | not implemented and not planned yet | 0 |
 | ➖ | nothing to implement: a heading, a definition, or something that doesn't affect play | 7 |
 
 Tests name the rule they check in most cases (`grep -rn "7-1-2-1" src/test` finds them); the basic setup, turn and combat rules are covered by `SetupTest`, `TurnTest`, `DonTest`, `CombatTest` and `DeckTest` without always citing the number.
@@ -2434,7 +2435,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 
 | Rule | Says | What it means for the engine | Implemented? |
 |---|---|---|---|
-| 11-1 to 11-1-1-3 | infinite loops | a loop must end or be declared | ❌ not handled; random-game tests cap the number of steps |
+| 11-1 to 11-1-1-3 | infinite loops | a loop must end or be declared | ✅ `positionOf` compares states with instance ids renamed in order (`model/Ids.scala`, derived from each type's shape); every decision this turn is kept (`GameState.loops`): from a position seen before, a choice leading where it led before isn't legal unless every choice does (11-1-1-2), compared as the deciding player sees it (C10); each player stops a loop at their own decisions, the fewer of the two (11-1-1-3); a position reached again through forced decisions only, or a step whose auto effects come back to the same position with no decision, is a draw (11-1-1-1, `GameEvent.InfiniteLoop`) |
 | 11-2, 11-2-1 | a card moved from one secret area to another is revealed | a deck card going to the hand is shown | ✅ `RevealedToHand` event |
 | 11-2-2 | a card revealed by an effect or cost is unrevealed again afterwards | — | ✅ a view shows a revealed card only in its event; afterwards the hand is only counted |
 | 11-3, 11-3-1 | looking at secret cards is for the effect's player only | the other player's view of a search shows only how many cards | ✅ `LookedAtTop` names the player; `SecretQuestion.Search` only the count |

@@ -4,12 +4,24 @@ import optcg.model.*
 
 // The engine's entry point: the new state plus everything that happened, in order.
 // For a GUI, network server or AI. Events are never kept in the state.
+// A choice that would restart an infinite loop isn't accepted, and every decision is kept to find
+// loops no player can stop (11-1, Loops.scala).
 def stepWithEvents(state: GameState, action: Action): Either[GameError, Outcome] =
   if isOver(state) then Left(GameError.GameOver)
-  else applyAction(state, action).map { o =>
+  else for
+    o <- playStep(state, action)
+    legal = legalActions(state)
+    // accepted, but one the loop rule leaves out
+    _ <- Either.cond(legal.contains(action) || isConcede(action) || !gameActions(state).contains(action), (), GameError.RestartsLoop)
+  yield recordDecision(state, legal, o)
+
+// One action and everything it causes, up to the next decision
+def playStep(state: GameState, action: Action): Either[GameError, Outcome] =
+  applyAction(state, action).map { o =>
     // rule processing first, so a player who has already lost triggers nothing (9-1-2)
     runUntilDecision(o.map(checkDefeat)).map(dropStaleModifiers).map(checkDefeat)
   }
+
 
 // After an action: resolve the auto effects it caused, then, if the game is at a point that
 // moves on by itself (see `proceed`), take that rules step and resolve what it caused, and so
@@ -136,7 +148,7 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
       pick(q.sel, i, GameError.NoSuchOption(i))(s => q.copy(sel = s))(finishMove(cleared, q.owner, q.from, q.to, q.cards, _, p.rest))
     case (q: Question.ChooseCards, Action.DoneSelecting) =>
       done(q.sel)(finishMove(cleared, q.owner, q.from, q.to, q.cards, _, p.rest))
-    case (q: Question.ChooseTrashToPlay, Action.Select(owner, CardRef.Char(id))) if owner == who && q.candidates.contains(id) =>
+    case (q: Question.ChooseTrashToPlay, Action.Select(owner, ref @ CardRef.Char(id))) if owner == who && q.candidates.contains(ref) =>
       Right(playOne(cleared, who, q.from, q.card, q.rested, Some(id)).flatMap(playCards(_, who, q.from, q.toPlay, q.rested, p.rest)))
     case (_: Question.ChooseTrashToPlay, Action.Select(owner, ref)) => Left(GameError.IllegalSelection(owner, ref))
     case (q: Question.ReturnDon, Action.ReturnDon(from)) =>
@@ -173,7 +185,7 @@ def pendingActions(state: GameState, p: Pending): List[Action] =
     case Question.ChooseOption(options)   =>
       options.indices.toList.filter(i => canSayYes(state, p.decider, options(i).effect)).map(Action.ChooseOption(_))
     case q: Question.ArrangeLife          => q.remaining.indices.toList.flatMap(i => List(Action.PlaceLife(i, true), Action.PlaceLife(i, false)))
-    case q: Question.ChooseTrashToPlay    => q.candidates.map(id => Action.Select(p.decider, CardRef.Char(id)))
+    case q: Question.ChooseTrashToPlay    => q.candidates.map(Action.Select(p.decider, _))
     case q: Question.ReturnDon            => q.options.map(Action.ReturnDon(_))
 
 // The defender's choices, by battle step (7-1-2 Block, 7-1-3 Counter)
@@ -196,7 +208,7 @@ def checkDefeat(state: GameState): GameState =
 
 def legalActions(state: GameState): List[Action] =
   if isOver(state) then Nil
-  else gameActions(state) :+ Action.Concede(actingPlayer(state))
+  else loopAllowed(state, gameActions(state) :+ Action.Concede(actingPlayer(state))) // 11-1-1-2
 
 // What the acting player may do besides conceding
 def gameActions(state: GameState): List[Action] =

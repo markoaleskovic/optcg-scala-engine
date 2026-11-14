@@ -102,7 +102,7 @@ def collectTriggers(state: GameState, events: List[GameEvent]): List[Trigger] =
          GameEvent.DeckShuffled(_) | GameEvent.Conceded(_) | GameEvent.CardSetActive(_, _) |
          GameEvent.DonGiven(_, _, _) | GameEvent.DonSetActive(_, _) | GameEvent.LookedAtLife(_, _, _) |
          GameEvent.LifeArranged(_, _, _) | GameEvent.MovedFromField(_, _, _, _) | // 8-4-5: no [On K.O.] outside the trash
-         GameEvent.TriggerCardTrashed(_, _) => Nil
+         GameEvent.TriggerCardTrashed(_, _) | GameEvent.InfiniteLoop => Nil
   }
   // a [Once Per Turn] ability already used this turn can't activate (10-2-13-3), so it isn't
   // queued at all: otherwise a player could be asked to order effects that can't happen.
@@ -148,10 +148,17 @@ def activateFromGroup(state: GameState, group: TriggerGroup, t: Trigger, rest: L
 // empty or an effect waits for a decision (8-4-4). Every event (the original ones and those
 // from resolving) is returned in order. A pending decision leaves the rest of the queue in the
 // state; the next step continues it.
+// Auto effects that keep causing each other with no decision would never stop: once a step has
+// resolved `loopWatch` of them, each position is kept, and coming back to one is a loop no player can
+// stop, a draw (11-1-1-1). Below that nothing is kept: no ordinary step resolves that many.
+val loopWatch = 50
+
 def resolveTriggers(o: Outcome): Outcome =
   @annotation.tailrec
-  def drain(state: GameState, events: List[GameEvent]): Outcome =
-    if isOver(state) then Outcome(state.copy(queue = Nil, pending = None), events) // nothing resolves after the game ends
+  def drain(state: GameState, events: List[GameEvent], resolved: Int = 0, seen: Set[GameState] = Set.empty): Outcome =
+    lazy val here = positionOf(state)
+    if resolved > loopWatch && seen.contains(here) then Outcome(endlessLoop(state), events :+ GameEvent.InfiniteLoop)
+    else if isOver(state) then Outcome(state.copy(queue = Nil, pending = None), events) // nothing resolves after the game ends
     else if state.pending.isDefined then Outcome(state, events)                   // wait for the decision
     else state.queue match
       case Nil => Outcome(state, events)
@@ -160,10 +167,10 @@ def resolveTriggers(o: Outcome): Outcome =
         Outcome(asking(state, group.controller, Question.OrderTriggers(group.triggers),
                        Continuation(group.controller, CardRef.Leader, Nil)), events)
       case group :: rest =>
-        val resolved = group.triggers match
+        val o = group.triggers match
           case t :: _ => activateFromGroup(state, group, t, rest)
           case Nil    => Outcome(state.copy(queue = rest))
-        drain(enqueue(resolved.state, resolved.events), events ++ resolved.events)
+        drain(enqueue(o.state, o.events), events ++ o.events, resolved + 1, if resolved > loopWatch then seen + here else seen)
   drain(enqueue(o.state, o.events), o.events)
 
 // 8-4-1: an auto effect activates only if its source is still in play (8-1-3-1-3), it's still valid

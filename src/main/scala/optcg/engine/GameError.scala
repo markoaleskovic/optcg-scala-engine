@@ -3,6 +3,7 @@ package optcg.engine
 import optcg.model.*
 
 enum GameError:
+  case RestartsLoop // from exactly the same state, the same choice again would restart a loop (11-1-1-2)
   case WrongPhase(expected: Phase, actual: Phase)
   case CardNotInHand(cardId: String)
   case NotEnoughDon(need: Int, have: Int)

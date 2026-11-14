@@ -83,18 +83,24 @@ enum SecretQuestion:
   case LifeCard(remaining: Int)                // a life card, with a [Trigger] or not (C10); `remaining` damage follows
   // playing `card` on a full board: which Character to trash first (3-7-6-1). `card` is being played,
   // so it's open; the `stillToPlay` cards chosen with it are still in the hand
-  case ChooseTrashToPlay(card: Character, candidates: List[String], stillToPlay: Int)
+  case ChooseTrashToPlay(card: Character, candidates: List[CardRef], stillToPlay: Int)
   case ArrangeLife(owner: PlayerId, remaining: Int) // looking at Life cards: which ones is secret (11-3-1)
 
 // The view of `state` for `viewer`. Both GameState and Player are taken apart field by field, so a
 // new field doesn't compile until someone decides whether players may see it.
 def viewFor(state: GameState, viewer: PlayerId): PlayerView =
+  sightFor(state, viewer).copy(legal = legalActionsFor(state, viewer))
+
+// The same without `legal`: what the player sees of the game itself. The loop rule compares these
+// (11-1-1-2, Loops.scala), and `legal` depends on it.
+def sightFor(state: GameState, viewer: PlayerId): PlayerView =
   val GameState(players, turn, phase, turnCount,
                 _, // nextInstanceId: the engine's counter for new instance ids
                 result,
                 _, // seed: hidden from both, it would predict every later shuffle
                 battle, pregame, modifiers, queue,
-                pending, usedOnce, restrictions, delayed) = state
+                pending, usedOnce, restrictions, delayed,
+                _) = state // loops: past positions, hands and decks included; what they mean is in legal
   def side(owner: PlayerId, p: Player): SideView =
     val Player(leader, hand, deck, life, board, don, activeDon, trash, stage, resolving) = p
     SideView(leader,
@@ -115,7 +121,7 @@ def viewFor(state: GameState, viewer: PlayerId): PlayerView =
   }
   PlayerView(viewer, players.map((id, p) => id -> side(id, p)), turn, phase, turnCount, result, openPregame,
              battle, modifiers, queue, usedOnce, restrictions, delayed, acting, pending.map(pendingFor(_, viewer)),
-             legal = legalActionsFor(state, viewer))
+             legal = Nil)
 
 def pendingFor(p: Pending, viewer: PlayerId): PendingView =
   if viewer == p.decider then PendingView.Open(p)

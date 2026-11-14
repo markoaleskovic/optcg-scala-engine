@@ -52,7 +52,7 @@ enum Question:
   // the decider's board is full and they're playing `card` (still in its zone `from`): which of
   // their Characters (`candidates`, their whole board) to trash first (3-7-6-1). `toPlay` are the
   // chosen cards still to play after it.
-  case ChooseTrashToPlay(card: Character, from: Zone, rested: Boolean, candidates: List[String], toPlay: List[Character])
+  case ChooseTrashToPlay(card: Character, from: Zone, rested: Boolean, candidates: List[CardRef], toPlay: List[Character])
   // DON!! −X: `remaining` DON!! still to return; `options` are where the decider has DON!! (8-3-1-6)
   case ReturnDon(remaining: Int, options: List[DonSource])
   // damage reached `card`, the decider's top life card. Yes (only if it has a [Trigger]): reveal it

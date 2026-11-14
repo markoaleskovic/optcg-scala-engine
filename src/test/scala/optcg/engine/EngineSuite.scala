@@ -24,7 +24,9 @@ abstract class EngineSuite extends munit.FunSuite:
                    CardFilter(Side.Yours, Set(Kind.Character)), 1, upTo = false)))),
                  Ability(Timing.OnPlay, Effect.CostMod(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true),
                                                        -2, Duration.ThroughOpponentsNextTurn))),
-      12 -> List(Ability(Timing.ActivateMain, Effect.Move(Zone.Trash, Destination.Hand, 1, upTo = true), Nil,
+      // T12 can rest itself and set itself active again: a loop its player can stop (11-1-1-2)
+      12 -> List(Ability(Timing.ActivateMain, Effect.SetActive(Target.This), Nil, List(Cost.RestThis)),
+                 Ability(Timing.ActivateMain, Effect.Move(Zone.Trash, Destination.Hand, 1, upTo = true), Nil,
                    List(Cost.DonMinus(1))),
                  Ability(Timing.EndOfOpponentsTurn, Effect.May(Effect.PowerMod(Target.YourLeader, 1000, Duration.ThisTurn))),
                  Ability(Timing.EndOfOpponentsTurn, Effect.Move(Zone.Trash, Destination.Hand, 1, upTo = true,

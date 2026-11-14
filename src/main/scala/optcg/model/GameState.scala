@@ -16,8 +16,13 @@ case class GameState (
   pending: Option[Pending] = None, // Some = an effect is waiting for a player's decision (8-4-4)
   usedOnce: Set[OnceKey] = Set.empty, // [Once Per Turn] abilities used this turn (10-2-13); cleared each turn
   restrictions: List[PlayerRestriction] = Nil, // "can't" effects on a player rather than a card (4-7-2)
-  delayed: List[Delayed] = Nil // "at the end of this battle / turn" effects waiting for their moment
+  delayed: List[Delayed] = Nil, // "at the end of this battle / turn" effects waiting for their moment
+  loops: List[LoopStep] = Nil   // this turn's decisions, to find infinite loops (11-1, engine/Loops.scala)
   )
+
+// One decision: the position it was made in and the one it led to (positions as engine/Loops.scala
+// compares them), and whether it was forced: the player had only one choice
+case class LoopStep(from: GameState, to: GameState, forced: Boolean)
 
 // How long a continuous effect lasts, as card text says it: relative to the effect's controller.
 // When the effect is applied it becomes an Expiry, a fixed point in the game.
