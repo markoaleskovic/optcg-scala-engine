@@ -16,7 +16,7 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | about 4700 lines of engine, driver and catalog code, about 6200 lines of tests (652 tests), plus about 850 lines for the rule list behind the README's rule tables (`optcg.docs`) |
+| Size | about 4700 lines of engine, driver and catalog code, about 6400 lines of tests (669 tests), plus about 850 lines for the rule list behind the README's rule tables (`optcg.docs`) |
 | Status | **Phases 0–6 done.** The vanilla game (Phases 0–3); keywords, abilities, choices, costs, every card category, the card catalog and deck lists (Phase 4, 4a–4g); per-player views that show each player only what the rules let them see (Phase 5); and every rule of the Comprehensive Rules v1.2.1 with the card-effect families real cards need (Phase 6): every row of the [rule list](#all-rules) is ✅ or ➖. Next: the API that serves GUIs, AIs and other clients (see [Beyond Phase 6](#beyond-phase-6)). |
 
 ```mermaid
@@ -56,6 +56,8 @@ scala-cli run . -- 7 decks/mine.txt decks/theirs.txt   # P1's deck, then P2's
 scala-cli test .          # run the test suite
 scala-cli run . --main-class optcg.docs.regenTables   # rewrite the README's rule tables from Rules.scala
 ```
+
+For many games in a row (bots, training), start them with `Setup.newGame(deck1, deck2, seed, cacheValues = true)`: about seven times faster, with the same results (see [Speed](#speed)).
 
 The driver prints the board and a numbered list of every legal action. Type a number to choose an action, or `q` (or Ctrl-D) to quit. The game opens with setup: the coin-flip winner picks going first or second, then each player keeps or mulligans their hand. During setup the prompt is the deciding player's. During a battle, the prompt and the hand shown switch to the defender. Cards show their text under them (e.g. `[On Play] Draw 1 card.`), and after each action the driver prints a short log of what happened, built from the engine's events (`· P1 plays Navigator [c7]`, `· P1 draws 1 card`). When an effect needs a decision, a `DECISION for P…` line explains it and the numbered options are the answers: yes/no, which card to choose (from either side, with its owner), or which of your simultaneous effects resolves first. The prompt switches to whoever must decide. At the end, the driver prints the seed and the full action history, which together reproduce the game exactly.
 
@@ -162,7 +164,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 
 | Package | File | Contents |
 |---|---|---|
-| `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`; every card has `abilities`, `permanents`, `trigger`, `keywords`, `attributes`, `deckRules`, `identityText`, empty for kinds without them), `DeckRule`, `IdentityText`, `Keyword`, `DeckCard` (union type), `Deck`, `InPlay[C]` (a card in play; `CardInPlay` and `StageInPlay` are names for it), `CardRef` (`Leader`, `Char`, `Stage`) |
+| `optcg.model` | `Card.scala` | `Card` (sealed: `Leader`, `Character`, `Event`, `Stage`; every card has `abilities`, `permanents`, `trigger`, `keywords`, `attributes`, `deckRules`, `identityText`, empty for kinds without them), `DeckRule`, `IdentityText`, `Keyword`, `DeckCard` (union type), `Deck`, `InstanceId` (an opaque type: the identity of a card in play, so a card number can't be passed for one), `InPlay[C]` (a card in play; `CardInPlay` and `StageInPlay` are names for it), `CardRef` (`Leader`, `Char`, `Stage`) |
 | | `Enums.scala` | `Color`, `Phase`, `PlayerId`, `GameResult` |
 | | `GameState.scala` | `GameState`, `LoopStep` (one decision, for the loop rule), `Duration` and `Expiry`, `Modifier` and `Change` (continuous effects on a card), `Restriction`, `PlayerRestriction` and `PlayerCant`, `Battle`, `BattleStep`, `Pregame` |
 | | `Filter.scala` | `CardFilter` (side, kinds, predicates), `Side`, `Kind`, `Predicate`, `Chosen` (a card in play with its owner) |
@@ -171,13 +173,13 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `Ability.scala` | abilities as data: `Timing`, `Effect`, `TargetedEffect` (union type) with `targetOf` and `durationOf`, `Target`, `Zone`, `Destination`, `Placement`, `Take`, `Condition`, `Cost`, `Ability`, `OnceKey`, `PermanentEffect`, `Permanent`, `Count`, `ChoiceOption` and `Choose` (choices), `Moment` and `Delayed` (delayed effects), `Replacement`, `Situation`, `KOCause`, `Instead`, `Happening`, `ReplacementKey` (replacement effects), `Negation` and `EffectChanges` (effects on effects), `TriggerSource`, `Trigger`, `TriggerGroup` |
 | | `GameEvent.scala` | `GameEvent`: what happened in a step, returned to the caller, never stored |
 | | `Player.scala` | `Player`: the Leader as an `InPlay[Leader]`, zones, board, Stage, DON!! counts, the [Trigger] card in no area; `InLife` (a Life card, face-up or down); `CardsInPlay` (the Leader, board and Stage, shared with `SideView` so a card is looked up the same way in both) |
-| | `Ids.scala` | `Ids[A]`: a value's instance ids and renaming them, derived from each type's shape (`Mirror`), so states can be compared as the same game (11-1-1-2) |
-| `optcg.engine` | `Engine.scala` | the entry point and dispatch: `stepWithEvents` (with the loop rule), `playStep`, `step`, `runUntilDecision`, `proceed`, `applyAction`, `concede`, `mainStep`, `battleStep`, `pendingStep` / `pendingActions`, `actionKind` / `wrongMoment`, `legalActions` / `gameActions` / `legalActionsFor`, `actingPlayer`, `checkDefeat`, `isOver` |
+| | `Ids.scala` | `Ids[A]`: a value's instance ids and renaming them. The one hand-written instance is for `InstanceId`; every other type is derived from its shape (`Mirror`), so states can be compared as the same game (11-1-1-2) |
+| `optcg.engine` | `Engine.scala` | the entry point and dispatch: `stepWithEvents` (with the loop rule), `playStep`, `step`, `runUntilDecision`, `proceed`, `applyAction`, `concede`, `mainStep`, `battleStep`, `pendingStep` / `pendingActions`, `actionKind` / `wrongMoment`, `legalActions` / `allActions` / `gameActions` / `legalActionsFor`, `actingPlayer`, `checkDefeat`, `isOver` |
 | | `View.scala` | per-player views (C10): `Cards` (`Shown` / `Hidden`), `SideView`, `PlayerView`, `PendingView`, `SecretQuestion`; `viewFor`, `sightFor` (the view without `legal`), `pendingFor`, `secretPart` |
 | | `Battle.scala` | battles (7-1): `attackWith`, `attackers`, `targetsFor`, `endAttackStep`, `blockers` / `block`, `counterActions` / `playCounter`, `resolveBattle`, `damageLeader`, `koCharacter`, `endBattle` |
 | | `Play.scala` | Main Phase plays: `payFromHand` (shared by Characters, Stages and Events), `playCharacter` / `placeCharacter` / `playActions`, giving DON!! (`attachDon`, `donActions`) |
 | | `Power.scala` | `powerOf`, `permanentsOn`, `keywordsOf` / `hasKeyword`, `cant`; modifiers (`addModifier`, `changesOn`, `modifierTotal`, `expire`, `dropStaleModifiers`) and durations (`expiryOf`, `nextTurnOf`) |
-| | `Values.scala` | changeable values in one place: `Facts`, `holds` / `cardHolds` / `handCardHolds`, `Lookup` (power, cost and their base), `permanentsApplied` (the 8-1-3-3-5 order), `current`, `handCostOf`, `counterOf`, `lifeValueOf`, `countOf` / `perCount` |
+| | `Values.scala` | changeable values in one place: `Facts`, `holds` / `cardHolds` / `handCardHolds`, `Lookup` (power, cost and their base), `permanentsApplied` (the 8-1-3-3-5 order), `current` (kept for the last state when `GameState.cacheValues` is on), `handCostOf`, `counterOf`, `lifeValueOf`, `countOf` / `perCount` |
 | | `State.scala` | reading and changing the state: `updatePlayer` / `updateActive` / `updateOpponent`, `opponent`, the one card-in-play lookup and update (`findInPlay`, `updateInPlay`, `allInPlay`, `cardAt`, `isRested`, `rest`), `ownCards`, `mintInstanceId`, `removeFirst` |
 | | `Phases.scala` | `enterPhase` (turn structure), `finishTurn` (rest of the End Phase), `isFirstTurn` |
 | | `Setup.scala` | `shuffle`, `flip`, `draw`, `Setup.newGame` |
@@ -190,7 +192,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `LifeTriggers.scala` | damage one life card at a time and [Trigger]: `takeLife`, `activateLifeTrigger`, `declineLifeTrigger`, `trashTriggerCard`, `playTriggerCard`, `activateTriggerEvent` ("activate this card's [Main] / [Counter]") |
 | | `Replacements.scala` | replacement effects (8-1-3-4): `happen` (every K.O. and return goes through it), `replacementsFor`, `covers`, `possible`, `applied`, `sendFromField` |
 | | `EffectsOnEffects.scala` | effects on effects (8-2, 8-3): `effectChanges` (read once), `abilityNow` / `abilityOn` (applied once), `AbilityNow`, `negates` / `allNegated`, `payWith` |
-| | `Loops.scala` | infinite loops (11-1): `positionOf`, `loopAllowed`, `glance`, `recordDecision`, `endlessLoop` |
+| | `Loops.scala` | infinite loops (11-1): `positionOf`, `loopChoices` / `loopAllowed` (`LoopChoices`: what's allowed, and whether it's forced), `glance`, `recordDecision`, `endlessLoop` |
 | | `StageCards.scala` | Stage cards: `stageActions`, `playStage`, `placeStage` |
 | | `EventCards.scala` | Event cards: `eventAbility`, `eventActions`, `payEvent`, `activateEvent` |
 | | `Activate.scala` | [Activate: Main]: `activatable`, `usableNow`, `activateAbility`, `activateActions` |
@@ -199,7 +201,7 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `DeckRules.scala` | `DeckError`, `deckErrors`, `ValidDeck` (deck construction, 5-1-2) |
 | | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
 | | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `PlayStage(cardId)`, `Attack`, `AttachDon`, `Activate(ref, index)`, `ActivateEvent(cardId)`, `Counter(cardId, target)`, `Block(instanceId)`, `NoBlock`, `NoCounter`, `Yes`, `No`, `Select(owner, ref)`, `DoneSelecting`, `ResolveFirst(index)`, `Pick(index)`, `PlaceNext(index)`, `ReturnDon(from)`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
-| | `GameError.scala` | `GameError` enum |
+| | `GameError.scala` | `GameError` enum; `NotLegal` is `step` refusing what `legalActions` doesn't list |
 | `optcg.driver` | `Main.scala`, `DeckFiles.scala`, `Render.scala`, `CardText.scala` | text driver with an event log and card text built from ability data, everything rendered from a `PlayerView` (`screenFor`: the acting player's), with a pass screen between players in hot seat; `DeckFiles`: the command line (`[seed] [deck] [deck]`), reading deck files through the catalog, and a readable message for every deck, deck-list and catalog problem |
 | `optcg.cards` | `Catalog.scala`, `ExampleSet.scala`, `Sets.scala`, `DeckList.scala` | the card catalog (4g): `CardSet`, `Catalog` (built only through `Catalog.from`, which reports malformed and duplicate card numbers; `find` by card number), the example set (the sample deck's original cards), and `Sets.all`, the sets the catalog is built from; `DeckList`: `parse` (simulator text through the catalog), `load` (then `ValidDeck`), `write` |
 | `decks/` | `sample-red.txt` | deck lists in the simulator's format |
@@ -228,6 +230,7 @@ classDiagram
     restrictions: List~PlayerRestriction~
     delayed: List~Delayed~
     loops: List~LoopStep~
+    cacheValues: Boolean
   }
   class LoopStep {
     from: GameState
@@ -289,7 +292,7 @@ classDiagram
     Mulligan(decider)
   }
   class InPlay~C~ {
-    instanceId: String
+    instanceId: InstanceId
     card: C
     rested: Boolean
     playedThisTurn: Boolean
@@ -476,12 +479,13 @@ classDiagram
 Notes on the model:
 
 - **DON!! is stored as counts, not cards.** `don` is how many DON!! the player has in play, and `activeDon` is how many are still unspent this turn. DON!! attached to cards is held in each card's `InPlay.attachedDon` (the Leader's included). The DON!! deck is implicit: `leader.card.maxDon - don`. Attached DON!! goes back automatically because Refresh sets `activeDon = don` and clears the attachments.
-- **Only cards on the board have identity.** A card played from hand gets a unique `instanceId` (`"c0"`, `"c1"`, …) minted from `nextInstanceId`. Cards in hand, deck, life and trash are plain card definitions, and actions refer to them by card id (`PlayCharacter("SCOUT")`).
+- **Only cards on the board have identity.** A card played from hand gets a unique `instanceId` (`c0`, `c1`, …; an `InstanceId`, its own type, so it can't be mixed up with a card number, which is a `String`) minted from `nextInstanceId`. Cards in hand, deck, life and trash are plain card definitions, and actions refer to them by card id (`PlayCharacter("SCOUT")`).
 - **`CardRef`** refers to a card in play from a player's point of view: their `Leader`, or a `Char(instanceId)`. Which player is meant comes from context (the turn player or their opponent).
 - **`turnCount`** counts both players' turns. Turn 1 is the first player's first turn, turn 2 is the second player's first turn, and attacks are allowed from turn 3. Either P1 or P2 can be the first player.
 - **Life order:** `life.head` is the top life card, the one damage takes first. Life is dealt so that the top card of the deck ends up at the bottom (5-2-1-7).
 - **Views:** `GameState` holds everything, hands and deck order included. What leaves the engine for a player is a `PlayerView` (see [Per-player views](#per-player-views)).
 - **`loops`** holds this turn's decisions as positions: states with instance ids renamed by where they first appear (`positionOf`), so a loop shows as the same position coming back (11-1). Views never show it.
+- **`cacheValues`** is about speed, not rules: when it's on, the engine keeps the card values it worked out for the last state (see [Speed](#speed)). Off by default; views never show it.
 - **`pregame`** is `Some` until both mulligan decisions are made. `turnCount` is 0 and `turn` is a placeholder until the order is chosen.
 
 ---
@@ -665,6 +669,17 @@ Each of these lives in one place, which every rule that needs it goes through:
 - **Battle open, Block step:** `blockActions`, which is one `Block(id)` per usable Blocker (see `blockers`), plus `NoBlock`.
 - **Battle open, Counter step:** `counterActions`, which is one `Counter(id, target)` per distinct character in the defender's hand with counter > 0 and per own Leader/Character, with the attacked card first, then one `ActivateEvent` per affordable [Counter] Event in the defender's hand, plus `NoCounter`.
 - **Game over:** `Nil`.
+
+### Speed
+
+Most of a step's time goes into working out card values: every power, keyword and cost in the legal actions and the views asks for them, and each answer applies all permanent effects (8-1-3-3-5) again. `GameState.cacheValues`, chosen at `Setup.newGame`, lets the engine keep the values of the last state it was asked about and give them again for the very same state object. A state is never changed, so the same object always has the same values.
+
+| | Random games, steps per second |
+|---|---:|
+| `cacheValues = false` (default) | about 1,500 |
+| `cacheValues = true` | about 10,000 |
+
+Off, the engine keeps nothing anywhere. On, that one slot is the only thing in the engine that isn't a plain value; it's read and written whole, so several threads can share it (they'd only overwrite each other's slot). `CacheTest` plays whole games both ways and compares every action, state, legal-action list and view.
 
 ### Setup and the seed
 
@@ -1127,6 +1142,21 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Review after Phase 6 (`df5c01e`, `08cfcc2`)
+**What:** the whole engine, model, driver and tests read for bugs and improvements. Four bugs fixed, three improvements made, 17 tests added (652 → 669).
+**Bugs:**
+- A counter was offered for an attacked card that had left the field (a [Counter] Event can remove it): listed by `legalActions`, refused by `step`. `counterActions` now lists only cards in play.
+- A loop no one can stop could run forever when a choice's every option led back into it: "forced" only meant "one choice". It now also means "every choice restarts the loop" (`loopChoices`), and the draw check looks at the last visit to a position, the shortest way round.
+- A draw by a loop left the battle open; `endlessLoop` closes it, like any end of the game.
+- An optional replacement with a cost only the hand's owner can check ("trash an Event from your hand instead") was only asked when the hand could pay, which gave the hand away. It's asked whenever the public counts allow, and the answer the hand can't pay isn't legal (C10).
+- One invariant in `DeterminismTest` compared an `Expiry` with a `Duration` and so was always true.
+**Improvements:**
+- `InstanceId`, an opaque type for the identity of a card in play: passing a card number for it, or comparing the two, no longer compiles. `Ids` now has one hand-written instance, for that type, instead of two places to remember.
+- `step` is strict: it only does what `legalActions` lists (`GameError.NotLegal` otherwise), so the list is the one source of what's legal.
+- `GameState.cacheValues` (see [Speed](#speed)): about 1,500 → 10,000 steps per second in random games, off by default.
+**Tests:** every legal action is accepted in every state of 16 random games (before, only the one the random player picked was tried); `IdsTest`; `CacheTest`; more invariants; a regression test per bug. Each new test was checked to fail without its fix.
+**Left for later:** the loop history's size (C16), `-Werror` for missing match cases, and splitting engine-only effects from card text.
+
 ### Phase 6 step 12: README
 **What:** the Phase 6 wrap-up. The status line, the phase diagram and the plan show Phase 6 done; the file map lists the new files (`Values`, `Replacements`, `EffectsOnEffects`, `Loops`, `model/Ids`, `RuleBook`) and drops names that no longer exist; the data model diagrams show the new fields and cases; the `step` diagram shows conceding, replacement effects and the loop rule; a section on the [effects added in Phase 6](#effects-added-in-phase-6); code issues C1, C5, C13, C14 and C15 marked fixed; [Beyond Phase 6](#beyond-phase-6) names the API as next; a Phase 6 summary.
 
@@ -1555,7 +1585,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `LifeTriggerTest` | 14 | asks the damaged player, a card without [Trigger] asks too with only "add to hand" (C10), Double Attack asks once per card, No (10-1-5-2), Yes then trashed (10-1-5-1, 10-1-5-3), in no area while asking, Banish (10-1-3-1), Double Attack order (8-6-2-1), a card without [Trigger] after one with asks too, auto effects wait (8-6-2), the owner's "your", deck-out (9-1-2), 0 life, only Yes or No |
 | `TriggerCardTest` | 8 | "Play this card": played active (3-7-5) and not trashed, [On Play] after all damage (8-6-2), a full board (3-7-6-1), a Stage; "activate this card's [Main]" without its cost (10-2-3-1-1), its own cost still asks; the wrong kind of card; outside a [Trigger] |
 | `StageTest` | 10 | playing (2-7-4, 3-8-4), [On Play], replacing (3-8-5-1), a copy is a new card (3-1-6), rejections, no power / DON!! / attacks / targets (2-6-2, 6-5-5-1), permanent effects only in the Stage area (2-8-2), rest-this-Stage and refresh (6-2-4), [Once Per Turn] starts over (10-2-13-4), [End of Your Turn] and [On Your Opponent's Attack] |
-| `CounterEventTest` | 8 | use and order (7-1-3-1-2), lasts this battle (7-1-5-4), several plus counter cards, the defender's DON!! only, only in the Counter Step (10-2-4-1), both timings on one card, removing the attacker (7-1-3-1-3), own cost asked to the defender |
+| `CounterEventTest` | 9 | use and order (7-1-3-1-2), lasts this battle (7-1-5-4), several plus counter cards, the defender's DON!! only, only in the Counter Step (10-2-4-1), both timings on one card, removing the attacker (7-1-3-1-3), own cost asked to the defender; the attacked card leaving in the Counter Step: no counter offered for it, no damage (7-1-3-1-3) |
 | `MainEventTest` | 10 | order and events (2-7-3), in the trash while asking (8-4-2), effects afterwards (8-6-3), deck-out (9-1-2), own cost Yes/No (8-3-1-4), unpayable own cost (8-3-1-3, 8-5), ① after the card cost, too expensive, not a [Main] Event, only in the Main Phase (in a battle the action is the defender's [Counter]) (10-2-3-1) |
 | `AddDonTest` | 7 | rested, active, refresh, up to 1 (8-4-4-1), up to 2, the DON!! deck limit, the DON!! Phase |
 | `MayTest` | 12 | asking, Yes/No, the rest of an effect, queued triggers wait, deck-out while answering, pauses in the Attack step / end of battle / End Phase, the non-turn player answering, rejections, the game-over guard |
@@ -1572,7 +1602,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `OncePerTurnTest` | 8 | once per turn, control without it, reset next turn, each card separately (10-2-13-2), No vs Yes (8-1-2), Yes to a cost (10-2-13-5), a returning card is new (10-2-13-4), the check at activation |
 | `OnKOTest` | 9 | fires for the owner, event snapshot, resolves from the trash, not on a rule trash, [DON!! xX] and turn conditions at K.O. time, a K.O.'d Blocker, `EndOfBattle` order, `koCharacter` with an owner |
 | `RngTest` | 6 | golden SplitMix64 and shuffle output, shuffle is a permutation, `nextInt` range, `withRng` |
-| `DeterminismTest` | 9 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change, a board-flooding deck reaches full-board plays and keeps every rule, a deck of [Trigger]s and Double Attack reaches paused damage and keeps every rule; a Leader with "At the start of the game" effects |
+| `DeterminismTest` | 10 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change, a board-flooding deck reaches full-board plays and keeps every rule, a deck of [Trigger]s and Double Attack reaches paused damage and keeps every rule; a Leader with "At the start of the game" effects; `step` accepts every legal action in every state, also with a deck where the attacked card can leave mid-battle; modifiers never outlive their end or their card |
 | `EventTest` | 6 | new turn (start, draw, DON!!), DON!! cap, first turn, leader damage with Double Attack, Banish, 1 and 0 life |
 | `CatalogTest` (`optcg.cards`) | 7 | finding every card by number, Leaders, a duplicate card number (with its sets), the card number format (no `_`, spaces or lowercase), every problem at once, every card's text renders, only `Catalog.from` builds one |
 | `DeckListTest` (`optcg.cards`) | 9 | a simulator deck list (pasted as exported), the Leader by kind, art variants and copies by card number (2-14-2), lenient input, line-numbered errors, Leader rules, `load` with deck checks (5-1-2), `write` round trip, the sample deck file |
@@ -1590,9 +1620,11 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `ValueTest` | 13 | cost changes in play and in the hand, at least 0 but a negative sum counts (2-7-6, 1-3-6-2); base power and cost, the highest set wins (4-9); « Set Power to 0 » (4-12); power per count, fixed or following; counter bonuses and extra counters, the highest applies (2-10-3, 2-10-4); the Life value (2-9-4); views; text |
 | `LifeEffectTest` | 12 | damage dealt by an effect (4-6-1): the Life-card question and [Trigger], defeat at 0 Life (9-2-1-1), the rest of the effect stays its controller's; moves from the top of Life or the deck and onto Life, face-up open to both (3-10-2-1); looking at Life, placing at the top or bottom, sides kept, secret from the other player (3-10-3, 11-3-1); text |
 | `ChoiceTest` | 8 | "choose one" by the controller or the opponent, then the rest of the effect; "choose a number", whole numbers from 0 (1-3-5); "each player", the turn player first even when the other player controls the effect (1-3-10); "each player trashes", the turn player choosing first (1-3-4); "choose a player"; text |
-| `ReplacementTest` | 12 | "you may trash 1 card instead", declined or applied (8-1-3-4-1); not offered if it can't be paid (8-1-3-4-5); a mandatory one without asking, and several mandatory ones without a decline; K.O.'d into the deck without [On K.O.], into the trash with it (8-4-5); the cause (in battle, by an effect, by the opponent's effect); removed by the opponent's effect, not your own; the card's own, then the turn player's, then the other's, none twice (8-1-3-4-2, -3); the replacement's card pays (8-1-3-4-7); "can't be K.O.'d" first; text |
+| `ReplacementTest` | 13 | "you may trash 1 card instead", declined or applied (8-1-3-4-1); not offered if it can't be paid (8-1-3-4-5); a mandatory one without asking, and several mandatory ones without a decline; K.O.'d into the deck without [On K.O.], into the trash with it (8-4-5); the cause (in battle, by an effect, by the opponent's effect); removed by the opponent's effect, not your own; the card's own, then the turn player's, then the other's, none twice (8-1-3-4-2, -3); the replacement's card pays (8-1-3-4-7); "can't be K.O.'d" first; text; a cost only the hand's owner can check is asked either way (C10) |
 | `EffectsOnEffectsTest` | 20 | "negate the effects of": no keywords, auto or permanent effects (8-2-1-1); [On K.O.] as it was on the field (negated, an added cost, an added condition); one timing only; a negating permanent effect ends with its card, what resolved stays (8-2-3); keywords gained after the negation stay (8-2-4); not "no base effect" (8-2-2); negated effects aren't queued or activated; added costs and conditions (8-3-1-2, 8-3-2-2); a cost paid another way, only ways that can be paid, none for a free ability (8-3-1-7); "activate this card's [Counter]" (10-2-4-1-1, 10-2-4-1-2); text |
-| `LoopTest` | 8 | the same position whatever the instance ids, anything else different; auto effects repeating with no decision are a draw (11-1-1-1), on a time limit so a missed loop fails instead of hanging; a loop of forced decisions is a draw once it comes round; one the player could stop isn't, and the same choice from the same state isn't offered again (11-1-1-2); forced when every choice restarts it; a new turn starts a new list; views don't show past positions |
+| `LoopTest` | 12 | the same position whatever the instance ids, anything else different; auto effects repeating with no decision are a draw (11-1-1-1), on a time limit so a missed loop fails instead of hanging; a loop of forced decisions is a draw once it comes round; one the player could stop isn't, and the same choice from the same state isn't offered again (11-1-1-2); forced when every choice restarts it; a new turn starts a new list; views don't show past positions; a choice whose every option leads back is forced, so a draw; the same question again; a loop draw closes the battle |
+| `IdsTest` (`optcg.model`) | 6 | an `InstanceId` is the id; card numbers and names are never renamed; derived instances reach nested fields in order; players in a fixed order and a Set's ids don't name; in random games renaming reaches every id in the state; the same game with other ids is the same position |
+| `CacheTest` | 4 | whole games are the same with `cacheValues` and without it (actions, states, legal actions, views); kept values are only given for the very same state; off by default; views don't show the flag |
 | `TimingTest` | 13 | at the start of a turn (6-2-2, before 6-2-3 and 6-2-4), of the Main Phase (6-5-1) and of the game (5-2-1-5-1, 5-2-1-5-2); at the end of a battle (7-1-5-2), also one cut short; delayed effects; text |
 | `IdentityTest` | 17 | the six attributes, unique type labels that round-trip, unknown labels rejected, [Name] / partial name / {Type} / partial type / `<Attribute>` with case-sensitivity, Events and Stages, the typo check; names, types and attributes from card text (2-1-3, 2-4-4, 2-5-7), in filters, deck construction and conditions |
 
@@ -1681,6 +1713,7 @@ The rule list (see [All rules](#all-rules)) covers what the *rules* define; sinc
 | C13 | ~~**Repeated "pick a few" logic.**~~ **Fixed in cleanup step 3:** `Selection[A]` holds the rule once, for targets and card positions alike. | — |
 | C14 | ~~**Legality written twice.**~~ **Fixed in cleanup step 4:** one `payFromHand`, action lists built from the same checks `step` uses, one `wrongMoment`. `DeterminismTest` still checks both directions. | — |
 | C15 | ~~**`Engine.scala` is about 500 lines.**~~ **Fixed in cleanup step 7:** split by topic (`Battle`, `Play`, `Power`, and later `Values`, `Replacements`, `EffectsOnEffects`, `Loops`). | — |
+| C16 | **The loop history is heavy.** `GameState.loops` keeps two whole positions (states with renamed ids) for every decision of the turn. | Fine for play. In long AI runs it costs memory and copying: it could keep only what the loop rule compares (the decider's view of each position, or a hash checked against the full position on a match), or only positions that can come back. Measure first. |
 
 ### Cleanup plan
 
@@ -2188,11 +2221,11 @@ The order follows the dependencies: durations (3) come before the timings that e
 
 **Constraints the design must keep:**
 
-1. **State stays plain, comparable data.** Don't put functions, mutable collections or `Random` instances in `GameState` or `Card`. `DeterminismTest` relies on `==`.
+1. **State stays plain, comparable data.** Don't put functions, mutable collections or `Random` instances in `GameState` or `Card`. `DeterminismTest` relies on `==`. The one thing the engine keeps outside the state is the value cache, only when `cacheValues` is on, and it never changes an answer (`CacheTest`).
 2. **Ordering is always explicit.** Don't let `Set`/`Map` iteration order decide anything in the game (which trigger runs first, which card is chosen). Use `List`, or sort explicitly. Today `Set`s are only used for membership checks (`colors`, `keywords`, `attributes`).
 3. **The seed is threaded through every random operation.** Use `withRng(state)(…)` with the `Rng` functions. It reads `state.seed` and writes the new seed back. If one function uses an ambient or library RNG, replays break.
 4. **Every question to a player is a `Pending` value.** The engine never "asks" in the middle of a function. It stores the question and the rest of the work, then returns.
-5. **`legalActions` lists exactly what `step` accepts.** It's the contract that drivers, bots and the random-playout tests all depend on. `DeterminismTest` checks it in both directions, as long as `candidateActions` knows every `Action` case.
+5. **`legalActions` lists exactly what `step` accepts.** It's the contract that drivers, bots and the random-playout tests all depend on. `DeterminismTest` checks it in both directions, as long as `candidateActions` knows every `Action` case. `step` itself enforces one direction: an action its rules code would take but `legalActions` doesn't list is refused with `NotLegal`.
 
 **Risks in Phase 4:**
 
