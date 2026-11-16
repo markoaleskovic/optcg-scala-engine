@@ -105,9 +105,9 @@ class DeterminismTest extends EngineSuite:
     val players  = PlayerId.values.toList.map(s.players)
     val cardIds  = players.flatMap(p => p.hand ++ p.deck ++ p.lifeCards ++ p.trash).map(_.id).distinct :+ ghost
     val handIds  = players.flatMap(_.hand).map(_.id).distinct :+ ghost
-    val instIds  = players.flatMap(_.board).map(_.instanceId) :+ ghost
+    val instIds  = players.flatMap(_.board).map(_.instanceId.text) :+ ghost
     // Stage refs too, so attacks, DON!!, counters and selections aimed at a Stage are tried (and must be refused)
-    val stageIds = players.flatMap(_.stage).map(_.instanceId) :+ ghost
+    val stageIds = players.flatMap(_.stage).map(_.instanceId.text) :+ ghost
     val refs     = CardRef.Leader :: instIds.map(CardRef.Char(_)) ++ stageIds.map(CardRef.Stage(_))
     PlayerId.values.toList.map(Action.Concede(_)) ++
     List(Action.EndTurn, Action.NoBlock, Action.NoCounter, Action.GoFirst, Action.GoSecond, Action.Mulligan, Action.KeepHand,
@@ -124,7 +124,7 @@ class DeterminismTest extends EngineSuite:
       (for r <- refs; i <- -1 to 3 yield Action.Activate(r, i)) ++
       (for owner <- PlayerId.values.toList; r <- refs yield Action.Select(owner, r)) ++
       instIds.map(Action.Block(_)) ++
-      (for id <- cardIds; r <- None :: instIds.map(Some(_)) yield Action.PlayCharacter(id, r)) ++
+      (for id <- cardIds; r <- None :: instIds.map(i => Some(InstanceId(i))) yield Action.PlayCharacter(id, r)) ++
       (for a <- refs; t <- refs yield Action.Attack(a, t)) ++
       refs.map(Action.AttachDon(_)) ++
       (for id <- handIds; t <- refs yield Action.Counter(id, t)) ++

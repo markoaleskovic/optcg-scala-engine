@@ -25,7 +25,7 @@ def positionOf(state: GameState): GameState =
   val s = state.copy(loops = Nil, nextInstanceId = 0)
   val ids = Ids.of[GameState]
   val names = ids.ids(s).distinct.zipWithIndex.toMap
-  ids.rename(s, id => names.get(id).fold("gone")(i => s"#$i")) // "gone": only in a Set, a card no longer in play
+  ids.rename(s, id => InstanceId(names.get(id).fold("gone")(i => s"#$i"))) // "gone": only in a Set, a card no longer in play
 
 def isConcede(a: Action): Boolean = a.isInstanceOf[Action.Concede]
 

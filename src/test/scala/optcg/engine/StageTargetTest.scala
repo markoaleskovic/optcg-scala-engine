@@ -35,7 +35,7 @@ class StageTargetTest extends EngineSuite:
   test("a Stage is never K.O.'d and has no power to change"):
     val both = CardFilter(Side.Opponents, Set(Kind.Character, Kind.Stage))
     val ko = played(Effect.KO(Target.Choose(both, 2, upTo = false)))
-    assertEquals((p2(ko).stage.map(_.instanceId), p2(ko).board), (Some("p2s"), Nil))
+    assertEquals((p2(ko).stage.map(_.instanceId.text), p2(ko).board), (Some("p2s"), Nil))
     val weaker = played(Effect.PowerMod(Target.Choose(stageFilter(Side.Opponents), 1, upTo = false), -1000, Duration.ThisTurn))
     assertEquals(weaker.modifiers, Nil)
 

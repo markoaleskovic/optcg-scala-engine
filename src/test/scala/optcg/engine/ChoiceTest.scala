@@ -44,7 +44,7 @@ class ChoiceTest extends EngineSuite:
       case other                        => fail(other.toString)
     val s0 = played(koCost, p2 = player(board = List(inPlay("p2a"), inPlay("p2b", card = counter2k))))
     val s = run(s0, Action.ChooseOption(2)) // cost 2: the vanilla (cost 2), not counter2k (cost 3)
-    assertEquals(p2(s).board.map(_.instanceId), List("p2b"))
+    assertEquals(p2(s).board.map(_.instanceId.text), List("p2b"))
 
   // --- Both players (1-3-10) and choosing a player ---
 

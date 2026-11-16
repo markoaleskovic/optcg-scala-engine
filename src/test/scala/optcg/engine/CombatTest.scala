@@ -92,7 +92,7 @@ class CombatTest extends EngineSuite:
       Action.Attack(CardRef.Leader, CardRef.Char("p2a")),
       Action.NoCounter
     )
-    assertEquals(p2(s).board.map(_.instanceId), List("p2a"))
+    assertEquals(p2(s).board.map(_.instanceId.text), List("p2a"))
 
   test("a hit on a leader with no life left wins the game"):
     val s = run(midGame(p2 = player(life = 0)), leaderAttack, Action.NoCounter)
@@ -130,7 +130,7 @@ class CombatTest extends EngineSuite:
     val zero = Character("ZERO", "Zero Power", Set(Color.Red), cost = 1, power = 0)
     val s = run(battleWith(Battle(CardRef.Char("gone"), CardRef.Char("p2a")),
                            p2 = player(board = List(inPlay("p2a", card = zero, rested = true)))), Action.NoCounter)
-    assertEquals(p2(s).board.map(_.instanceId), List("p2a"))
+    assertEquals(p2(s).board.map(_.instanceId.text), List("p2a"))
     assertEquals(p2(s).trash, Nil)
 
   test("winning the game in a battle closes the battle"):

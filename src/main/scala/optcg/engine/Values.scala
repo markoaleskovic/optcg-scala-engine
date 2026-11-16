@@ -123,8 +123,23 @@ def permanentsApplied(state: GameState): List[Applied] =
     if next == last || rounds >= 10 then next else settle(next, rounds + 1)
   settle(Vector.fill(sources.size)(Nil), 1).flatten.toList
 
-// The values of cards in play right now
-def current(state: GameState): Lookup = Lookup(state, permanentsApplied(state))
+// The values of cards in play right now. One step asks for them many times (every power, keyword and
+// cost in the legal actions and the views), and working them out is most of a step's time.
+// With `state.cacheValues` the last answer is kept and given again for the very same state object
+// (`eq`, not ==: a state is never changed, so the same object always has the same values). That one
+// slot is the only thing in the engine that isn't a plain value; the answers are the same either way,
+// which CacheTest checks over whole games. Safe from several threads: a slot is read and written whole.
+def current(state: GameState): Lookup =
+  if !state.cacheValues then Lookup(state, permanentsApplied(state))
+  else
+    val kept = lastLookup.get
+    if kept != null && (kept.state eq state) then kept
+    else
+      val fresh = Lookup(state, permanentsApplied(state))
+      lastLookup.set(fresh)
+      fresh
+
+private val lastLookup = new java.util.concurrent.atomic.AtomicReference[Lookup]()
 
 // The card in play a permanent effect applies to, or None for one that applies to no card in play
 def permanentTarget(e: PermanentEffect): Option[Target] = e match // a match, so a new kind is flagged here
@@ -160,7 +175,7 @@ def countOf(look: Lookup, controller: PlayerId, count: Count): Int =
 
 // The permanent effects of `owner`'s cards in play that apply to no card in play, right now
 def ownersEffects(state: GameState, owner: PlayerId): List[PermanentEffect] =
-  permanentsApplied(state).collect { case Applied(`owner`, _, e, None) => e }
+  current(state).applied.collect { case Applied(`owner`, _, e, None) => e }
 
 // A card's cost in its owner's hand (2-7-6): printed, changed by their permanent effects, at least 0
 // (1-3-6-2). Which cards an effect covers is read from printed values, so costs never depend on themselves.

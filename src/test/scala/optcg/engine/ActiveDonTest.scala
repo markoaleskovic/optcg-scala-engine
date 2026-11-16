@@ -23,7 +23,7 @@ class ActiveDonTest extends EngineSuite:
                    p1 = player(board = List(inPlay("p1r", rested = true))))
     // the new card and p1r are the candidates; choose p1r
     val o = stepWithEvents(s, Action.Select(P1, CardRef.Char("p1r"))).fold(e => fail(e.toString), identity)
-    assertEquals((o.events, p1(o.state).board.find(_.instanceId == "p1r").map(_.rested)), (List(CardSetActive(P1, CardRef.Char("p1r"))), Some(false)))
+    assertEquals((o.events, p1(o.state).board.find(_.instanceId.text == "p1r").map(_.rested)), (List(CardSetActive(P1, CardRef.Char("p1r"))), Some(false)))
     val active = midGame(p1 = player(hand = List(onPlay(Effect.SetActive(Target.YourLeader)))))
     assertEquals(events(active, Action.PlayCharacter("EFF")).collect { case e: CardSetActive => e }, Nil) // already active
 
@@ -35,7 +35,7 @@ class ActiveDonTest extends EngineSuite:
     val restIt = s0.copy(players = s0.players.updated(P1, updateInPlay(p1(s0), CardRef.Char(eff.instanceId))(_.copy(rested = true))))
     val turn5 = run(restIt, Action.EndTurn, Action.EndTurn)
     assert(p1(turn5).board.find(_.instanceId == eff.instanceId).exists(_.rested))   // stayed rested in turn 5's Refresh
-    assert(p1(turn5).board.find(_.instanceId == "p1a").exists(!_.rested))           // the others refreshed
+    assert(p1(turn5).board.find(_.instanceId.text == "p1a").exists(!_.rested))           // the others refreshed
     val turn7 = run(turn5, Action.EndTurn, Action.EndTurn)
     assert(p1(turn7).board.find(_.instanceId == eff.instanceId).exists(!_.rested))  // over at the end of turn 5
 

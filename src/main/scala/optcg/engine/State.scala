@@ -6,8 +6,8 @@ import optcg.model.*
 // Leader, Characters and the Stage), instance ids.
 
 //mint a new instance id
-def mintInstanceId(state: GameState): (String, GameState) =
-  val id = "c" + state.nextInstanceId
+def mintInstanceId(state: GameState): (InstanceId, GameState) =
+  val id = InstanceId("c" + state.nextInstanceId)
   (id, state.copy(nextInstanceId = state.nextInstanceId + 1))
 
 def removeFirst[A](xs: List[A], x: A): List[A] =

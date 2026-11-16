@@ -15,7 +15,8 @@ object Setup:
   // Shuffles both decks and flips for who chooses the turn order (5-2-1-4).
   // Hands are drawn only after the order is chosen, so the chooser can't see theirs first.
   // Only validated decks are accepted (5-1-2), so a game can't start with an illegal deck.
-  def newGame(deck1: ValidDeck, deck2: ValidDeck, seed: Long): GameState =
+  // `cacheValues`: faster, for many games in a row (bots, training); see GameState.cacheValues.
+  def newGame(deck1: ValidDeck, deck2: ValidDeck, seed: Long, cacheValues: Boolean = false): GameState =
     val (cards1, seed2) = shuffle(deck1.deck.cards, seed)
     val (cards2, seed3) = shuffle(deck2.deck.cards, seed2)
     val (p1Wins, seed4) = flip(seed3)
@@ -32,5 +33,6 @@ object Setup:
       nextInstanceId = 0,
       result = None,
       seed = seed4,
-      pregame = Some(Pregame.ChooseOrder(chooser))
+      pregame = Some(Pregame.ChooseOrder(chooser)),
+      cacheValues = cacheValues
     )

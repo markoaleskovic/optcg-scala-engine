@@ -130,7 +130,7 @@ def playCards(state: GameState, owner: PlayerId, from: Zone, cards: List[Charact
 
 // Take `card` out of its zone and play it, trashing `replacing` first if the board was full
 def playOne(state: GameState, owner: PlayerId, from: Zone, card: Character, rested: Boolean,
-            replacing: Option[String]): Outcome =
+            replacing: Option[InstanceId]): Outcome =
   val taken = updatePlayer(state, owner) { p =>
     from match
       case Zone.Hand   => p.copy(hand = removeFirst(p.hand, card))

@@ -28,7 +28,7 @@ class RemovalTest extends EngineSuite:
     assertEquals(choices(s), List(select(P2, "p2a"), Action.DoneSelecting)) // BIG costs 5
     assertEquals(events(s, select(P2, "p2a")), List(CharacterKOd(P2, inPlay("p2a"))))
     val after = run(s, select(P2, "p2a"))
-    assertEquals(p2(after).board.map(_.instanceId), List("p2b"))
+    assertEquals(p2(after).board.map(_.instanceId.text), List("p2b"))
     assertEquals(p2(after).trash, List(vanilla))
 
   test("an effect K.O. fires [On K.O.] for the card's owner, who then decides (10-2-1-1)"):
@@ -42,7 +42,7 @@ class RemovalTest extends EngineSuite:
   test("you can K.O. your own Character (sacrifice-style)"):
     val s = play(Effect.KO(upTo1(chars(Side.Yours))), p1 = player(board = List(inPlay("p1a"))))
     val after = run(s, select(P1, "p1a"))
-    assert(!p1(after).board.exists(_.instanceId == "p1a"))
+    assert(!p1(after).board.exists(_.instanceId.text == "p1a"))
     assertEquals(p1(after).board.map(_.card.id), List("EFF")) // only the card that was just played is left
     assertEquals(p1(after).trash, List(vanilla))
 
@@ -60,7 +60,7 @@ class RemovalTest extends EngineSuite:
     val defender = player(board = List(inPlay("p2a"), inPlay("p2b"), inPlay("p2c")))
     val s0 = play(Effect.KO(Target.Choose(chars(Side.Opponents), 2, upTo = true)), p2 = defender)
     val s1 = run(s0, select(P2, "p2c"))
-    assertEquals(events(s1, select(P2, "p2a")).collect { case CharacterKOd(_, c, _) => c.instanceId }, List("p2c", "p2a"))
+    assertEquals(events(s1, select(P2, "p2a")).collect { case CharacterKOd(_, c, _) => c.instanceId.text }, List("p2c", "p2a"))
 
   // --- Rest ---
 
@@ -108,7 +108,7 @@ class RemovalTest extends EngineSuite:
     val s0 = play(Effect.ReturnToHand(upTo1(chars(Side.Yours, Named("Drawer")))), p1 = player(board = List(inPlay("p1d", card = drawer))))
     val returned = run(s0, select(P1, "p1d"))
     val replayed = run(returned, Action.PlayCharacter("DRW"))
-    assert(!p1(replayed).board.exists(_.instanceId == "p1d"))
+    assert(!p1(replayed).board.exists(_.instanceId.text == "p1d"))
     assertEquals(p1(replayed).hand.size, 1) // drew 1 from the new [On Play]
 
   // --- Removing the attacker mid-battle ---

@@ -23,7 +23,7 @@ def cantPlay(state: GameState, player: PlayerId, card: Card): Boolean =
     case PlayerCant.PlayCards(where) => where.forall(handCardHolds(state, player, card, _))))
 
 // Play a Character from the hand: pay, make room on a full board (3-7-6-1), then place it
-def playCharacter(state: GameState, cardId: String, replacing: Option[String]): Either[GameError, Outcome] =
+def playCharacter(state: GameState, cardId: String, replacing: Option[InstanceId]): Either[GameError, Outcome] =
   val board = state.players(state.turn).board
   val full = board.size >= 5
   for
@@ -39,7 +39,7 @@ def playCharacter(state: GameState, cardId: String, replacing: Option[String]): 
 // No validation and no cost; player actions and (later) effects both use it.
 // The trash is rule processing (3-7-6-1-1), not a K.O.: never route it through koCharacter.
 // Emits CharacterPlayed, which is what [On Play] (10-2-6-1) listens for.
-def placeCharacter(state: GameState, owner: PlayerId, card: Character, replacing: Option[String],
+def placeCharacter(state: GameState, owner: PlayerId, card: Character, replacing: Option[InstanceId],
                    rested: Boolean = false): Outcome =
   val (instanceId, withId) = mintInstanceId(state)
   val placed = updatePlayer(withId, owner) { p =>

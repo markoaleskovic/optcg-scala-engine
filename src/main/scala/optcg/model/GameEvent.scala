@@ -5,10 +5,10 @@ package optcg.model
 // They are never stored in GameState. They carry no hidden information: a draw says how
 // many cards, not which ones.
 enum GameEvent:
-  case CharacterPlayed(owner: PlayerId, instanceId: String)
+  case CharacterPlayed(owner: PlayerId, instanceId: InstanceId)
   case CardsDrawn(player: PlayerId, count: Int)
   case AttackDeclared(player: PlayerId, attacker: CardRef, target: CardRef) // refs from each side's view
-  case Blocked(player: PlayerId, instanceId: String)
+  case Blocked(player: PlayerId, instanceId: InstanceId)
   // the card as it was on the field, and what other effects did to its effects there (10-2-17-1)
   case InfiniteLoop // a loop no player can stop: the game is a draw (11-1-1-1)
   case CharacterKOd(owner: PlayerId, card: CardInPlay, changes: EffectChanges = EffectChanges())
@@ -38,7 +38,7 @@ enum GameEvent:
   // "Card activation", which "when you activate an Event" refers to (8-5-2, 8-5-4)
   case EventActivated(player: PlayerId, card: Event)
   // a Stage was played to the Stage area ([On Play], 10-2-6-1); `replaced` is the Stage it trashed (3-8-5-1)
-  case StagePlayed(owner: PlayerId, instanceId: String, replaced: Option[Stage])
+  case StagePlayed(owner: PlayerId, instanceId: InstanceId, replaced: Option[Stage])
   // damage: a life card revealed for its [Trigger] instead of going to the hand (10-1-5-1); it
   // leaves the life area but goes nowhere until its [Trigger] is done (10-1-5-3)
   case TriggerRevealed(player: PlayerId, card: Card)

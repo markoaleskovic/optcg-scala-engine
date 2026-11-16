@@ -7,14 +7,14 @@ enum Action:
   // lose at once. No card can affect, force or replace it (1-2-4): it skips every other rule.
   case Concede(player: PlayerId)
   case EndTurn
-  case PlayCharacter(cardId: String, replacing: Option[String] = None)
+  case PlayCharacter(cardId: String, replacing: Option[InstanceId] = None)
   case PlayStage(cardId: String) // to the Stage area, trashing the Stage already there (3-8-5-1)
   case Attack(attacker: CardRef, target: CardRef)
   case AttachDon(target: CardRef)
   case Activate(ref: CardRef, index: Int) // [Activate: Main]: the ability at `index` on one of your cards in play
   case ActivateEvent(cardId: String)      // use an Event from your hand: [Main] in your Main Phase, [Counter] in your opponent's Counter Step
   case Counter(cardId: String, target: CardRef)
-  case Block(instanceId: String) // defender rests a [Blocker] to make it the new target
+  case Block(instanceId: InstanceId) // defender rests a [Blocker] to make it the new target
   case NoBlock                    // defender doesn't block
   case NoCounter // defender is done countering
   // Answers to a pending decision (8-4-4)

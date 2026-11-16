@@ -5,6 +5,8 @@ import PlayerId.{P1, P2}
 
 // Shared fixtures and helpers for every engine test suite
 abstract class EngineSuite extends munit.FunSuite:
+  // Tests name cards in play with plain text ("p2a"): turned into an InstanceId where one is expected
+  given Conversion[String, InstanceId] = InstanceId(_)
 
   val leader    = Leader("LDR", "Test Leader", Set(Color.Red), life = 5, power = 5000, types = List(CardType.Navy))
   val vanilla   = Character("VAN", "Vanilla", Set(Color.Red), cost = 2, power = 3000)
@@ -206,8 +208,8 @@ abstract class EngineSuite extends munit.FunSuite:
     ValidDeck.from(deck).fold(errors => fail(s"illegal test deck: $errors"), identity)
 
   // A game straight from Setup, waiting for the flip winner to choose the turn order
-  def freshGame(seed: Long = 42L, deck: Deck = mixedDeck): GameState =
-    Setup.newGame(valid(deck), valid(deck), seed)
+  def freshGame(seed: Long = 42L, deck: Deck = mixedDeck, cacheValues: Boolean = false): GameState =
+    Setup.newGame(valid(deck), valid(deck), seed, cacheValues)
 
   // A whole game played by a random (but seeded) player, every state from before setup to the end
   case class Playout(states: Vector[GameState], actions: Vector[Action]):
@@ -218,7 +220,7 @@ abstract class EngineSuite extends munit.FunSuite:
 
   // Picks uniformly among the legal actions until the game ends, never conceding (or most games
   // would end that way). The agent's RNG is test-side (driver) state, separate from the engine's seed.
-  def randomPlayout(gameSeed: Long, agentSeed: Long, maxSteps: Int = 5000, deck: Deck = mixedDeck): Playout =
+  def randomPlayout(gameSeed: Long, agentSeed: Long, maxSteps: Int = 5000, deck: Deck = mixedDeck, cacheValues: Boolean = false): Playout =
     val rng = scala.util.Random(agentSeed)
 
     @annotation.tailrec
@@ -231,7 +233,7 @@ abstract class EngineSuite extends munit.FunSuite:
           case Right(next) => loop(next, states :+ next, actions :+ a)
           case Left(err)   => fail(s"legal action $a was rejected with $err on turn ${s.turnCount}")
 
-    val start = freshGame(gameSeed, deck) // random agents also choose the order and mulligan
+    val start = freshGame(gameSeed, deck, cacheValues) // random agents also choose the order and mulligan
     loop(start, Vector(start), Vector.empty)
 
   // The sample deck file, through the catalog and the deck checks, as the driver reads it
@@ -330,6 +332,6 @@ abstract class EngineSuite extends munit.FunSuite:
   def p2(s: GameState): Player = s.players(P2)
 
   def char(p: Player, instanceId: String): CardInPlay =
-    p.board.find(_.instanceId == instanceId).getOrElse(fail(s"$instanceId is not on the board"))
+    p.board.find(_.instanceId.text == instanceId).getOrElse(fail(s"$instanceId is not on the board"))
 
   def attacks(s: GameState): List[Action.Attack] =legalActions(s).collect { case a: Action.Attack => a }

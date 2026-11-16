@@ -8,40 +8,31 @@ import scala.compiletime.{erasedValue, summonFrom}
 // ("exactly the same state"), the engine lists a state's ids in order and renames them by where they
 // first appear (engine/Loops.scala).
 //
-// Instance ids live in exactly two places: `CardRef` and `InPlay.instanceId`. Every other type is
-// handled from its shape (`derived`): a case class by its fields, an enum by its cases. So a new
-// field or case is covered without writing anything here.
+// An instance id is an `InstanceId`, a type of its own, so that type is the one place ids live. Every
+// other type is handled from its shape (`derived`): a case class by its fields, an enum by its cases.
+// So a new field or case is covered without writing anything here.
 trait Ids[A]:
-  def ids(a: A): List[String]                // in order of appearance, repeats included
-  def rename(a: A, to: String => String): A
+  def ids(a: A): List[InstanceId]                // in order of appearance, repeats included
+  def rename(a: A, to: InstanceId => InstanceId): A
 
 object Ids:
-  def of[A](using i: Ids[A]): Ids[A] = i
+  // The instance for any type: a given if there is one, otherwise derived from its shape
+  inline def of[A]: Ids[A] = partOf[A]
 
   // A value with no instance id in it
   def none[A]: Ids[A] = new Ids[A]:
-    def ids(a: A): List[String]                = Nil
-    def rename(a: A, to: String => String): A = a
+    def ids(a: A): List[InstanceId]                = Nil
+    def rename(a: A, to: InstanceId => InstanceId): A = a
 
-  // --- The two places ids live ---
+  // --- The one place ids live ---
 
-  given Ids[CardRef] with
-    def ids(r: CardRef): List[String] = r match
-      case CardRef.Char(id)  => List(id)
-      case CardRef.Stage(id) => List(id)
-      case CardRef.Leader    => Nil
-    def rename(r: CardRef, to: String => String): CardRef = r match
-      case CardRef.Char(id)  => CardRef.Char(to(id))
-      case CardRef.Stage(id) => CardRef.Stage(to(id))
-      case CardRef.Leader    => CardRef.Leader
-
-  given [C <: Card]: Ids[InPlay[C]] with
-    def ids(c: InPlay[C]): List[String]                       = List(c.instanceId)
-    def rename(c: InPlay[C], to: String => String): InPlay[C] = c.copy(instanceId = to(c.instanceId))
+  given Ids[InstanceId] with
+    def ids(id: InstanceId): List[InstanceId]                           = List(id)
+    def rename(id: InstanceId, to: InstanceId => InstanceId): InstanceId = to(id)
 
   // --- Values that hold none ---
 
-  given Ids[String]   = none // a card number or a name: an instance id is always inside a CardRef or InPlay
+  given Ids[String]   = none // a card number or a name, never an instance id (that's an InstanceId)
   given Ids[Int]      = none
   given Ids[Long]     = none
   given Ids[Boolean]  = none
@@ -65,26 +56,26 @@ object Ids:
   // (inline, so an element type without a given of its own is derived, like a field: partOf)
   inline given [A]: Ids[List[A]] = listOf(partOf[A])
   def listOf[A](a: Ids[A]): Ids[List[A]] = new Ids[List[A]]:
-    def ids(xs: List[A]): List[String]                     = xs.flatMap(a.ids)
-    def rename(xs: List[A], to: String => String): List[A] = xs.map(a.rename(_, to))
+    def ids(xs: List[A]): List[InstanceId]                     = xs.flatMap(a.ids)
+    def rename(xs: List[A], to: InstanceId => InstanceId): List[A] = xs.map(a.rename(_, to))
 
   inline given [A]: Ids[Option[A]] = optionOf(partOf[A])
   def optionOf[A](a: Ids[A]): Ids[Option[A]] = new Ids[Option[A]]:
-    def ids(x: Option[A]): List[String]                       = x.toList.flatMap(a.ids)
-    def rename(x: Option[A], to: String => String): Option[A] = x.map(a.rename(_, to))
+    def ids(x: Option[A]): List[InstanceId]                       = x.toList.flatMap(a.ids)
+    def rename(x: Option[A], to: InstanceId => InstanceId): Option[A] = x.map(a.rename(_, to))
 
   // A Set has no order, so its ids don't decide the names (they'd depend on hashing); they're renamed
   // with the rest. An id that appears only there belongs to a card no longer in play.
   inline given [A]: Ids[Set[A]] = setOf(partOf[A])
   def setOf[A](a: Ids[A]): Ids[Set[A]] = new Ids[Set[A]]:
-    def ids(xs: Set[A]): List[String]                    = Nil
-    def rename(xs: Set[A], to: String => String): Set[A] = xs.map(a.rename(_, to))
+    def ids(xs: Set[A]): List[InstanceId]                    = Nil
+    def rename(xs: Set[A], to: InstanceId => InstanceId): Set[A] = xs.map(a.rename(_, to))
 
   // The players, always in the same order
   inline given [V]: Ids[Map[PlayerId, V]] = playersOf(partOf[V])
   def playersOf[V](v: Ids[V]): Ids[Map[PlayerId, V]] = new Ids[Map[PlayerId, V]]:
-    def ids(m: Map[PlayerId, V]): List[String] = PlayerId.values.toList.flatMap(p => m.get(p).toList.flatMap(v.ids))
-    def rename(m: Map[PlayerId, V], to: String => String): Map[PlayerId, V] = m.map((p, x) => p -> v.rename(x, to))
+    def ids(m: Map[PlayerId, V]): List[InstanceId] = PlayerId.values.toList.flatMap(p => m.get(p).toList.flatMap(v.ids))
+    def rename(m: Map[PlayerId, V], to: InstanceId => InstanceId): Map[PlayerId, V] = m.map((p, x) => p -> v.rename(x, to))
 
   // --- Recursive types: one instance each, which their own cases refer back to ---
 
@@ -115,13 +106,13 @@ object Ids:
 
   // an enum or sealed trait: the instance of the value's case
   def ofCases[A](s: Mirror.SumOf[A], parts: => List[Ids[Any]]): Ids[A] = new Ids[A]:
-    def ids(a: A): List[String]                = parts(s.ordinal(a)).ids(a)
-    def rename(a: A, to: String => String): A = parts(s.ordinal(a)).rename(a, to).asInstanceOf[A]
+    def ids(a: A): List[InstanceId]                = parts(s.ordinal(a)).ids(a)
+    def rename(a: A, to: InstanceId => InstanceId): A = parts(s.ordinal(a)).rename(a, to).asInstanceOf[A]
 
   // a case class: its fields in order; renamed, it's rebuilt from the renamed fields
   def ofFields[A](p: Mirror.ProductOf[A], parts: => List[Ids[Any]]): Ids[A] = new Ids[A]:
     def fields(a: A): Iterator[(Any, Ids[Any])] = a.asInstanceOf[Product].productIterator.zip(parts)
-    def ids(a: A): List[String] = fields(a).flatMap((x, i) => i.ids(x)).toList
-    def rename(a: A, to: String => String): A =
+    def ids(a: A): List[InstanceId] = fields(a).flatMap((x, i) => i.ids(x)).toList
+    def rename(a: A, to: InstanceId => InstanceId): A =
       if parts.isEmpty then a // a case without fields (Timing.OnPlay): itself
       else p.fromProduct(Tuple.fromArray(fields(a).map((x, i) => i.rename(x, to)).toArray))

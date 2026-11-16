@@ -66,7 +66,7 @@ class LifeTriggerTest extends EngineSuite:
     assertEquals(s0.pending.map(_.decider), Some(P2)) // the defender chooses: it's their [Trigger]
     assertEquals((p2(s0).resolving, p2(s0).lifeCards, p2(s0).hand, p2(s0).trash), (Some(koTrig), Nil, Nil, Nil))
     val s = run(s0, Action.Select(P1, CardRef.Char("p1b")))
-    assertEquals((p1(s).board.map(_.instanceId), p2(s).trash, p2(s).resolving), (List("p1a"), List(koTrig), None))
+    assertEquals((p1(s).board.map(_.instanceId.text), p2(s).trash, p2(s).resolving), (List("p1a"), List(koTrig), None))
 
   test("Banish: the card is trashed and nothing is asked (10-1-3-1)"):
     val s = run(hit(List(drawTrig), keywords = Set(Keyword.Banish)), Action.NoCounter)

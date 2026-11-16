@@ -17,7 +17,11 @@ case class GameState (
   usedOnce: Set[OnceKey] = Set.empty, // [Once Per Turn] abilities used this turn (10-2-13); cleared each turn
   restrictions: List[PlayerRestriction] = Nil, // "can't" effects on a player rather than a card (4-7-2)
   delayed: List[Delayed] = Nil, // "at the end of this battle / turn" effects waiting for their moment
-  loops: List[LoopStep] = Nil   // this turn's decisions, to find infinite loops (11-1, engine/Loops.scala)
+  loops: List[LoopStep] = Nil,  // this turn's decisions, to find infinite loops (11-1, engine/Loops.scala)
+  // Speed, not rules: when true the engine may remember the card values it worked out for the last
+  // state it was asked about (engine/Values.scala), instead of working them out again for each
+  // question. Off by default, and then the engine keeps nothing anywhere. Chosen at Setup.newGame.
+  cacheValues: Boolean = false
   )
 
 // One decision: the position it was made in and the one it led to (positions as engine/Loops.scala

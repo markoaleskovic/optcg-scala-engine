@@ -78,7 +78,7 @@ class AttackTriggerTest extends EngineSuite:
     val o = stepWithEvents(s0, Action.Block("p2b")).fold(e => fail(e.toString), identity)
     assertEquals(o.events, List(Blocked(P2, "p2b")))
     val s = run(o.state, Action.NoCounter) // 5000 vs 4000 + 2000
-    assertEquals(p2(s).board.map(_.instanceId), List("p2b"))
+    assertEquals(p2(s).board.map(_.instanceId.text), List("p2b"))
 
   test("[On Block] doesn't fire when the card isn't used to block"):
     val blocker = Character("BLK", "Blocker", Set(Color.Red), cost = 2, power = 4000, keywords = Set(Keyword.Blocker),
@@ -113,7 +113,7 @@ class AttackTriggerTest extends EngineSuite:
 
   test("[On Block] K.O.s the attacker: no Counter Step, the battle ends at once (7-1-2-3)"):
     val s = blockWith(koAttacker)
-    assertEquals((s.battle, p1(s).board, p2(s).board.map(_.instanceId)), (None, Nil, List("p2b")))
+    assertEquals((s.battle, p1(s).board, p2(s).board.map(_.instanceId.text)), (None, Nil, List("p2b")))
     assert(!choices(s).contains(Action.NoCounter))
     assertEquals(actingPlayer(s), P1) // back to P1's Main Phase
     assertEquals(p2(s).hand, List(counter2k)) // nothing was countered

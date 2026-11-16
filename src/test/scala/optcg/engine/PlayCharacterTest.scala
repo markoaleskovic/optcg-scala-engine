@@ -16,7 +16,7 @@ class PlayCharacterTest extends EngineSuite:
 
   test("two copies of the same card get different instance ids"):
     val s = run(midGame(p1 = player(hand = List(vanilla, vanilla))), Action.PlayCharacter("VAN"), Action.PlayCharacter("VAN"))
-    val ids = p1(s).board.map(_.instanceId)
+    val ids = p1(s).board.map(_.instanceId.text)
     assertEquals(ids.size, 2)
     assertEquals(ids.distinct.size, 2)
 
@@ -38,7 +38,7 @@ class PlayCharacterTest extends EngineSuite:
     val s = run(midGame(p1 = player(hand = List(counter1k), board = fullBoard)),
                 Action.PlayCharacter("K1", Some("p12")))
     assertEquals(p1(s).board.size, 5)
-    assert(!p1(s).board.exists(_.instanceId == "p12"))
+    assert(!p1(s).board.exists(_.instanceId.text == "p12"))
     assertEquals(p1(s).board.last.card, counter1k)
     assertEquals(p1(s).trash, List(vanilla))
     assertEquals(p1(s).hand, Nil)

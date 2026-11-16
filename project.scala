@@ -4,3 +4,5 @@
 //> using option -Xmax-inlines:128
 // `scala-cli run .` plays the game; the rule-table generator is run with --main-class optcg.docs.regenTables
 //> using mainClass optcg.driver.play
+// tests name cards in play with plain text, converted to an InstanceId (EngineSuite)
+//> using test.options -language:implicitConversions

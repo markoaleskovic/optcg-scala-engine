@@ -30,7 +30,7 @@ def bothStillThere(state: GameState, battle: Battle): Boolean =
 // [Blocker] now (printed or gained), not forbidden to block (1-3-3), not the attacked card itself,
 // and the attacker isn't [Unblockable]. A missing attacker isn't treated as Unblockable; the battle
 // then ends without damage anyway.
-def blockers(state: GameState, battle: Battle): List[String] =
+def blockers(state: GameState, battle: Battle): List[InstanceId] =
   val defender = opponent(state.turn)
   if hasKeyword(state, state.turn, battle.attacker, Keyword.Unblockable) then Nil
   else state.players(defender).board.collect {
@@ -46,7 +46,7 @@ def blockActions(state: GameState, battle: Battle): List[Action] =
 // Rest the blocker; it takes the place of the attacked card. Only once per battle (7-1-2-1): the
 // battle moves on to EndOfBlock, where its [On Block] effects (10-2-15-1, which listen for Blocked)
 // resolve, then endBlockStep moves on; Block is no longer accepted.
-def block(state: GameState, battle: Battle, instanceId: String): Either[GameError, Outcome] =
+def block(state: GameState, battle: Battle, instanceId: InstanceId): Either[GameError, Outcome] =
   val ref = CardRef.Char(instanceId)
   for _ <- Either.cond(blockers(state, battle).contains(instanceId), (), GameError.IllegalBlocker(ref))
   yield
@@ -164,7 +164,7 @@ def damageLeader(state: GameState, damage: Int = 1, banish: Boolean = false): Ou
 // K.O. (10-2-1-2): move `owner`'s character to their trash. Emits CharacterKOd with the card as
 // it was on the field, which [On K.O.] needs (10-2-17-1). Only for battles and effects: a rule
 // trash (3-7-6-1-1) isn't a K.O. (10-2-1-3) and must not come through here.
-def koCharacter(state: GameState, owner: PlayerId, instanceId: String): Outcome =
+def koCharacter(state: GameState, owner: PlayerId, instanceId: InstanceId): Outcome =
   state.players(owner).board.find(_.instanceId == instanceId) match
     case None => Outcome(state)
     case Some(card) =>

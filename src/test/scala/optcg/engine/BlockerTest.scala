@@ -72,14 +72,14 @@ class BlockerTest extends EngineSuite:
 
   test("a Blocker that wins survives"):
     val s = run(underAttack(withBlocker(bigBlocker)), Action.Block("p2b"), Action.NoCounter)
-    assertEquals(p2(s).board.map(_.instanceId), List("p2b"))
+    assertEquals(p2(s).board.map(_.instanceId.text), List("p2b"))
     assertEquals(p2(s).life.size, 5)
 
   test("counters can boost the Blocker once it has blocked"):
     // 5000 + 2000 beats the attacker's 6000; without the counter the Blocker would be K.O.'d
     val s = run(underAttack(withBlocker(blockerCard(5000), hand = List(counter2k))),
                 Action.Block("p2b"), Action.Counter("K2", CardRef.Char("p2b")), Action.NoCounter)
-    assertEquals(p2(s).board.map(_.instanceId), List("p2b"))
+    assertEquals(p2(s).board.map(_.instanceId.text), List("p2b"))
 
   test("Double Attack and Banish do nothing extra against a Blocker"):
     val both = Character("DB", "Double Banish", Set(Color.Red), cost = 4, power = 6000,

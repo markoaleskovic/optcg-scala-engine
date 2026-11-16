@@ -19,7 +19,7 @@ class FilterTest extends EngineSuite:
   def refs(controller: PlayerId, f: CardFilter): List[(PlayerId, String)] =
     matching(s, controller, f).map(c => (c.owner, c.ref match
       case CardRef.Leader   => "leader"
-      case CardRef.Char(id) => id
+      case CardRef.Char(id) => id.text
       case CardRef.Stage(id) => s"stage $id"))
 
   def chars(side: Side, where: Predicate*) = CardFilter(side, Set(Kind.Character), where.toList)

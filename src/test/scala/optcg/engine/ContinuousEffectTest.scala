@@ -65,13 +65,13 @@ class ContinuousEffectTest extends EngineSuite:
     val s0 = midGame(p2 = player(board = List(inPlay("p2a", rested = true))))
       .copy(modifiers = List(Modifier(P2, CardRef.Char("p2a"), Change.Cant(Restriction.BeKOdInBattle), Expiry.EndOfTurn(3))))
     val s = run(s0, Action.Attack(CardRef.Leader, CardRef.Char("p2a")), Action.NoCounter)
-    assertEquals(p2(s).board.map(_.instanceId), List("p2a"))
+    assertEquals(p2(s).board.map(_.instanceId.text), List("p2a"))
 
   test("can't be K.O.'d by effects: a K.O. effect leaves it, but a battle still K.O.s it"):
     val guarded = Modifier(P2, CardRef.Char("p2a"), Change.Cant(Restriction.BeKOdByEffects), Expiry.EndOfTurn(3))
     val ko = run(midGame(p1 = player(hand = List(onPlay(Effect.KO(theirChar)))), p2 = player(board = List(inPlay("p2a"))))
                    .copy(modifiers = List(guarded)), Action.PlayCharacter("EFF"))
-    assertEquals(p2(ko).board.map(_.instanceId), List("p2a"))
+    assertEquals(p2(ko).board.map(_.instanceId.text), List("p2a"))
     val battle = run(midGame(p2 = player(board = List(inPlay("p2a", rested = true)))).copy(modifiers = List(guarded)),
                      Action.Attack(CardRef.Leader, CardRef.Char("p2a")), Action.NoCounter)
     assertEquals(p2(battle).board, Nil)

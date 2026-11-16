@@ -36,8 +36,8 @@ def missing(id: String): String = s"<missing $id>"
 
 def showRef(p: CardsInPlay, ref: CardRef): String = ref match
   case CardRef.Leader => s"Leader ${p.leader.card.name}"
-  case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => s"${c.card.name} [$id]").getOrElse(missing(id))
-  case CardRef.Stage(id) => p.stage.filter(_.instanceId == id).map(s => s"Stage ${s.card.name} [$id]").getOrElse(missing(id))
+  case CardRef.Char(id) => p.board.find(_.instanceId == id).map(c => s"${c.card.name} [$id]").getOrElse(missing(id.text))
+  case CardRef.Stage(id) => p.stage.filter(_.instanceId == id).map(s => s"Stage ${s.card.name} [$id]").getOrElse(missing(id.text))
 
 def showPower(v: PlayerView, owner: PlayerId, ref: CardRef): String =
   v.players(owner).power.get(ref).fold(missing("power"))(_.toString)

@@ -82,13 +82,22 @@ case class Deck(leader: Leader, cards: List[DeckCard])
 // - `rested` (4-4-1); `attachedDon`: DON!! given to it (6-5-5), only ever to a Leader or Character
 // - `playedThisTurn`: can't attack yet without [Rush] (Characters)
 // Effects on it with a duration (power, keywords, "can't") are Modifiers in GameState, not here.
-case class InPlay[+C <: Card](instanceId: String, card: C, rested: Boolean = false, playedThisTurn: Boolean = false,
+// The identity of one card in play: a new one each time a card enters play (3-1-6). A type of its own
+// (an opaque type: a String underneath, but only this file knows), so a card number, which is also
+// text, can't be passed where a card in play is meant, and the engine can find every id in a state
+// (Ids.scala).
+opaque type InstanceId = String
+object InstanceId:
+  def apply(text: String): InstanceId = text
+  extension (id: InstanceId) def text: String = id
+
+case class InPlay[+C <: Card](instanceId: InstanceId, card: C, rested: Boolean = false, playedThisTurn: Boolean = false,
                              attachedDon: Int = 0)
 type CardInPlay  = InPlay[Character]
 type StageInPlay = InPlay[Stage]
-val LeaderId = "leader" // the Leader's instance id
+val LeaderId: InstanceId = "leader" // the Leader's instance id
 
 enum CardRef:
   case Leader
-  case Char(instanceId: String)
-  case Stage(instanceId: String) // the card in the Stage area; it has no power and can't attack or be attacked
+  case Char(instanceId: InstanceId)
+  case Stage(instanceId: InstanceId) // the card in the Stage area; it has no power and can't attack or be attacked

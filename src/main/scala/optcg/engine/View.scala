@@ -100,7 +100,8 @@ def sightFor(state: GameState, viewer: PlayerId): PlayerView =
                 _, // seed: hidden from both, it would predict every later shuffle
                 battle, pregame, modifiers, queue,
                 pending, usedOnce, restrictions, delayed,
-                _) = state // loops: past positions, hands and decks included; what they mean is in legal
+                _, // loops: past positions, hands and decks included; what they mean is in legal
+                _) = state // cacheValues: how the engine runs, not part of the game
   def side(owner: PlayerId, p: Player): SideView =
     val Player(leader, hand, deck, life, board, don, activeDon, trash, stage, resolving) = p
     SideView(leader,

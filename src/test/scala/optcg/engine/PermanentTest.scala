@@ -82,4 +82,4 @@ class PermanentTest extends EngineSuite:
     // P2's 3000 character with [Opponent's Turn] +3000 survives P1's 5000 leader
     val guard = inPlay("p2a", card = withPerm(Target.This, 3000, OpponentsTurn), rested = true)
     val s = run(midGame(p2 = player(board = List(guard))), Action.Attack(CardRef.Leader, CardRef.Char("p2a")), Action.NoCounter)
-    assertEquals(p2(s).board.map(_.instanceId), List("p2a"))
+    assertEquals(p2(s).board.map(_.instanceId.text), List("p2a"))

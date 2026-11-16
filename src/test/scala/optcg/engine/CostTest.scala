@@ -17,7 +17,7 @@ class CostTest extends EngineSuite:
 
   val (a, b) = (Character("A", "A", Set(Color.Red), cost = 1, power = 1000), Character("B", "B", Set(Color.Red), cost = 1, power = 1000))
   val draw2 = Effect.Draw(2)
-  def newChar(s: GameState): CardRef = CardRef.Char(p1(s).board.find(_.card.id == "EFF").map(_.instanceId).getOrElse(fail("not played")))
+  def newChar(s: GameState): CardRef = CardRef.Char(p1(s).board.find(_.card.id == "EFF").map(_.instanceId.text).getOrElse(fail("not played")))
 
   // --- The question, and 8-3-1-3 / 8-3-1-4 ---
 

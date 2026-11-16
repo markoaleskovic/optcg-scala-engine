@@ -3,6 +3,9 @@ package optcg.engine
 import optcg.model.*
 
 enum GameError:
+  // step's rules accepted it but legalActions doesn't list it: the two disagree, which is an engine bug.
+  // step only does what legalActions lists, so the list is the one source of what's legal.
+  case NotLegal
   case RestartsLoop // from exactly the same state, the same choice again would restart a loop (11-1-1-2)
   case WrongPhase(expected: Phase, actual: Phase)
   case CardNotInHand(cardId: String)

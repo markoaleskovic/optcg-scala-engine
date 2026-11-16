@@ -22,7 +22,7 @@ class ReplacementTest extends EngineSuite:
     val s0 = battleKO(replacing("RP", trashInstead), _.copy(hand = List(vanilla)))
     assertEquals((s0.pending.map(_.decider), choices(s0)), (Some(P2), List(Action.ChooseOption(0), Action.ChooseOption(1))))
     val kept = run(s0, Action.ChooseOption(0), Action.Pick(0))
-    assertEquals((p2(kept).board.map(_.instanceId), p2(kept).trash), (List("p2x"), List(vanilla)))
+    assertEquals((p2(kept).board.map(_.instanceId.text), p2(kept).trash), (List("p2x"), List(vanilla)))
     val declined = run(s0, Action.ChooseOption(1)) // 8-1-3-4-1
     assertEquals((p2(declined).board, p2(declined).hand), (Nil, List(vanilla)))
 
@@ -74,7 +74,7 @@ class ReplacementTest extends EngineSuite:
       Effect.ReturnToHand(Target.AllMatching(CardFilter(Side.Opponents, Set(Kind.Character)))))))
     val s0 = run(midGame(p1 = player(hand = List(bounce)), p2 = player(board = List(inPlay("p2x", card = stays)))), Action.PlayCharacter("EFF"))
     val s = run(s0, Action.ChooseOption(0))
-    assertEquals((p2(s).board.map(c => (c.instanceId, c.rested)), p2(s).hand), (List(("p2x", true)), Nil)) // the rest is P2's (8-1-3-4-7)
+    assertEquals((p2(s).board.map(c => (c.instanceId.text, c.rested)), p2(s).hand), (List(("p2x", true)), Nil)) // the rest is P2's (8-1-3-4-7)
 
   test("several: the card's own first, then the turn player's, then the other's; none twice (8-1-3-4-2, 8-1-3-4-3)"):
     // P2's Character has its own; P1 (the turn player) has one for P2's Characters; P2's Leader has one too
@@ -106,7 +106,7 @@ class ReplacementTest extends EngineSuite:
     def guard(id: String) = replacing(id, Replacement(Situation.KOd(mine, KOCause.Any), Instead.Pay(List(Cost.RestThis))))
     val s0 = battleKO(vanilla, p => p.copy(board = p.board ++ List(inPlay("p2a", card = guard("GA")), inPlay("p2b", card = guard("GB")))))
     val s = run(s0, Action.ChooseOption(1)) // GB's
-    assertEquals(p2(s).board.map(c => (c.instanceId, c.rested)), List(("p2x", true), ("p2a", false), ("p2b", true)))
+    assertEquals(p2(s).board.map(c => (c.instanceId.text, c.rested)), List(("p2x", true), ("p2a", false), ("p2b", true)))
 
   test("\"removed by your opponent's effect\" doesn't cover your own effects"):
     val stays = replacing("RS", Replacement(Situation.RemovedByOpponent(Target.This), Instead.Pay(List(Cost.RestThis))))

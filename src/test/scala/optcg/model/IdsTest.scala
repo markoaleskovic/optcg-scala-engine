@@ -3,14 +3,16 @@ package optcg.model
 import optcg.engine.*
 import PlayerId.{P1, P2}
 
-// Instance ids in a state (model/Ids.scala): found in order, renamed everywhere, and nowhere but in a
-// CardRef or an InPlay. The loop rule compares states through this (11-1-1-2).
+// Instance ids in a state (model/Ids.scala): found in order, renamed everywhere, and nowhere but in an
+// InstanceId. The loop rule compares states through this (11-1-1-2).
 class IdsTest extends EngineSuite:
 
-  def upper(id: String) = "ID-" + id.toUpperCase
+  def upper(id: InstanceId) = InstanceId("ID-" + id.text.toUpperCase)
+  def texts(ids: List[InstanceId]) = ids.map(_.text)
 
-  test("a CardRef and a card in play hold the ids; a Leader ref has none"):
-    assertEquals(Ids.of[CardRef].ids(CardRef.Char("a")), List("a"))
+  test("an InstanceId is the id; a CardRef and a card in play hold one, a Leader ref none"):
+    assertEquals(texts(Ids.of[InstanceId].ids(InstanceId("a"))), List("a"))
+    assertEquals(texts(Ids.of[CardRef].ids(CardRef.Char("a"))), List("a"))
     assertEquals(Ids.of[CardRef].ids(CardRef.Leader), Nil)
     assertEquals(Ids.of[CardRef].rename(CardRef.Stage("s"), upper), CardRef.Stage("ID-S"))
     assertEquals(Ids.of[CardInPlay].rename(inPlay("a", card = big, rested = true, don = 2), upper),
@@ -24,32 +26,32 @@ class IdsTest extends EngineSuite:
 
   test("derived for case classes and enums: every field and case, in order, nested too"):
     val m = Modifier(P1, CardRef.Char("a"), Change.Power(1000), Expiry.EndOfTurn(3))
-    assertEquals(Ids.derived[Modifier].ids(m), List("a"))
+    assertEquals(texts(Ids.of[Modifier].ids(m)), List("a"))
     val nested: Effect = Effect.All(List(
       Effect.Happen(Happening.KO(Chosen(P2, CardRef.Char("x")), inBattle = false, Some(P1)), Nil),
       Effect.Resume(Continuation(P1, CardRef.Char("y"), List(Effect.GiveDonTo(Chosen(P1, CardRef.Char("z")), 1, upTo = false)))),
       Effect.Draw(1)))
-    assertEquals(Ids.of[Effect].ids(nested), List("x", "y", "z"))
-    assertEquals(Ids.of[Effect].ids(Ids.of[Effect].rename(nested, upper)), List("ID-X", "ID-Y", "ID-Z"))
+    assertEquals(texts(Ids.of[Effect].ids(nested)), List("x", "y", "z"))
+    assertEquals(texts(Ids.of[Effect].ids(Ids.of[Effect].rename(nested, upper))), List("ID-X", "ID-Y", "ID-Z"))
     assertEquals(Ids.of[Effect].rename(Effect.Draw(2), upper), Effect.Draw(2)) // nothing to rename: equal
 
   test("the players are read in a fixed order, and a Set's ids don't decide the names"):
     val a = midGame(p1 = player(board = List(inPlay("a"))), p2 = player(board = List(inPlay("b"))))
-    assertEquals(Ids.of[GameState].ids(a).distinct, List(LeaderId, "a", "b"))
+    assertEquals(texts(Ids.of[GameState].ids(a).distinct), List(LeaderId, "a", "b"))
     assertEquals(Ids.of[GameState].ids(a.copy(players = Map(P2 -> p2(a), P1 -> p1(a)))).distinct, List(LeaderId, "a", "b"))
     val used = a.copy(usedOnce = Set(OnceKey(P1, CardRef.Char("gone1"), 0), OnceKey(P1, CardRef.Char("a"), 0)))
-    assertEquals(Ids.of[GameState].ids(used).distinct, List(LeaderId, "a", "b"))
+    assertEquals(texts(Ids.of[GameState].ids(used).distinct), List(LeaderId, "a", "b"))
     assertEquals(Ids.of[GameState].rename(used, upper).usedOnce,
                  Set(OnceKey(P1, CardRef.Char("ID-GONE1"), 0), OnceKey(P1, CardRef.Char("ID-A"), 0)))
 
-  // The claim the loop rule rests on: ids live only in CardRef and InPlay. If a new field ever held one
-  // as a plain String, renaming would leave it behind, and this finds it.
+  // The claim the loop rule rests on: every id is an InstanceId. If a new field ever held one as a plain
+  // String, renaming would leave it behind, and this finds it.
   test("in random games, renaming reaches every instance id in the state"):
     var withIds = 0
     for seed <- 1L to 6L do
       val played = randomPlayout(gameSeed = seed, agentSeed = seed * 5)
       for s <- played.states do
-        if Ids.of[GameState].ids(s).exists(_.matches("c\\d+")) then withIds += 1
+        if Ids.of[GameState].ids(s).exists(_.text.matches("c\\d+")) then withIds += 1
         val renamed = Ids.of[GameState].rename(s.copy(loops = Nil), upper)
         val left = """\bc\d+\b""".r.findAllIn(renamed.toString).toList.distinct
         assertEquals(left, Nil, s"seed $seed, turn ${s.turnCount}, pending ${s.pending.map(_.question)}")

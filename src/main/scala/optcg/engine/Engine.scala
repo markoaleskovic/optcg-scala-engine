@@ -4,6 +4,8 @@ import optcg.model.*
 
 // The engine's entry point: the new state plus everything that happened, in order.
 // For a GUI, network server or AI. Events are never kept in the state.
+// Only what legalActions lists is done: an action the rules code would take but the list doesn't
+// have is refused (NotLegal), so the two can't drift apart unnoticed. Conceding is always allowed (1-2-3).
 // A choice that would restart an infinite loop isn't accepted, and every decision is kept to find
 // loops no player can stop (11-1, Loops.scala).
 def stepWithEvents(state: GameState, action: Action): Either[GameError, Outcome] =
@@ -12,8 +14,8 @@ def stepWithEvents(state: GameState, action: Action): Either[GameError, Outcome]
     o <- playStep(state, action)
     all = allActions(state)
     choices = loopChoices(state, all)
-    // accepted, but one the loop rule leaves out
-    _ <- Either.cond(choices.allowed.contains(action) || isConcede(action) || !all.contains(action), (), GameError.RestartsLoop)
+    _ <- Either.cond(isConcede(action) || all.contains(action), (), GameError.NotLegal)
+    _ <- Either.cond(isConcede(action) || choices.allowed.contains(action), (), GameError.RestartsLoop) // 11-1-1-2
   yield recordDecision(state, choices.forced, o)
 
 // One action and everything it causes, up to the next decision

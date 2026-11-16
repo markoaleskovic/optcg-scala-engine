@@ -68,7 +68,7 @@ class PlayEffectTest extends EngineSuite:
     assertEquals(p1(s0).hand.map(_.name), List("Cheap")) // still in hand during the question
     assertEquals(choices(s0).size, 5)
     val s = run(s0, Action.Select(P1, CardRef.Char("p12")))
-    assert(!p1(s).board.exists(_.instanceId == "p12"))
+    assert(!p1(s).board.exists(_.instanceId.text == "p12"))
     assertEquals(p1(s).board.size, 5)
     assertEquals(p1(s).trash, List(vanilla))
     played(s, "Cheap")
