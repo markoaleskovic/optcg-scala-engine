@@ -226,6 +226,7 @@ def withCost(state: GameState, controller: PlayerId, ref: CardRef, inPlay: Optio
 def canSayYes(state: GameState, decider: PlayerId, effect: Effect): Boolean = effect match
   case Effect.WithCost(costs, _)  => enoughInHand(state, decider, costs)
   case Effect.ChooseOne(_, options) => options.exists(o => canSayYes(state, decider, o.effect))
+  case Effect.Resume(rest)        => rest.remaining.headOption.forall(canSayYes(state, rest.controller, _)) // a replacement's cost
   case _                          => true
 
 def markUsed(state: GameState, once: Option[OnceKey]): GameState =

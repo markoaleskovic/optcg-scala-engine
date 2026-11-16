@@ -80,3 +80,14 @@ class CounterEventTest extends EngineSuite:
     assertEquals(s0.pending.map(_.decider), Some(P2))
     val s = run(s0, Action.Yes, Action.Pick(0)) // the hand is asked even with one card (C10)
     assertEquals((powerOf(s, P2, CardRef.Leader), p2(s).hand), (Some(9000), Nil))
+
+  test("the attacked card left in the Counter Step: no counter is offered for it, and there's no damage (7-1-3-1-3)"):
+    val bounce = counterEvent(Effect.ReturnToHand(Target.AllMatching(CardFilter(Side.Yours, Set(Kind.Character)))), cost = 0)
+    val s0 = midGame(p1 = player(board = List(inPlay("p1a", card = big))),
+                     p2 = player(hand = List(bounce, counter1k), board = List(inPlay("p2a", rested = true))))
+    val s = run(s0, Action.Attack(CardRef.Char("p1a"), CardRef.Char("p2a")), use)
+    assertEquals(choices(s), List(Action.Counter("K1", CardRef.Leader), Action.NoCounter))
+    assertEquals(rejected(s, Action.Counter("K1", CardRef.Char("p2a"))), GameError.IllegalTarget(CardRef.Char("p2a")))
+    for a <- choices(s) do assert(step(s, a).isRight, a.toString)
+    val after = run(s, Action.NoCounter)
+    assertEquals((after.battle, p2(after).life.size, p2(after).hand.contains(vanilla)), (None, 5, true))

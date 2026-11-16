@@ -10,10 +10,11 @@ def stepWithEvents(state: GameState, action: Action): Either[GameError, Outcome]
   if isOver(state) then Left(GameError.GameOver)
   else for
     o <- playStep(state, action)
-    legal = legalActions(state)
+    all = allActions(state)
+    choices = loopChoices(state, all)
     // accepted, but one the loop rule leaves out
-    _ <- Either.cond(legal.contains(action) || isConcede(action) || !gameActions(state).contains(action), (), GameError.RestartsLoop)
-  yield recordDecision(state, legal, o)
+    _ <- Either.cond(choices.allowed.contains(action) || isConcede(action) || !all.contains(action), (), GameError.RestartsLoop)
+  yield recordDecision(state, choices.forced, o)
 
 // One action and everything it causes, up to the next decision
 def playStep(state: GameState, action: Action): Either[GameError, Outcome] =
@@ -207,8 +208,10 @@ def checkDefeat(state: GameState): GameState =
     case _        => state.copy(result = Some(GameResult.Draw))
 
 def legalActions(state: GameState): List[Action] =
-  if isOver(state) then Nil
-  else loopAllowed(state, gameActions(state) :+ Action.Concede(actingPlayer(state))) // 11-1-1-2
+  if isOver(state) then Nil else loopAllowed(state, allActions(state)) // 11-1-1-2
+
+// Before the loop rule: the acting player's game actions, and conceding
+def allActions(state: GameState): List[Action] = gameActions(state) :+ Action.Concede(actingPlayer(state))
 
 // What the acting player may do besides conceding
 def gameActions(state: GameState): List[Action] =

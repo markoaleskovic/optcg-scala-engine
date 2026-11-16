@@ -64,6 +64,53 @@ class LoopTest extends EngineSuite:
     val stopped = run(once, Action.DoneSelecting)
     assertEquals((stopped.result, p1(stopped).hand), (None, List(bird)))
 
+  test("a loop with a choice whose every option leads back: no one can stop it, a draw (11-1-1-1)"):
+    // the Phoenix comes back to the hand, then "choose one": play a Character from your hand, either way
+    val back = Effect.Move(Zone.Hand, Destination.Field(rested = false), 1, upTo = false)
+    val bird = phoenix.copy(abilities = List(Ability(Timing.OnPlay, Effect.KO(Target.This)),
+      Ability(Timing.OnKO, Effect.All(List(
+        Effect.Move(Zone.Trash, Destination.Hand, 1, upTo = false, List(Predicate.Named("Phoenix"))),
+        Choose.one(Side.Yours, back, Effect.All(List(back))))))))
+    val start = run(midGame(p1 = player(hand = List(bird))), Action.PlayCharacter("PHX"))
+    assertEquals(choices(start), List(Action.ChooseOption(0), Action.ChooseOption(1))) // a real question the first time
+    @annotation.tailrec
+    def go(s: GameState, steps: Int): (GameState, Int) =
+      if s.result.isDefined || steps == 30 then (s, steps) else go(run(s, choices(s).head), steps + 1)
+    val (end, steps) = go(start, 0)
+    assertEquals(end.result, Some(GameResult.Draw))
+    // once round by choice (2 steps); back at the question every option restarts it, so that answer is
+    // forced, and so is the pick after it: the game has gone round on forced decisions only
+    assertEquals(steps, 3)
+
+  test("the same question again, every option leading straight back to it: a draw the second time"):
+    // [On K.O.] "choose one": play this card from your trash, either way; it K.O.s itself and asks again
+    val back = Effect.Move(Zone.Trash, Destination.Field(rested = false), 1, upTo = false, List(Predicate.Named("Phoenix")))
+    val bird = phoenix.copy(abilities = List(Ability(Timing.OnPlay, Effect.KO(Target.This)),
+      Ability(Timing.OnKO, Choose.one(Side.Yours, back, Effect.All(List(back))))))
+    val asked = run(midGame(p1 = player(hand = List(bird))), Action.PlayCharacter("PHX"))
+    val again = run(asked, Action.ChooseOption(0))
+    assertEquals((again.result, positionOf(again)), (None, positionOf(asked))) // a real choice the first time
+    assertEquals(choices(again), List(Action.ChooseOption(0), Action.ChooseOption(1))) // both restart it: forced
+    for a <- choices(again) do assertEquals(run(again, a).result, Some(GameResult.Draw), a.toString)
+
+  test("forced means no real choice: one choice left, or every choice restarting the loop"):
+    val one = midGame(p1 = player(activeDon = 0))             // the Leader may attack: several choices
+    assert(!loopChoices(one, allActions(one)).forced)
+    val none = midGame(p1 = player(activeDon = 0, leaderRested = true)) // only End Turn
+    assertEquals(loopChoices(none, allActions(none)), LoopChoices(List(Action.EndTurn, Action.Concede(P1)), forced = true))
+
+  test("a draw by a loop in a battle closes the battle, like any end of the game"):
+    // P2's Phoenix loop starts from an [On K.O.] in P1's battle
+    val bird = phoenix.copy(abilities = List(Ability(Timing.OnPlay, Effect.KO(Target.This)),
+      Ability(Timing.OnKO, Effect.All(List(
+        Effect.Move(Zone.Trash, Destination.Hand, 1, upTo = false, List(Predicate.Named("Phoenix"))),
+        Effect.Move(Zone.Hand, Destination.Field(rested = false), 1, upTo = false))))))
+    val s0 = run(midGame(p1 = player(leaderDon = 1), p2 = player(board = List(inPlay("p2b", card = bird, rested = true)))),
+                 Action.Attack(CardRef.Leader, CardRef.Char("p2b")), Action.NoCounter)
+    assertEquals((s0.pending.map(_.decider), s0.battle.isDefined), (Some(P2), true))
+    val end = run(s0, Action.Pick(0), Action.Pick(0)) // out of the battle's K.O., then once round
+    assertEquals((end.result, end.battle, end.pending, end.queue), (Some(GameResult.Draw), None, None, Nil))
+
   test("a loop a player can stop: the same choice from the same state isn't allowed again (11-1-1-2)"):
     // [Activate: Main] rest this, then set this active: it comes back to the same state each time
     val toggle = Character("TOG", "Toggle", Set(Color.Red), cost = 1, power = 1000,

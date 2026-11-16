@@ -30,6 +30,19 @@ class ReplacementTest extends EngineSuite:
     val s = battleKO(replacing("RP", trashInstead)) // an empty hand
     assertEquals((s.pending, p2(s).board), (None, Nil))
 
+  test("a cost only the hand's owner can check: the question comes either way, so it doesn't give the hand away (C10)"):
+    val trashEvent = Instead.Pay(List(Cost.TrashFromHand(1, List(Predicate.OfCategory(Category.Event)))))
+    val card = replacing("RH", Replacement(Situation.KOd(Target.This, KOCause.Any), trashEvent))
+    val ev = Event("EV1", "An Event", Set(Color.Red), cost = 1)
+    val has  = battleKO(card, _.copy(hand = List(ev)))
+    val lacks = battleKO(card, _.copy(hand = List(vanilla)))
+    assertEquals(viewFor(has, P1).pending, viewFor(lacks, P1).pending) // P1 sees the same question
+    assertEquals(choices(has), List(Action.ChooseOption(0), Action.ChooseOption(1)))
+    assertEquals(choices(lacks), List(Action.ChooseOption(1)))        // only "don't replace it"
+    assertEquals(rejected(lacks, Action.ChooseOption(0)), GameError.CantPayCost)
+    assertEquals(p2(run(lacks, Action.ChooseOption(1))).board, Nil)
+    assertEquals(battleKO(card).pending, None) // an empty hand: both players can see it can't be paid (8-1-3-4-5)
+
   test("a mandatory one replaces without asking; K.O.'d into the deck, [On K.O.] doesn't activate (8-4-5)"):
     val toDeck = Replacement(Situation.KOd(Target.This, KOCause.Any), Instead.SendTo(Destination.DeckBottom), optional = false)
     val card = replacing("RD", toDeck).copy(abilities = List(koDraw))

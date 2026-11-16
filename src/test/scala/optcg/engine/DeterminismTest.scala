@@ -51,13 +51,45 @@ class DeterminismTest extends EngineSuite:
           // a pending decision belongs to the player who must act, and only answers are legal
           assertEquals(s.pending.map(_.decider), Some(actingPlayer(s)), where)
         // battle-length modifiers only exist during a battle (7-1-5)
-        assert(s.battle.isDefined || !s.modifiers.exists(_.until == Duration.ThisBattle), where)
-        // no modifier points at a card that has left the field (3-1-6)
-        assert(s.modifiers.forall(m => m.target == CardRef.Leader ||
-          s.players(m.owner).board.exists(c => CardRef.Char(c.instanceId) == m.target)), where)
+        assert(s.battle.isDefined || !s.modifiers.exists(_.until == Expiry.EndOfBattle), where)
+        // no modifier points at a card that has left the field (3-1-6), a Stage included
+        assert(s.modifiers.forall(m => findInPlay(s.players(m.owner), m.target).isDefined), where)
+        // nothing lasts past its end: a turn-length effect is gone once that turn is over
+        assert(s.modifiers.forall(m => m.until match
+          case Expiry.EndOfTurn(t)   => t >= s.turnCount
+          case Expiry.StartOfTurn(t) => t > s.turnCount || s.phase == Phase.Refresh
+          case Expiry.EndOfBattle    => true), where)
+        // DON!! given to cards are part of the player's DON!!, and a Stage never has any (6-5-5-1)
+        for id <- PlayerId.values do assert(s.players(id).stage.forall(_.attachedDon == 0), where)
+        // the loop rule's list only holds this turn's decisions
+        assert(s.loops.forall(l => l.from.turnCount == s.turnCount), where)
 
   // --- C8: legalActions and step must agree in both directions ---
-  // legal ⇒ accepted is checked by randomPlayout. The test below checks illegal ⇒ rejected.
+  // legal ⇒ accepted: randomPlayout checks it for the action the agent picks; this checks every legal
+  // action in every state (a counter for a card that had left was once listed and then refused).
+  // The mixed deck, with a [Counter] Event that takes the defender's own Characters off the field in
+  // the middle of a battle: the attacked card can be gone while the Counter Step goes on (7-1-3-1-3)
+  val vanishDeck: Deck = mixedDeck.copy(cards = mixedDeck.cards.map {
+    case e: Event if e.id == "E4" => e.copy(abilities = List(Ability(Timing.Counter,
+      Effect.ReturnToHand(Target.AllMatching(CardFilter(Side.Yours, Set(Kind.Character)))))))
+    case other => other
+  })
+
+  test("step accepts every legal action, in every state"):
+    var checked, targetGone = 0
+    for (deck, seeds) <- List(mixedDeck -> (1L to 8L), vanishDeck -> (1L to 8L)); seed <- seeds do
+      val played = randomPlayout(gameSeed = seed, agentSeed = seed * 13, deck = deck)
+      for s <- played.states do
+        if s.battle.exists(b => findInPlay(s.players(opponent(s.turn)), b.target).isEmpty) && s.pending.isEmpty then targetGone += 1
+        for player <- PlayerId.values; a <- legalActionsFor(s, player) do
+          checked += 1
+          step(s, a) match
+            case Right(_) => ()
+            case Left(e)  => fail(s"$a is legal but step refused it with $e (seed $seed, turn ${s.turnCount}, battle ${s.battle})")
+    assert(checked > 10000, s"only $checked legal actions checked")
+    assert(targetGone > 0, "no Counter Step went on after the attacked card left")
+
+  // The test below checks illegal ⇒ rejected.
 
   val ghost = "ghost" // an id that never exists
 

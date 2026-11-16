@@ -60,7 +60,9 @@ def counterActions(state: GameState, battle: Battle): List[Action] =
   val defenderId = opponent(state.turn)
   val defender = state.players(defenderId)
   val cards   = defender.hand.collect { case c: Character if counterOf(state, defenderId, c) > 0 => c.id }.distinct
-  val targets = battle.target :: ownCards(defender).filterNot(_ == battle.target)
+  // the attacked card first if it's still there (a [Counter] Event may have removed it)
+  val (attacked, others) = ownCards(defender).partition(_ == battle.target)
+  val targets = attacked ++ others
   (for id <- cards; t <- targets yield Action.Counter(id, t)) ++ eventActions(state, defenderId, Timing.Counter) :+ Action.NoCounter
 
 def canAttackThisTurn(state: GameState): Boolean = state.turnCount > 2

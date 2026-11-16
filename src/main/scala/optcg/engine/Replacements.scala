@@ -64,9 +64,13 @@ def covers(state: GameState, look: Lookup, k: ReplacementKey, h: Happening): Boo
     case (Situation.RemovedByOpponent(t), Happening.Return(c, by))          => by != c.owner && targets(t, c)
     case _ => false
 
-// 8-1-3-4-5: a replacement that can't be carried out can't be applied
+// 8-1-3-4-5: a replacement that can't be carried out can't be applied. For "you may", only what both
+// players can check decides whether it's offered; if just the hand can't pay, the question still comes
+// and that answer isn't legal (canSayYes), so being asked doesn't give the hand away (C10). A mandatory
+// one asks nothing, so it's checked in full.
 def possible(state: GameState, k: ReplacementKey): Boolean = k.r.instead match
-  case Instead.Pay(costs) => canPay(state, k.owner, Some(k.source), costs)
+  case Instead.Pay(costs) =>
+    if k.r.optional then canPayByCounts(state, k.owner, Some(k.source), costs) else canPay(state, k.owner, Some(k.source), costs)
   case Instead.SendTo(_)  => true
 
 // What happens instead, as the replacement owner's effect (8-1-3-4-7)
