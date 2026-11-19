@@ -6,8 +6,9 @@ import optcg.engine.*
 // How the driver presents pending decisions
 class RenderTest extends EngineSuite:
 
-  // What the driver shows (Main.screenFor): the acting player's view
-  def seen(s: GameState): PlayerView = screenFor(s)
+  // What the driver shows (Main.screenFor, from a Game): the acting player's view. Tests build states
+  // by hand, which can't become a Game, so this takes the view the same way.
+  def seen(s: GameState): PlayerView = viewFor(s, actingPlayer(s))
 
   test("\"you may\" card text"):
     assertEquals(showEffect(Effect.May(Effect.Draw(1)), "This Character"), "You may: Draw 1 card.")
@@ -205,5 +206,7 @@ class RenderTest extends EngineSuite:
 
   test("the screen is the acting player's view: the defender's in their Counter Step"):
     val s = run(midGame(p2 = player(hand = List(counter2k))), Action.Attack(CardRef.Leader, CardRef.Leader))
-    assertEquals(screenFor(s).viewer, PlayerId.P2)
-    assertEquals(describe(screenFor(s), Action.Counter("K2", CardRef.Leader)), "Counter with Counter 2000 on Leader Test Leader")
+    assertEquals(seen(s).viewer, PlayerId.P2)
+    val g = optcg.api.Game.start(valid(mixedDeck), valid(mixedDeck), 42L)
+    assertEquals(screenFor(g), g.view(g.acting))
+    assertEquals(describe(seen(s), Action.Counter("K2", CardRef.Leader)), "Counter with Counter 2000 on Leader Test Leader")

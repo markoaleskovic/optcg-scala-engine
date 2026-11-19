@@ -82,21 +82,21 @@ class ViewTest extends EngineSuite:
   test("a search: the decider sees the cards, the other player only how many (11-3-1)"):
     val deck = List(counter1k, big, vanilla, counter2k)
     val s = onPlay(Effect.LookAtTop(3, Take(1), Placement.Bottom), p1 = player().copy(deck = deck))
-    assertEquals(views(s), (s.pending.map(PendingView.Open(_)), Some(PendingView.Secret(P1, SecretQuestion.Search(3)))))
+    assertEquals(views(s), (s.pending.map(openView), Some(PendingView.Secret(P1, SecretQuestion.Search(3)))))
 
   test("placing cards on the deck: which ones and their order are hidden (3-1-8)"):
     val s = run(onPlay(Effect.LookAtTop(3, Take(1), Placement.Bottom), p1 = player().copy(deck = List(counter1k, big, vanilla))),
                 Action.Pick(0))
     assertEquals(viewFor(s, P2).pending, Some(PendingView.Secret(P1, SecretQuestion.PlaceCards(2, Placement.Bottom))))
-    assertEquals(viewFor(s, P1).pending, s.pending.map(PendingView.Open(_)))
+    assertEquals(viewFor(s, P1).pending, s.pending.map(openView))
 
   test("choosing from a hand is secret; choosing from the trash is open (3-4-3, 3-5)"):
     val fromHand = onPlay(Effect.Move(Zone.Hand, Destination.Trash, 1, upTo = false), p1 = player(hand = List(vanilla, big)))
     assertEquals(viewFor(fromHand, P2).pending,
                  Some(PendingView.Secret(P1, SecretQuestion.ChooseCards(Zone.Hand, 2, Destination.Trash))))
-    assertEquals(viewFor(fromHand, P1).pending, fromHand.pending.map(PendingView.Open(_)))
+    assertEquals(viewFor(fromHand, P1).pending, fromHand.pending.map(openView))
     val fromTrash = onPlay(Effect.Move(Zone.Trash, Destination.Hand, 1, upTo = false), p1 = player().copy(trash = List(vanilla, big)))
-    assertEquals(views(fromTrash), (fromTrash.pending.map(PendingView.Open(_)), fromTrash.pending.map(PendingView.Open(_))))
+    assertEquals(views(fromTrash), (fromTrash.pending.map(openView), fromTrash.pending.map(openView)))
 
   test("a trash-from-hand cost is secret too"):
     val drawer = Character("DRW", "Drawer", Set(Color.Red), cost = 1, power = 1000,
@@ -113,7 +113,7 @@ class ViewTest extends EngineSuite:
     val (withTrigger, without) = (hitOn(trig), hitOn(vanilla))
     assertEquals(viewFor(withTrigger, P1).pending, Some(PendingView.Secret(P2, SecretQuestion.LifeCard(0))))
     assertEquals(viewFor(withTrigger, P1), viewFor(without, P1))
-    assertEquals(viewFor(withTrigger, P2).pending, withTrigger.pending.map(PendingView.Open(_)))
+    assertEquals(viewFor(withTrigger, P2).pending, withTrigger.pending.map(openView))
     assertNotEquals(viewFor(withTrigger, P2).legal, viewFor(without, P2).legal) // only the decider sees the difference
 
   test("playing from the hand on a full board: the card being played is open, the ones still to play aren't"):
@@ -130,9 +130,9 @@ class ViewTest extends EngineSuite:
   test("choosing targets and \"you may\" are open to both"):
     val koChoice = Effect.KO(Target.Choose(CardFilter(Side.Opponents, Set(Kind.Character)), 1, upTo = true))
     val targets = onPlay(koChoice, p2 = player(board = List(inPlay("p2a"), inPlay("p2b"))))
-    assertEquals(views(targets), (targets.pending.map(PendingView.Open(_)), targets.pending.map(PendingView.Open(_))))
+    assertEquals(views(targets), (targets.pending.map(openView), targets.pending.map(openView)))
     val may = onPlay(Effect.May(Effect.Draw(1)))
-    assertEquals(viewFor(may, P2).pending, may.pending.map(PendingView.Open(_)))
+    assertEquals(viewFor(may, P2).pending, may.pending.map(openView))
 
   // --- No question skipped because of secret cards (3b): the other player can't tell the difference ---
 

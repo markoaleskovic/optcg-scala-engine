@@ -9,7 +9,7 @@ import optcg.model.*
 // - otherwise the Block Step, which only pauses for a usable [Blocker]. The board is public, so
 //   skipping it reveals nothing. (The Counter Step always pauses: skipping it would reveal that
 //   the defender has no counters in hand.)
-def endAttackStep(state: GameState, battle: Battle): GameState =
+private[optcg] def endAttackStep(state: GameState, battle: Battle): GameState =
   if !bothStillThere(state, battle) then state.copy(battle = Some(battle.copy(step = BattleStep.EndOfBattle)))
   else
     val next = if blockers(state, battle).isEmpty then BattleStep.Counter else BattleStep.Block
@@ -17,20 +17,20 @@ def endAttackStep(state: GameState, battle: Battle): GameState =
 
 // The end of the Block Step, once the [On Block] effects have resolved: if the attacker or the
 // target left the field, straight to the End of the Battle, with no Counter Step (7-1-2-3)
-def endBlockStep(state: GameState, battle: Battle): GameState =
+private[optcg] def endBlockStep(state: GameState, battle: Battle): GameState =
   if !bothStillThere(state, battle) then state.copy(battle = Some(battle.copy(step = BattleStep.EndOfBattle)))
   else state.copy(battle = Some(battle.copy(step = BattleStep.Counter)))
 
 // Are the attacking and the attacked card still on the field? Checked when the Attack Step and the
 // Block Step end (7-1-1-4, 7-1-2-3); the Damage Step finds out by itself (7-1-3-1-3).
-def bothStillThere(state: GameState, battle: Battle): Boolean =
+private[optcg] def bothStillThere(state: GameState, battle: Battle): Boolean =
   powerOf(state, state.turn, battle.attacker).isDefined && powerOf(state, opponent(state.turn), battle.target).isDefined
 
 // The defender's [Blocker]s that can block this battle (10-1-4-1, 10-1-7-1): active, with
 // [Blocker] now (printed or gained), not forbidden to block (1-3-3), not the attacked card itself,
 // and the attacker isn't [Unblockable]. A missing attacker isn't treated as Unblockable; the battle
 // then ends without damage anyway.
-def blockers(state: GameState, battle: Battle): List[InstanceId] =
+private[optcg] def blockers(state: GameState, battle: Battle): List[InstanceId] =
   val defender = opponent(state.turn)
   if hasKeyword(state, state.turn, battle.attacker, Keyword.Unblockable) then Nil
   else state.players(defender).board.collect {
@@ -40,13 +40,13 @@ def blockers(state: GameState, battle: Battle): List[InstanceId] =
       c.instanceId
   }
 
-def blockActions(state: GameState, battle: Battle): List[Action] =
+private[optcg] def blockActions(state: GameState, battle: Battle): List[Action] =
   blockers(state, battle).map(Action.Block(_)) :+ Action.NoBlock
 
 // Rest the blocker; it takes the place of the attacked card. Only once per battle (7-1-2-1): the
 // battle moves on to EndOfBlock, where its [On Block] effects (10-2-15-1, which listen for Blocked)
 // resolve, then endBlockStep moves on; Block is no longer accepted.
-def block(state: GameState, battle: Battle, instanceId: InstanceId): Either[GameError, Outcome] =
+private[optcg] def block(state: GameState, battle: Battle, instanceId: InstanceId): Either[GameError, Outcome] =
   val ref = CardRef.Char(instanceId)
   for _ <- Either.cond(blockers(state, battle).contains(instanceId), (), GameError.IllegalBlocker(ref))
   yield
@@ -56,7 +56,7 @@ def block(state: GameState, battle: Battle, instanceId: InstanceId): Either[Game
 
 // Counter cards (7-1-3-1-1), the attacked card listed first since it's the usual target, then
 // affordable [Counter] Events (7-1-3-1-2), then stopping
-def counterActions(state: GameState, battle: Battle): List[Action] =
+private[optcg] def counterActions(state: GameState, battle: Battle): List[Action] =
   val defenderId = opponent(state.turn)
   val defender = state.players(defenderId)
   val cards   = defender.hand.collect { case c: Character if counterOf(state, defenderId, c) > 0 => c.id }.distinct
@@ -65,13 +65,13 @@ def counterActions(state: GameState, battle: Battle): List[Action] =
   val targets = attacked ++ others
   (for id <- cards; t <- targets yield Action.Counter(id, t)) ++ eventActions(state, defenderId, Timing.Counter) :+ Action.NoCounter
 
-def canAttackThisTurn(state: GameState): Boolean = state.turnCount > 2
+private[optcg] def canAttackThisTurn(state: GameState): Boolean = state.turnCount > 2
 
 // The turn player's cards that can attack now: active, not forbidden to attack (1-3-3), and a
 // Character played this turn only with [Rush] (10-1-1-1) or [Rush: Character] (10-1-6-1) (3-7-4).
 // Keywords count whether printed or gained. The first-turn rule (6-5-6-1) still applies, through
 // canAttackThisTurn.
-def attackers(state: GameState): List[CardRef] =
+private[optcg] def attackers(state: GameState): List[CardRef] =
   val owner = state.turn
   val p = state.players(owner)
   def may(ref: CardRef) = !cant(state, owner, ref, Restriction.Attack)
@@ -84,7 +84,7 @@ def attackers(state: GameState): List[CardRef] =
 // What `attacker` may attack: the opponent's Leader or one of their rested Characters (7-1-1-2). A
 // Character attacking the turn it's played only thanks to [Rush: Character] may attack only
 // Characters (10-1-6-1); with [Rush] it may attack anything.
-def targetsFor(state: GameState, attacker: CardRef): List[CardRef] =
+private[optcg] def targetsFor(state: GameState, attacker: CardRef): List[CardRef] =
   val foe = state.players(opponent(state.turn))
   val chars = foe.board.filter(_.rested).map(c => CardRef.Char(c.instanceId))
   val onlyCharacters = attacker match
@@ -94,14 +94,14 @@ def targetsFor(state: GameState, attacker: CardRef): List[CardRef] =
     case CardRef.Leader | CardRef.Stage(_) => false
   if onlyCharacters then chars else CardRef.Leader :: chars
 
-def attackActions(state: GameState): List[Action] =
+private[optcg] def attackActions(state: GameState): List[Action] =
   if !canAttackThisTurn(state) then Nil
   else for
     a <- attackers(state)
     t <- targetsFor(state, a)
   yield Action.Attack(a, t)
 
-def playCounter(state: GameState, battle: Battle, cardId: String, target: CardRef): Either[GameError, Outcome] =
+private[optcg] def playCounter(state: GameState, battle: Battle, cardId: String, target: CardRef): Either[GameError, Outcome] =
   val defender = state.players(opponent(state.turn))
   for
     card <- defender.hand.collectFirst{ case c: Character if c.id == cardId => c }
@@ -115,18 +115,18 @@ def playCounter(state: GameState, battle: Battle, cardId: String, target: CardRe
 
 // 7-1-5-1: the battle ends. BattleEnded makes its "at the end of the battle" effects activate
 // (7-1-5-2) while "during this battle" effects still apply; then endBattle.
-def closeBattle(state: GameState, battle: Battle): Outcome =
+private[optcg] def closeBattle(state: GameState, battle: Battle): Outcome =
   Outcome(state.copy(battle = Some(battle.copy(step = BattleStep.Ended))))
     .emit(GameEvent.BattleEnded(state.turn, battle.attacker, battle.target))
 
 // The battle is over (7-1-5-3, 7-1-5-4): "during this battle" effects end, and so do delayed
 // effects for its end that never came (the game ended first)
-def endBattle(state: GameState): GameState =
+private[optcg] def endBattle(state: GameState): GameState =
   expire(state.copy(battle = None, delayed = state.delayed.filterNot(_.at == Moment.EndOfThisBattle)), _ == Expiry.EndOfBattle)
 
 // The Damage Step (7-1-4). The battle then moves to EndOfBattle: its auto effects (e.g. [On K.O.])
 // resolve while "this battle" effects still apply, then proceed ends the battle (7-1-5).
-def resolveBattle(state: GameState, battle: Battle): Outcome =
+private[optcg] def resolveBattle(state: GameState, battle: Battle): Outcome =
   val result = for
     atk      <- powerOf(state, state.turn, battle.attacker)
     dfn      <- powerOf(state, opponent(state.turn), battle.target)
@@ -153,7 +153,7 @@ def resolveBattle(state: GameState, battle: Battle): Outcome =
 //   but doesn't win the game.
 // - Banish (10-1-3-1) sends the cards to the trash instead of the hand, so no [Trigger]
 // - each life card pauses the damage with a question for its owner (takeLife, LifeTriggers.scala)
-def damageLeader(state: GameState, damage: Int = 1, banish: Boolean = false): Outcome =
+private[optcg] def damageLeader(state: GameState, damage: Int = 1, banish: Boolean = false): Outcome =
   val defenderId = opponent(state.turn)
   val defender = state.players(defenderId)
   if defender.life.isEmpty then
@@ -164,7 +164,7 @@ def damageLeader(state: GameState, damage: Int = 1, banish: Boolean = false): Ou
 // K.O. (10-2-1-2): move `owner`'s character to their trash. Emits CharacterKOd with the card as
 // it was on the field, which [On K.O.] needs (10-2-17-1). Only for battles and effects: a rule
 // trash (3-7-6-1-1) isn't a K.O. (10-2-1-3) and must not come through here.
-def koCharacter(state: GameState, owner: PlayerId, instanceId: InstanceId): Outcome =
+private[optcg] def koCharacter(state: GameState, owner: PlayerId, instanceId: InstanceId): Outcome =
   state.players(owner).board.find(_.instanceId == instanceId) match
     case None => Outcome(state)
     case Some(card) =>
@@ -173,7 +173,7 @@ def koCharacter(state: GameState, owner: PlayerId, instanceId: InstanceId): Outc
         p.copy(board = p.board.filterNot(_.instanceId == instanceId), trash = p.trash :+ card.card))
       Outcome(koed).emit(GameEvent.CharacterKOd(owner, card, changes))
 
-def attackWith(state: GameState, attacker: CardRef, target: CardRef): Either[GameError, Outcome] =
+private[optcg] def attackWith(state: GameState, attacker: CardRef, target: CardRef): Either[GameError, Outcome] =
   for
     _ <- Either.cond(canAttackThisTurn(state), (), GameError.CantAttackYet)
     _ <- Either.cond(attackers(state).contains(attacker), (), GameError.IllegalAttacker(attacker))

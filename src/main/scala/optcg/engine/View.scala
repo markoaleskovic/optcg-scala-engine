@@ -70,8 +70,10 @@ case class PlayerView(
 
 // A pending question as one player sees it. The player who answers it sees all of it; so does the
 // other player, unless it holds cards from a secret area: then they see who decides and about what.
+// Open has the question and the effect it's part of (`source`, a card of `controller`'s), not the
+// rest of that effect: what runs after the answer is the engine's work, not something to show.
 enum PendingView:
-  case Open(pending: Pending)
+  case Open(decider: PlayerId, controller: PlayerId, source: CardRef, question: Question)
   case Secret(decider: PlayerId, what: SecretQuestion)
 
 // The part of a question the other player may see: only counts, nothing that depends on the
@@ -88,12 +90,12 @@ enum SecretQuestion:
 
 // The view of `state` for `viewer`. Both GameState and Player are taken apart field by field, so a
 // new field doesn't compile until someone decides whether players may see it.
-def viewFor(state: GameState, viewer: PlayerId): PlayerView =
+private[optcg] def viewFor(state: GameState, viewer: PlayerId): PlayerView =
   sightFor(state, viewer).copy(legal = legalActionsFor(state, viewer))
 
 // The same without `legal`: what the player sees of the game itself. The loop rule compares these
 // (11-1-1-2, Loops.scala), and `legal` depends on it.
-def sightFor(state: GameState, viewer: PlayerId): PlayerView =
+private[optcg] def sightFor(state: GameState, viewer: PlayerId): PlayerView =
   val GameState(players, turn, phase, turnCount,
                 _, // nextInstanceId: the engine's counter for new instance ids
                 result,
@@ -124,13 +126,14 @@ def sightFor(state: GameState, viewer: PlayerId): PlayerView =
              battle, modifiers, queue, usedOnce, restrictions, delayed, acting, pending.map(pendingFor(_, viewer)),
              legal = Nil)
 
-def pendingFor(p: Pending, viewer: PlayerId): PendingView =
-  if viewer == p.decider then PendingView.Open(p)
-  else secretPart(p.question).fold(PendingView.Open(p))(PendingView.Secret(p.decider, _))
+private[optcg] def pendingFor(p: Pending, viewer: PlayerId): PendingView =
+  val open = PendingView.Open(p.decider, p.rest.controller, p.rest.source, p.question)
+  if viewer == p.decider then open
+  else secretPart(p.question).fold(open)(PendingView.Secret(p.decider, _))
 
 // What `q` hides from the player who doesn't answer it, or None when it's open to both. Every
 // question is listed, so a new one doesn't compile until someone decides whether it hides anything.
-def secretPart(q: Question): Option[SecretQuestion] = q match
+private[optcg] def secretPart(q: Question): Option[SecretQuestion] = q match
   case Question.YesNo(_, _)              => None // the effect is card text
   case Question.ChooseTargets(_, _)      => None // cards in play
   case Question.OrderTriggers(_)         => None // triggers of cards in play or K.O.'d

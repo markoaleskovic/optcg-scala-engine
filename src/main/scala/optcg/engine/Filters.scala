@@ -4,28 +4,28 @@ import optcg.model.*
 
 // Which cards in play match a CardFilter, seen from the effect's `controller`.
 
-def sidesFor(controller: PlayerId, side: Side): List[PlayerId] = side match
+private[optcg] def sidesFor(controller: PlayerId, side: Side): List[PlayerId] = side match
   case Side.Yours     => List(controller)
   case Side.Opponents => List(opponent(controller))
   case Side.Either    => List(controller, opponent(controller)) // the controller's cards first
 
 // A predicate on a card in play: its values as `look` reads them (Values.scala)
-def predicateHolds(look: Lookup, c: Chosen, card: Card, pred: Predicate): Boolean =
+private[optcg] def predicateHolds(look: Lookup, c: Chosen, card: Card, pred: Predicate): Boolean =
   look.facts(c).exists(holds(card, _, pred))
 
 // Only Leaders and Characters have power (2-6-2)
-def printedPower(card: Card): Option[Int] = card match
+private[optcg] def printedPower(card: Card): Option[Int] = card match
   case l: Leader     => Some(l.power)
   case ch: Character => Some(ch.power)
   case _: Event | _: Stage => None
 
-def costOf(card: Card): Option[Int] = card match
+private[optcg] def costOf(card: Card): Option[Int] = card match
   case ch: Character => Some(ch.cost)
   case e: Event      => Some(e.cost)
   case s: Stage      => Some(s.cost)
   case _: Leader     => None
 
-def categoryOf(card: Card): Option[Category] = card match
+private[optcg] def categoryOf(card: Card): Option[Category] = card match
   case _: Character => Some(Category.Character)
   case _: Event     => Some(Category.Event)
   case _: Stage     => Some(Category.Stage)
@@ -36,15 +36,15 @@ def categoryOf(card: Card): Option[Category] = card match
 // What "Leader" / "Character" in card text can match (2-2-3-1, 2-2-4-1). A match, not an if/else, so a
 // new kind of card in play can't silently count as a Character: a Stage is neither, and no filter
 // picks it (it was once wrongly offered as a "Leader or Character" target this way).
-def kindOf(ref: CardRef): Option[Kind] = ref match
+private[optcg] def kindOf(ref: CardRef): Option[Kind] = ref match
   case CardRef.Leader   => Some(Kind.Leader)
   case CardRef.Char(_)  => Some(Kind.Character)
   case CardRef.Stage(_) => Some(Kind.Stage)
 
-def matching(state: GameState, controller: PlayerId, filter: CardFilter): List[Chosen] =
+private[optcg] def matching(state: GameState, controller: PlayerId, filter: CardFilter): List[Chosen] =
   matchingWith(state, controller, filter, current(state))
 
-def matchingWith(state: GameState, controller: PlayerId, filter: CardFilter, look: Lookup): List[Chosen] =
+private[optcg] def matchingWith(state: GameState, controller: PlayerId, filter: CardFilter, look: Lookup): List[Chosen] =
   for
     owner <- sidesFor(controller, filter.side)
     ref   <- cardsInPlay(state, owner)

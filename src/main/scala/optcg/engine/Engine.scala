@@ -8,7 +8,7 @@ import optcg.model.*
 // have is refused (NotLegal), so the two can't drift apart unnoticed. Conceding is always allowed (1-2-3).
 // A choice that would restart an infinite loop isn't accepted, and every decision is kept to find
 // loops no player can stop (11-1, Loops.scala).
-def stepWithEvents(state: GameState, action: Action): Either[GameError, Outcome] =
+private[optcg] def stepWithEvents(state: GameState, action: Action): Either[GameError, Outcome] =
   if isOver(state) then Left(GameError.GameOver)
   else for
     o <- playStep(state, action)
@@ -19,7 +19,7 @@ def stepWithEvents(state: GameState, action: Action): Either[GameError, Outcome]
   yield recordDecision(state, choices.forced, o)
 
 // One action and everything it causes, up to the next decision
-def playStep(state: GameState, action: Action): Either[GameError, Outcome] =
+private[optcg] def playStep(state: GameState, action: Action): Either[GameError, Outcome] =
   applyAction(state, action).map { o =>
     // rule processing first, so a player who has already lost triggers nothing (9-1-2)
     runUntilDecision(o.map(checkDefeat)).map(dropStaleModifiers).map(checkDefeat)
@@ -30,7 +30,7 @@ def playStep(state: GameState, action: Action): Either[GameError, Outcome] =
 // moves on by itself (see `proceed`), take that rules step and resolve what it caused, and so
 // on until a player has to act. Each round only scans the events that are new in that round,
 // so no trigger fires twice.
-def runUntilDecision(fresh: Outcome): Outcome =
+private[optcg] def runUntilDecision(fresh: Outcome): Outcome =
   @annotation.tailrec
   def loop(fresh: Outcome, earlier: List[GameEvent]): Outcome =
     val resolved = resolveTriggers(fresh)
@@ -46,7 +46,7 @@ def runUntilDecision(fresh: Outcome): Outcome =
 
 // The next rules step when no player input is needed, or None when a player must act. Each of these
 // points pauses first so the auto effects it caused can resolve (runUntilDecision), then moves on.
-def proceed(state: GameState): Option[Outcome] = (state.pregame, state.battle) match
+private[optcg] def proceed(state: GameState): Option[Outcome] = (state.pregame, state.battle) match
   case (Some(Pregame.StartOfGame(chooser, decks)), _) => Some(finishStartOfGame(state, decks)) // 5-2-1-5-2, then 5-2-1-6
   case (Some(_), _)  => None // the turn order or a mulligan: a player decides
   case (None, Some(b)) => b.step match
@@ -61,10 +61,10 @@ def proceed(state: GameState): Option[Outcome] = (state.pregame, state.battle) m
     case Phase.Draw | Phase.Don | Phase.Main => None
 
 // The same, for callers that only need the state (tests, the text driver)
-def step(state: GameState, action: Action): Either[GameError, GameState] =
+private[optcg] def step(state: GameState, action: Action): Either[GameError, GameState] =
   stepWithEvents(state, action).map(_.state)
 
-def applyAction(state: GameState, action: Action): Either[GameError, Outcome] = action match
+private[optcg] def applyAction(state: GameState, action: Action): Either[GameError, Outcome] = action match
   case Action.Concede(player) => Right(concede(state, player))
   case _ => state.pending match
     case Some(p) => pendingStep(state, p, action) // answers come first: in setup, any phase or battle step
@@ -78,10 +78,10 @@ def applyAction(state: GameState, action: Action): Either[GameError, Outcome] = 
 
 // 1-2-3: the player loses at once. Like any end of the game, what was waiting (a question, the
 // trigger queue) is then dropped by resolveTriggers and an open battle closed by runUntilDecision.
-def concede(state: GameState, player: PlayerId): Outcome =
+private[optcg] def concede(state: GameState, player: PlayerId): Outcome =
   Outcome(state.copy(result = Some(GameResult.Winner(opponent(player))))).emit(GameEvent.Conceded(player))
 
-def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = action match
+private[optcg] def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = action match
   case Action.EndTurn                          => Right(enterPhase(Phase.End, state))
   case Action.PlayCharacter(cardId, replacing) => playCharacter(state, cardId, replacing)
   case Action.PlayStage(cardId)                => playStage(state, cardId)
@@ -93,11 +93,11 @@ def mainStep(state: GameState, action: Action): Either[GameError, Outcome] = act
 
 // What an action is for. The compiler flags a new Action here: mainStep, battleStep and pendingStep
 // only list what they accept and leave the rest to wrongMoment.
-enum ActionKind:
+private[optcg] enum ActionKind:
   case Setup, Answer, Battle, Main
   case Any // conceding: accepted at any moment while the game is on
 
-def actionKind(a: Action): ActionKind = a match
+private[optcg] def actionKind(a: Action): ActionKind = a match
   case Action.Concede(_) => ActionKind.Any
   case Action.GoFirst | Action.GoSecond | Action.Mulligan | Action.KeepHand => ActionKind.Setup
   case Action.Yes | Action.No | Action.Select(_, _) | Action.DoneSelecting | Action.ResolveFirst(_) |
@@ -107,7 +107,7 @@ def actionKind(a: Action): ActionKind = a match
        Action.AttachDon(_) | Action.Activate(_, _) | Action.ActivateEvent(_) => ActionKind.Main
 
 // The error for an action that doesn't fit the moment (setup has its own: SetupPending)
-def wrongMoment(state: GameState, action: Action): GameError =
+private[optcg] def wrongMoment(state: GameState, action: Action): GameError =
   (actionKind(action), state.pending, state.battle) match
     case (ActionKind.Any, _, _)             => GameError.GameOver   // only refused once the game is over
     case (ActionKind.Answer, _, _)          => GameError.NoDecision // nothing asked, or not this kind of answer
@@ -122,7 +122,7 @@ def wrongMoment(state: GameState, action: Action): GameError =
 
 // An answer to the pending decision (8-4-4). The decision is cleared, then the rest of the
 // effect runs; runUntilDecision then continues with the queue and the turn.
-def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError, Outcome] =
+private[optcg] def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError, Outcome] =
   val cleared = state.copy(pending = None)
   val who = p.decider
   // One more pick in a "choose between min and max" question: at the maximum the answer is
@@ -175,7 +175,7 @@ def pendingStep(state: GameState, p: Pending, action: Action): Either[GameError,
         case _                        => Left(GameError.NoSuchOption(i))
     case (_, other) => Left(wrongMoment(state, other))
 
-def pendingActions(state: GameState, p: Pending): List[Action] =
+private[optcg] def pendingActions(state: GameState, p: Pending): List[Action] =
   def doneIf(sel: Selection[?]) = if sel.canStop then List(Action.DoneSelecting) else Nil
   p.question match
     case Question.YesNo(effect, _)        => Option.when(canSayYes(state, p.decider, effect))(Action.Yes).toList :+ Action.No
@@ -192,7 +192,7 @@ def pendingActions(state: GameState, p: Pending): List[Action] =
     case q: Question.ReturnDon            => q.options.map(Action.ReturnDon(_))
 
 // The defender's choices, by battle step (7-1-2 Block, 7-1-3 Counter)
-def battleStep(state: GameState, battle: Battle, action: Action): Either[GameError, Outcome] =
+private[optcg] def battleStep(state: GameState, battle: Battle, action: Action): Either[GameError, Outcome] =
   (battle.step, action) match
     case (BattleStep.Block, Action.Block(id))             => block(state, battle, id)
     case (BattleStep.Block, Action.NoBlock)               => Right(Outcome(state.copy(battle = Some(battle.copy(step = BattleStep.Counter)))))
@@ -202,21 +202,21 @@ def battleStep(state: GameState, battle: Battle, action: Action): Either[GameErr
     case (_, other)                                       => Left(wrongMoment(state, other))
 
 // Rule processing (9-2-1): every player who meets a defeat condition loses at once
-def checkDefeat(state: GameState): GameState =
+private[optcg] def checkDefeat(state: GameState): GameState =
   if isOver(state) then state
   else PlayerId.values.toList.filter(id => state.players(id).deck.isEmpty) match
     case Nil      => state
     case List(id) => state.copy(result = Some(GameResult.Winner(opponent(id))))
     case _        => state.copy(result = Some(GameResult.Draw))
 
-def legalActions(state: GameState): List[Action] =
+private[optcg] def legalActions(state: GameState): List[Action] =
   if isOver(state) then Nil else loopAllowed(state, allActions(state)) // 11-1-1-2
 
 // Before the loop rule: the acting player's game actions, and conceding
-def allActions(state: GameState): List[Action] = gameActions(state) :+ Action.Concede(actingPlayer(state))
+private[optcg] def allActions(state: GameState): List[Action] = gameActions(state) :+ Action.Concede(actingPlayer(state))
 
 // What the acting player may do besides conceding
-def gameActions(state: GameState): List[Action] =
+private[optcg] def gameActions(state: GameState): List[Action] =
   (state.pending, state.pregame) match
     case (Some(p), _)                           => pendingActions(state, p) // answers first, setup included
     case (None, Some(pg))                       => pregameActions(pg)
@@ -234,12 +234,12 @@ def gameActions(state: GameState): List[Action] =
 
 // Everything `player` may do now: the acting player's legalActions, and for the other player only
 // conceding (1-2-3). Each view's `legal` is this.
-def legalActionsFor(state: GameState, player: PlayerId): List[Action] =
+private[optcg] def legalActionsFor(state: GameState, player: PlayerId): List[Action] =
   if player == actingPlayer(state) then legalActions(state)
   else if isOver(state) then Nil
   else List(Action.Concede(player))
 
-def actingPlayer(state: GameState): PlayerId = state.pending match
+private[optcg] def actingPlayer(state: GameState): PlayerId = state.pending match
   case Some(p) => p.decider // may be the non-turn player, e.g. their [On K.O.]
   case None => state.pregame match
     case Some(Pregame.ChooseOrder(chooser))    => chooser
@@ -247,4 +247,4 @@ def actingPlayer(state: GameState): PlayerId = state.pending match
     case Some(Pregame.Mulligan(decider))       => decider
     case None => if state.battle.isDefined then opponent(state.turn) else state.turn
 
-def isOver(state: GameState): Boolean = state.result.isDefined
+private[optcg] def isOver(state: GameState): Boolean = state.result.isDefined

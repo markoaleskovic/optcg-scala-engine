@@ -31,7 +31,7 @@ class ChoiceTest extends EngineSuite:
   test("\"your opponent chooses one\": the opponent decides, the effect is still the controller's"):
     val s0 = played(Choose.one(Side.Opponents, Effect.Draw(2), boost))
     assertEquals(s0.pending.map(_.decider), Some(P2))
-    assertEquals(viewFor(s0, P1).pending, s0.pending.map(PendingView.Open(_))) // card text: open to both
+    assertEquals(viewFor(s0, P1).pending, s0.pending.map(openView)) // card text: open to both
     assertEquals(p1(run(s0, Action.ChooseOption(0))).hand.size, 2) // P1 draws, though P2 chose
 
   // --- Choose a number (1-3-5) ---

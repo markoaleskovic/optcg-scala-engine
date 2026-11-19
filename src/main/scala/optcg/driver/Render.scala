@@ -43,7 +43,7 @@ def showPower(v: PlayerView, owner: PlayerId, ref: CardRef): String =
   v.players(owner).power.get(ref).fold(missing("power"))(_.toString)
 
 // The question as the viewer sees it in full: always, for the player answering it
-def openQuestion(v: PlayerView): Option[Pending] = v.pending.collect { case PendingView.Open(p) => p }
+def openQuestion(v: PlayerView): Option[PendingView.Open] = v.pending.collect { case p: PendingView.Open => p }
 
 
 // An action of the viewer's, described from their view (the actions in `v.legal`)
@@ -80,8 +80,8 @@ def describe(v: PlayerView, action: Action): String =
     case Action.GoSecond          => "Go second"
     case Action.KeepHand          => "Keep hand"
     case Action.Mulligan          => "Mulligan (redraw 5)"
-    case Action.Yes               => openQuestion(v).map(p => (p.question, p.rest)) match
-      case Some((Question.YesNo(effect, _), rest)) => s"Yes: ${showEffect(effect, selfName(rest.source))}"
+    case Action.Yes               => openQuestion(v).map(p => (p.question, p.source)) match
+      case Some((Question.YesNo(effect, _), source)) => s"Yes: ${showEffect(effect, selfName(source))}"
       case Some((Question.LifeCard(card, _), _)) =>
         s"Yes: reveal ${card.name} and activate its [Trigger]: ${card.trigger.fold("")(showEffect(_, "This card"))}"
       case _                                       => "Yes"
@@ -103,7 +103,7 @@ def describe(v: PlayerView, action: Action): String =
     case Action.ChooseOption(i)    => question match
       case Some(Question.ChooseOption(options)) =>
         options.lift(i).fold(s"Choose option ${i + 1}") { o =>
-          o.number.fold(s"Choose: ${showEffect(o.effect, selfName(openQuestion(v).fold(CardRef.Leader)(_.rest.source)))}")(n => s"Choose $n")
+          o.number.fold(s"Choose: ${showEffect(o.effect, selfName(openQuestion(v).fold(CardRef.Leader)(_.source)))}")(n => s"Choose $n")
         }
       case _ => s"Choose option ${i + 1}"
     case Action.PlaceLife(i, onTop) => question match
@@ -250,7 +250,7 @@ def selfName(source: CardRef): String = source match
   case CardRef.Stage(_) => "This Stage"
 
 def renderPending(v: PlayerView, pending: PendingView): String = pending match
-  case PendingView.Open(p)            => renderQuestion(v, p)
+  case p: PendingView.Open            => renderQuestion(v, p)
   case PendingView.Secret(who, what) => renderSecret(who, what)
 
 // What the other player sees of a question that holds secret cards: who decides, and about what
@@ -266,7 +266,7 @@ def renderSecret(who: PlayerId, what: SecretQuestion): String =
       s"has a full Character area and is choosing a Character to trash so ${card.name} can be played"
   s"WAITING: $who $doing"
 
-def renderQuestion(v: PlayerView, p: Pending): String =
+def renderQuestion(v: PlayerView, p: PendingView.Open): String =
   val who = p.decider
   p.question match
     case Question.LifeCard(card, remaining) =>
@@ -277,11 +277,11 @@ def renderQuestion(v: PlayerView, p: Pending): String =
             s"Activate it instead of adding the card to your hand?$more"
         case None => s"DECISION for $who: your life card ${card.name} goes to your hand$more"
     case Question.YesNo(_, _) =>
-      s"DECISION for $who: an effect of ${showRef(v.players(p.rest.controller), p.rest.source)} asks \"you may\""
+      s"DECISION for $who: an effect of ${showRef(v.players(p.controller), p.source)} asks \"you may\""
     case Question.ChooseTargets(sel, effect) =>
       val howMany = if sel.min == sel.max then s"${sel.max}" else s"${sel.min} to ${sel.max}"
       val picked = if sel.chosen.isEmpty then "none yet" else sel.chosen.map(c => showRef(v.players(c.owner), c.ref)).mkString(", ")
-      s"DECISION for $who: choose $howMany for \"${showEffect(effect, selfName(p.rest.source))}\" (chosen: $picked)"
+      s"DECISION for $who: choose $howMany for \"${showEffect(effect, selfName(p.source))}\" (chosen: $picked)"
     case Question.Search(looked, sel, _) =>
       val cards = looked.zipWithIndex.map { (c, i) =>
         val mark = if sel.chosen.contains(i) then " (taken)" else if sel.candidates.contains(i) then " (can take)" else ""
@@ -303,7 +303,7 @@ def renderQuestion(v: PlayerView, p: Pending): String =
       s"DECISION for $who: ${options.size} of your effects trigger at the same time; choose which resolves first"
     case Question.ChooseOption(options) =>
       val what = if options.exists(_.number.isDefined) then "a number" else "one option"
-      s"DECISION for $who: an effect of ${showRef(v.players(p.rest.controller), p.rest.source)} asks you to choose $what"
+      s"DECISION for $who: an effect of ${showRef(v.players(p.controller), p.source)} asks you to choose $what"
     case q: Question.ArrangeLife =>
       def names(cs: List[InLife]) = if cs.isEmpty then "none" else cs.map(l => s"${l.card.name}${if l.faceUp then " (face-up)" else ""}").mkString(", ")
       s"DECISION for $who: ${q.owner}'s top Life cards: ${names(q.remaining)}. Place each at the top or bottom (top so far: ${names(q.top)}; bottom so far: ${names(q.bottom)})"
@@ -323,7 +323,7 @@ def stepName(v: PlayerView, b: Battle): String = b.step match
   case BattleStep.Counter     => "Counter Step"
   case BattleStep.EndOfBattle =>
     val lifeCard = v.pending.exists {
-      case PendingView.Open(p)        => p.question.isInstanceOf[Question.LifeCard]
+      case p: PendingView.Open        => p.question.isInstanceOf[Question.LifeCard]
       case PendingView.Secret(_, what) => what.isInstanceOf[SecretQuestion.LifeCard]
     }
     if lifeCard then "Damage Step" else "End of the Battle"

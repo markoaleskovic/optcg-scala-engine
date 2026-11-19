@@ -11,13 +11,13 @@ import optcg.model.*
 //   permanent effects (handCostOf, 2-7-6).
 
 // The values one predicate reads, for one card where it is. `rested` only exists in play (4-4-1).
-case class Facts(power: Option[Int], basePower: Option[Int], cost: Option[Int], baseCost: Option[Int], rested: Option[Boolean])
+private[optcg] case class Facts(power: Option[Int], basePower: Option[Int], cost: Option[Int], baseCost: Option[Int], rested: Option[Boolean])
 
-object Facts:
+private[optcg] object Facts:
   def printed(card: Card): Facts = Facts(printedPower(card), printedPower(card), costOf(card), costOf(card), None)
 
 // The one predicate check, for any card anywhere, given its values there
-def holds(card: Card, facts: Facts, pred: Predicate): Boolean = pred match
+private[optcg] def holds(card: Card, facts: Facts, pred: Predicate): Boolean = pred match
   case Predicate.CostAtMost(n)      => facts.cost.exists(_ <= n) // a Leader has no cost
   case Predicate.PowerAtMost(n)     => facts.power.exists(_ <= n) // current power (2-6-3)
   case Predicate.BaseCostAtMost(n)  => facts.baseCost.exists(_ <= n) // "base" (4-9-2)
@@ -37,20 +37,20 @@ def holds(card: Card, facts: Facts, pred: Predicate): Boolean = pred match
   case Predicate.Not(p)             => !holds(card, facts, p)
 
 // A card in the deck or trash, or in deck construction: printed values only
-def cardHolds(card: Card, pred: Predicate): Boolean = holds(card, Facts.printed(card), pred)
+private[optcg] def cardHolds(card: Card, pred: Predicate): Boolean = holds(card, Facts.printed(card), pred)
 
 // A card in `owner`'s hand: printed values, but its cost as changed by permanent effects (2-7-6)
-def handCardHolds(state: GameState, owner: PlayerId, card: Card, pred: Predicate): Boolean =
+private[optcg] def handCardHolds(state: GameState, owner: PlayerId, card: Card, pred: Predicate): Boolean =
   holds(card, Facts.printed(card).copy(cost = handCostOf(state, owner, card)), pred)
 
 // --- Permanent effects, worked out in the order of 8-1-3-3-5 ---
 
 // One permanent effect as it applies now: to `target` (a card in play), or to no card in particular
 // (a hand cost, counter or Life value effect)
-case class Applied(controller: PlayerId, source: CardRef, effect: PermanentEffect, target: Option[Chosen])
+private[optcg] case class Applied(controller: PlayerId, source: CardRef, effect: PermanentEffect, target: Option[Chosen])
 
 // How the values of cards in play are read, given the permanent effects applied so far
-case class Lookup(state: GameState, applied: List[Applied]):
+private[optcg] case class Lookup(state: GameState, applied: List[Applied]):
   def on(owner: PlayerId, ref: CardRef): List[PermanentEffect] =
     applied.collect { case Applied(_, _, e, Some(Chosen(`owner`, `ref`))) => e }
   // "base": printed, unless effects set it; with several, the highest (4-9-2-1, 4-9-2-2)
@@ -95,7 +95,7 @@ case class Lookup(state: GameState, applied: List[Applied]):
 // otherwise stop applying as soon as it applied, and start again, forever. Read that way, step III
 // ("repeat until no further changes occur") always ends for a single effect; two effects that keep
 // undoing each other are capped at 10 rounds.
-def permanentsApplied(state: GameState): List[Applied] =
+private[optcg] def permanentsApplied(state: GameState): List[Applied] =
   val sources: Vector[(PlayerId, CardRef, Permanent)] =
     (for
       p      <- List(state.turn, opponent(state.turn))
@@ -129,7 +129,7 @@ def permanentsApplied(state: GameState): List[Applied] =
 // (`eq`, not ==: a state is never changed, so the same object always has the same values). That one
 // slot is the only thing in the engine that isn't a plain value; the answers are the same either way,
 // which CacheTest checks over whole games. Safe from several threads: a slot is read and written whole.
-def current(state: GameState): Lookup =
+private[optcg] def current(state: GameState): Lookup =
   if !state.cacheValues then Lookup(state, permanentsApplied(state))
   else
     val kept = lastLookup.get
@@ -142,7 +142,7 @@ def current(state: GameState): Lookup =
 private val lastLookup = new java.util.concurrent.atomic.AtomicReference[Lookup]()
 
 // The card in play a permanent effect applies to, or None for one that applies to no card in play
-def permanentTarget(e: PermanentEffect): Option[Target] = e match // a match, so a new kind is flagged here
+private[optcg] def permanentTarget(e: PermanentEffect): Option[Target] = e match // a match, so a new kind is flagged here
   case PermanentEffect.Power(t, _)               => Some(t)
   case PermanentEffect.Gains(t, _)               => Some(t)
   case PermanentEffect.Cant(t, _)                => Some(t)
@@ -158,10 +158,10 @@ def permanentTarget(e: PermanentEffect): Option[Target] = e match // a match, so
        PermanentEffect.LifeValue(_) | PermanentEffect.Replace(_) => None // a replacement names its cards in its situation
 
 // "for every `every` counted, `each`": e.g. +1000 for every 2 cards in your hand
-def perCount(look: Lookup, controller: PlayerId, count: Count, each: Int, every: Int): Int =
+private[optcg] def perCount(look: Lookup, controller: PlayerId, count: Count, each: Int, every: Int): Int =
   each * (countOf(look, controller, count) / (every max 1))
 
-def countOf(look: Lookup, controller: PlayerId, count: Count): Int =
+private[optcg] def countOf(look: Lookup, controller: PlayerId, count: Count): Int =
   val state = look.state
   def players(whose: Side) = sidesFor(controller, whose).map(state.players)
   count match
@@ -174,12 +174,12 @@ def countOf(look: Lookup, controller: PlayerId, count: Count): Int =
 // --- Cards in the hand, and the Life value ---
 
 // The permanent effects of `owner`'s cards in play that apply to no card in play, right now
-def ownersEffects(state: GameState, owner: PlayerId): List[PermanentEffect] =
+private[optcg] def ownersEffects(state: GameState, owner: PlayerId): List[PermanentEffect] =
   current(state).applied.collect { case Applied(`owner`, _, e, None) => e }
 
 // A card's cost in its owner's hand (2-7-6): printed, changed by their permanent effects, at least 0
 // (1-3-6-2). Which cards an effect covers is read from printed values, so costs never depend on themselves.
-def handCostOf(state: GameState, owner: PlayerId, card: Card): Option[Int] =
+private[optcg] def handCostOf(state: GameState, owner: PlayerId, card: Card): Option[Int] =
   costOf(card).map { printed =>
     val changes = ownersEffects(state, owner).collect {
       case PermanentEffect.HandCost(where, n) if where.forall(cardHolds(card, _)) => n
@@ -189,7 +189,7 @@ def handCostOf(state: GameState, owner: PlayerId, card: Card): Option[Int] =
 
 // A Character's counter in its owner's hand (2-10-3): each (Symbol) Counter it has, printed or given,
 // plus any bonus; with several, only the highest applies (2-10-4). 0 means it has none.
-def counterOf(state: GameState, owner: PlayerId, card: Character): Int =
+private[optcg] def counterOf(state: GameState, owner: PlayerId, card: Character): Int =
   val effects = ownersEffects(state, owner)
   val counters = Option.when(card.counter > 0)(card.counter).toList ++
     effects.collect { case PermanentEffect.ExtraCounter(where, v) if where.forall(cardHolds(card, _)) => v }
@@ -197,5 +197,5 @@ def counterOf(state: GameState, owner: PlayerId, card: Character): Int =
   if counters.isEmpty then 0 else counters.map(_ + bonus).max max 0
 
 // The Life value of `owner`'s Leader (2-9-1): printed, made greater by effects (2-9-4), never less
-def lifeValueOf(state: GameState, owner: PlayerId): Int =
+private[optcg] def lifeValueOf(state: GameState, owner: PlayerId): Int =
   state.players(owner).leader.card.life + ownersEffects(state, owner).collect { case PermanentEffect.LifeValue(n) => n max 0 }.sum

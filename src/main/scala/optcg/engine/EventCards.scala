@@ -14,23 +14,23 @@ import optcg.model.*
 // The Event is listed when it can be paid for, even if its own "You may [cost]:" can't be: the card
 // can still be used (card activation, 8-5); its effect just doesn't activate (8-3-1-3).
 
-def eventAbility(e: Event, timing: Timing): Option[Ability] = e.abilities.find(_.timing == timing)
-def mainAbility(e: Event): Option[Ability]    = eventAbility(e, Timing.Main)
-def counterAbility(e: Event): Option[Ability] = eventAbility(e, Timing.Counter)
+private[optcg] def eventAbility(e: Event, timing: Timing): Option[Ability] = e.abilities.find(_.timing == timing)
+private[optcg] def mainAbility(e: Event): Option[Ability]    = eventAbility(e, Timing.Main)
+private[optcg] def counterAbility(e: Event): Option[Ability] = eventAbility(e, Timing.Counter)
 
 // Every Event activateEvent would accept for `timing`, checked without resolving its effect
-def eventActions(state: GameState, player: PlayerId, timing: Timing): List[Action] =
+private[optcg] def eventActions(state: GameState, player: PlayerId, timing: Timing): List[Action] =
   state.players(player).hand.map(_.id).distinct
     .filter(id => payEvent(state, player, id, timing).isRight).map(Action.ActivateEvent(_))
 
 // The Event `cardId` with an ability for `timing`, paid for (2-7-3), or why not
-def payEvent(state: GameState, player: PlayerId, cardId: String, timing: Timing): Either[GameError, (Event, GameState)] =
+private[optcg] def payEvent(state: GameState, player: PlayerId, cardId: String, timing: Timing): Either[GameError, (Event, GameState)] =
   val wrongKind = if timing == Timing.Counter then GameError.NotACounterEvent(cardId) else GameError.NotAMainEvent(cardId)
   payFromHand(state, player, cardId, wrongKind) { case e: Event if eventAbility(e, timing).isDefined => e }
 
 // `player` uses the Event `cardId` from their hand for its `timing` ability: the turn player with
 // [Main] (from mainStep), the defender with [Counter] in the Counter Step (from battleStep, 7-1-3-1-2)
-def activateEvent(state: GameState, player: PlayerId, cardId: String, timing: Timing): Either[GameError, Outcome] =
+private[optcg] def activateEvent(state: GameState, player: PlayerId, cardId: String, timing: Timing): Either[GameError, Outcome] =
   for
     (e, paidFor) <- payEvent(state, player, cardId, timing)
     ability      <- eventAbility(e, timing).toRight(GameError.NotAMainEvent(cardId)) // always there: payEvent checked it

@@ -21,20 +21,20 @@ import optcg.model.*
 
 // The state as 11-1-1-2 compares it: instance ids renamed in order of first appearance, without the id
 // counter and this turn's decisions
-def positionOf(state: GameState): GameState =
+private[optcg] def positionOf(state: GameState): GameState =
   val s = state.copy(loops = Nil, nextInstanceId = 0)
   val ids = Ids.of[GameState]
   val names = ids.ids(s).distinct.zipWithIndex.toMap
   ids.rename(s, id => InstanceId(names.get(id).fold("gone")(i => s"#$i"))) // "gone": only in a Set, a card no longer in play
 
-def isConcede(a: Action): Boolean = a.isInstanceOf[Action.Concede]
+private[optcg] def isConcede(a: Action): Boolean = a.isInstanceOf[Action.Concede]
 
 // What the loop rule leaves of `legal` here (11-1-1-2): the choices that don't restart a loop, or all
 // of them if none is left. `forced`: the player has no real choice, because only one choice is left
 // or every choice restarts a loop. Conceding is always there (1-2-3) and isn't a way to stop a loop.
-case class LoopChoices(allowed: List[Action], forced: Boolean)
+private[optcg] case class LoopChoices(allowed: List[Action], forced: Boolean)
 
-def loopChoices(state: GameState, legal: List[Action]): LoopChoices =
+private[optcg] def loopChoices(state: GameState, legal: List[Action]): LoopChoices =
   def all = LoopChoices(legal, forced = legal.count(!isConcede(_)) <= 1)
   if state.loops.isEmpty then all
   else
@@ -52,10 +52,10 @@ def loopChoices(state: GameState, legal: List[Action]): LoopChoices =
         case 0 => LoopChoices(legal, forced = true) // every choice restarts it
         case n => LoopChoices(fresh, forced = n == 1)
 
-def loopAllowed(state: GameState, legal: List[Action]): List[Action] = loopChoices(state, legal).allowed
+private[optcg] def loopAllowed(state: GameState, legal: List[Action]): List[Action] = loopChoices(state, legal).allowed
 
 // A few things every player sees: two positions that differ here look different to everyone
-def glance(s: GameState): Any =
+private[optcg] def glance(s: GameState): Any =
   (s.turn, s.phase, s.battle, s.pending.map(_.decider),
    PlayerId.values.toList.map { id =>
      val p = s.players(id)
@@ -66,7 +66,7 @@ def glance(s: GameState): Any =
 // A new turn starts a new list: turns don't repeat.
 // The last time the game was at this position is the shortest way round: if even that had a real
 // choice in it, so has every longer one.
-def recordDecision(state: GameState, forced: Boolean, o: Outcome): Outcome =
+private[optcg] def recordDecision(state: GameState, forced: Boolean, o: Outcome): Outcome =
   if isOver(o.state) then o
   else
     val from = positionOf(state)
@@ -79,5 +79,5 @@ def recordDecision(state: GameState, forced: Boolean, o: Outcome): Outcome =
 
 // 11-1-1-1: a draw, and nothing else happens: what was waiting is dropped and an open battle closed,
 // as at any end of the game
-def endlessLoop(state: GameState): GameState =
+private[optcg] def endlessLoop(state: GameState): GameState =
   endBattle(state.copy(result = Some(GameResult.Draw), queue = Nil, pending = None))

@@ -2,16 +2,16 @@ package optcg.engine
 
 import optcg.model.*
 
-def shuffle[A](cards: List[A], seed: Long): (List[A], Long) = Rng.shuffle(cards, seed)
+private[optcg] def shuffle[A](cards: List[A], seed: Long): (List[A], Long) = Rng.shuffle(cards, seed)
 
 // A fair coin flip; true = heads
-def flip(seed: Long): (Boolean, Long) = Rng.nextBoolean(seed)
+private[optcg] def flip(seed: Long): (Boolean, Long) = Rng.nextBoolean(seed)
 
-def draw[A](deck: List[A], n: Int): (List[A], List[A]) =
+private[optcg] def draw[A](deck: List[A], n: Int): (List[A], List[A]) =
   deck.splitAt(n)
 
 
-object Setup:
+private[optcg] object Setup:
   // Shuffles both decks and flips for who chooses the turn order (5-2-1-4).
   // Hands are drawn only after the order is chosen, so the chooser can't see theirs first.
   // Only validated decks are accepted (5-1-2), so a game can't start with an illegal deck.

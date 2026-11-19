@@ -328,6 +328,9 @@ abstract class EngineSuite extends munit.FunSuite:
   // The same player with another Leader card (its state in play unchanged)
   extension (p: Player) def withLeader(l: Leader): Player = p.copy(leader = p.leader.copy(card = l))
 
+  // A pending question as the player who answers it sees it, in full
+  def openView(p: Pending): PendingView = PendingView.Open(p.decider, p.rest.controller, p.rest.source, p.question)
+
   def p1(s: GameState): Player = s.players(P1)
   def p2(s: GameState): Player = s.players(P2)
 

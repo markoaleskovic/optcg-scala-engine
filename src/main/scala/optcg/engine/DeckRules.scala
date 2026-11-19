@@ -14,11 +14,11 @@ enum DeckError:
 
 // How many copies of `card` a deck may hold: its own "Under the rules of this game" limit, if it
 // has one (5-1-2-4), otherwise 4 (5-1-2-3). None: any number.
-def copyLimit(card: Card): Option[Int] =
+private[optcg] def copyLimit(card: Card): Option[Int] =
   card.deckRules.collectFirst { case DeckRule.CopyLimit(max) => max }.getOrElse(Some(MaxCopies))
 
 // Does the Leader's deck-construction text exclude `card`? (5-1-2-4-1)
-def excludedBy(leader: Leader, card: Card): Boolean =
+private[optcg] def excludedBy(leader: Leader, card: Card): Boolean =
   leader.deckRules.exists {
     case DeckRule.CantInclude(where) => where.forall(cardHolds(card, _))
     case DeckRule.CopyLimit(_)       => false
@@ -26,7 +26,7 @@ def excludedBy(leader: Leader, card: Card): Boolean =
 
 // Every rule the deck breaks, in a stable order: size first, then per card number
 // in the order it first appears. Empty = legal.
-def deckErrors(deck: Deck): List[DeckError] =
+private[optcg] def deckErrors(deck: Deck): List[DeckError] =
   val size =
     if deck.cards.size == DeckSize then Nil
     else List(DeckError.WrongSize(deck.cards.size))

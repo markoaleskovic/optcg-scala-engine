@@ -2,7 +2,8 @@ package optcg.driver
 
 import optcg.model.*
 import optcg.engine.*
-import optcg.cards.Sets
+import optcg.cards.{Sets, describeCatalogProblem}
+import optcg.api.Game
 import scala.io.StdIn.readLine
 
 // scala-cli run . -- [seed] [deck file] [deck file]   (see DeckFiles.scala)
@@ -19,44 +20,45 @@ import scala.io.StdIn.readLine
     case Right((a, (deck1, deck2))) =>
       val replay = s"seed ${a.seed}, P1 ${a.p1Deck}, P2 ${a.p2Deck}"
       println(s"New game: $replay")
-      gameLoop(Setup.newGame(deck1, deck2, a.seed), Vector.empty, replay, shownTo = None, lastEvents = Nil)
+      gameLoop(Game.start(deck1, deck2, a.seed), Vector.empty, replay, shownTo = None, lastEvents = Nil)
 
 // Hot seat: each screen is one player's view (C10), the player who acts now. When that changes, a
 // pass screen first scrolls the last player's hand away; the new player then sees the events of the
 // last step again (events hold nothing secret). A real front end decides itself who gets which view.
+// The driver is a client like any other: it plays through Game (optcg.api) and only sees views.
 @annotation.tailrec
-def gameLoop(state: GameState, history: Vector[Action], replay: String, shownTo: Option[PlayerId], lastEvents: List[String]): Unit =
-  val v = screenFor(state)
+def gameLoop(game: Game, history: Vector[Action], replay: String, shownTo: Option[PlayerId], lastEvents: List[String]): Unit =
+  val v = screenFor(game)
   val viewer = v.viewer
   val changed = shownTo.exists(_ != viewer)
   if changed && !passTo(viewer) then println("Quit.")
   else
     if changed then lastEvents.foreach(println)
     println(render(v))
-    state.result match
+    game.result match
       case Some(GameResult.Winner(id)) =>
-        println(s"\n$id wins on turn ${state.turnCount}!")
+        println(s"\n$id wins on turn ${v.turnCount}!")
         println(s"Replay: $replay, actions $history")
       case Some(GameResult.Draw) =>
-        println(s"\nDraw on turn ${state.turnCount}!")
+        println(s"\nDraw on turn ${v.turnCount}!")
         println(s"Replay: $replay, actions $history")
       case None =>
         v.legal.zipWithIndex.foreach((a, i) => println(s"  ${i+1}) ${describe(v, a)}"))
         readChoice(v.legal.size, s"$viewer> ") match
           case None => println("Quit.")
           case Some(i) =>
-            stepWithEvents(state, v.legal(i)) match
+            game.submit(viewer, v.legal(i), game.seq) match
               case Right(next) =>
-                val after = viewFor(next.state, viewer)
+                val after = next.game.view(viewer)
                 val lines = next.events.map(e => s"  · ${describeEvent(after, e)}")
                 lines.foreach(println)
-                gameLoop(next.state, history :+ v.legal(i), replay, Some(viewer), lines)
+                gameLoop(next.game, history :+ v.legal(i), replay, Some(viewer), lines)
               case Left(err) =>
-                println(s"BUG: legal action rejected: $err") //legalaction and step disagree
-                gameLoop(state, history, replay, Some(viewer), Nil)
+                println(s"BUG: legal action rejected: $err") // legalActions and step disagree
+                gameLoop(game, history, replay, Some(viewer), Nil)
 
 // The view on screen: the player who acts now, who is the one answering any question
-def screenFor(state: GameState): PlayerView = viewFor(state, actingPlayer(state))
+def screenFor(game: Game): PlayerView = game.view(game.acting)
 
 // Scroll the screen clear and wait for the next player; false if the input ended or they quit
 def passTo(player: PlayerId): Boolean =

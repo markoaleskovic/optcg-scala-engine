@@ -10,7 +10,7 @@ import optcg.model.*
 //   o.map(checkDefeat)               : Outcome   (state changed, events kept)
 //
 // map and flatMap also make Outcome usable in a for-comprehension.
-case class Outcome(state: GameState, events: List[GameEvent] = Nil):
+private[optcg] case class Outcome(state: GameState, events: List[GameEvent] = Nil):
 
   // Change the state with a function that emits nothing; events are kept
   def map(f: GameState => GameState): Outcome = copy(state = f(state))

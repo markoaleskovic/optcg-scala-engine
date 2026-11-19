@@ -8,7 +8,7 @@ import optcg.model.*
 // time (3-2-3), in the order their owner chooses (3-1-7).
 
 // "Trash n cards from the top of your deck": as many as there are
-def trashFromTop(state: GameState, player: PlayerId, n: Int): Outcome =
+private[optcg] def trashFromTop(state: GameState, player: PlayerId, n: Int): Outcome =
   val (trashed, rest) = state.players(player).deck.splitAt(n)
   if trashed.isEmpty then Outcome(state)
   else Outcome(updatePlayer(state, player)(p => p.copy(deck = rest, trash = p.trash ++ trashed)))
@@ -18,7 +18,7 @@ def trashFromTop(state: GameState, player: PlayerId, n: Int): Outcome =
 // their hand (up to take.count; choosing none is always allowed, 8-4-4-2). Then the rest are
 // placed. Asked whenever cards were looked at, even if none match (then only "Done"): whether any
 // match is secret, and a skipped question would tell the other player (C10).
-def startSearch(state: GameState, player: PlayerId, n: Int, take: Take, restTo: Placement, rest: Continuation): Outcome =
+private[optcg] def startSearch(state: GameState, player: PlayerId, n: Int, take: Take, restTo: Placement, rest: Continuation): Outcome =
   val looked = state.players(player).deck.take(n)
   val lookedAt = if looked.isEmpty then Outcome(state) else Outcome(state).emit(GameEvent.LookedAtTop(player, looked.size))
   val candidates = looked.indices.toList.filter(i => take.where.forall(cardHolds(looked(i), _)))
@@ -28,7 +28,7 @@ def startSearch(state: GameState, player: PlayerId, n: Int, take: Take, restTo: 
 
 // The search answer: the chosen cards go from the top of the deck to the hand, revealed
 // (11-2-1); the others stay on top, in their order, until they're placed
-def finishSearch(state: GameState, player: PlayerId, q: Question.Search, chosen: List[Int], rest: Continuation): Outcome =
+private[optcg] def finishSearch(state: GameState, player: PlayerId, q: Question.Search, chosen: List[Int], rest: Continuation): Outcome =
   val picked = chosen.map(q.looked)
   val remaining = q.looked.indices.toList.filterNot(chosen.contains).map(q.looked)
   val moved = updatePlayer(state, player)(pl =>
@@ -39,7 +39,7 @@ def finishSearch(state: GameState, player: PlayerId, q: Question.Search, chosen:
 // Place the `remaining` cards, which are on top of the deck. Trash: all at once (the trash is
 // open, 3-1-5). Bottom / Top: one at a time in the owner's order, while 2 or more are left. Even
 // identical cards are asked about: skipping would tell the other player they're identical (C10).
-def placeRemaining(state: GameState, player: PlayerId, remaining: List[Card], to: Placement, rest: Continuation): Outcome =
+private[optcg] def placeRemaining(state: GameState, player: PlayerId, remaining: List[Card], to: Placement, rest: Continuation): Outcome =
   to match
     case Placement.Trash =>
       trashFromTop(state, player, remaining.size).map(checkDefeat).flatMap(resolveList(_, rest))
@@ -50,7 +50,7 @@ def placeRemaining(state: GameState, player: PlayerId, remaining: List[Card], to
 // Put remaining(index) in its spot next. Each card placed at the bottom goes under the ones
 // placed before it, so the last one placed ends at the very bottom; at the top, the last one
 // placed ends on top.
-def placeNext(state: GameState, player: PlayerId, q: Question.PlaceCards, index: Int, rest: Continuation): Outcome =
+private[optcg] def placeNext(state: GameState, player: PlayerId, q: Question.PlaceCards, index: Int, rest: Continuation): Outcome =
   val card = q.remaining(index)
   val remaining = q.remaining.patch(index, Nil, 1)
   val placed = q.placed :+ card
@@ -59,7 +59,7 @@ def placeNext(state: GameState, player: PlayerId, q: Question.PlaceCards, index:
   else finishPlacing(laidOut, player, remaining, placed, q.to, rest)
 
 // One card or none left: place it as it is
-def finishPlacing(state: GameState, player: PlayerId, remaining: List[Card], placed: List[Card], to: Placement, rest: Continuation): Outcome =
+private[optcg] def finishPlacing(state: GameState, player: PlayerId, remaining: List[Card], placed: List[Card], to: Placement, rest: Continuation): Outcome =
   val allPlaced = placed ++ remaining
   val laidOut = relayout(state, player, remaining, placed, Nil, allPlaced, to)
   val o = if allPlaced.isEmpty then Outcome(laidOut) else Outcome(laidOut).emit(GameEvent.PlacedOnDeck(player, allPlaced.size, to))
@@ -67,7 +67,7 @@ def finishPlacing(state: GameState, player: PlayerId, remaining: List[Card], pla
 
 // The deck while placing: the cards still to place stay on top; placed cards are already in
 // their spot (Top: under the undecided ones, last placed first; Bottom: at the end, in order)
-def relayout(state: GameState, player: PlayerId, oldRemaining: List[Card], oldPlaced: List[Card],
+private[optcg] def relayout(state: GameState, player: PlayerId, oldRemaining: List[Card], oldPlaced: List[Card],
              remaining: List[Card], placed: List[Card], to: Placement): GameState =
   updatePlayer(state, player) { p =>
     val middle = to match

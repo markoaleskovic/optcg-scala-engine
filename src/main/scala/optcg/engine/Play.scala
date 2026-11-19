@@ -6,7 +6,7 @@ import optcg.model.*
 
 // Take a card of one `kind` from the hand and pay its cost with active DON!! (2-7-2 to 2-7-4), or say
 // why not. Characters, Stages and Events all start here, and so do their action lists.
-def payFromHand[C <: Card](state: GameState, player: PlayerId, cardId: String, wrongKind: GameError)
+private[optcg] def payFromHand[C <: Card](state: GameState, player: PlayerId, cardId: String, wrongKind: GameError)
                           (kind: PartialFunction[Card, C]): Either[GameError, (C, GameState)] =
   val p = state.players(player)
   for
@@ -18,12 +18,12 @@ def payFromHand[C <: Card](state: GameState, player: PlayerId, cardId: String, w
   yield (c, updatePlayer(state, player)(q => q.copy(hand = removeFirst(q.hand, c), activeDon = q.activeDon - cost)))
 
 // Is `player` forbidden to play this card from the hand right now (4-7-2, 1-3-3)?
-def cantPlay(state: GameState, player: PlayerId, card: Card): Boolean =
+private[optcg] def cantPlay(state: GameState, player: PlayerId, card: Card): Boolean =
   state.restrictions.exists(r => r.player == player && (r.what match
     case PlayerCant.PlayCards(where) => where.forall(handCardHolds(state, player, card, _))))
 
 // Play a Character from the hand: pay, make room on a full board (3-7-6-1), then place it
-def playCharacter(state: GameState, cardId: String, replacing: Option[InstanceId]): Either[GameError, Outcome] =
+private[optcg] def playCharacter(state: GameState, cardId: String, replacing: Option[InstanceId]): Either[GameError, Outcome] =
   val board = state.players(state.turn).board
   val full = board.size >= 5
   for
@@ -39,7 +39,7 @@ def playCharacter(state: GameState, cardId: String, replacing: Option[InstanceId
 // No validation and no cost; player actions and (later) effects both use it.
 // The trash is rule processing (3-7-6-1-1), not a K.O.: never route it through koCharacter.
 // Emits CharacterPlayed, which is what [On Play] (10-2-6-1) listens for.
-def placeCharacter(state: GameState, owner: PlayerId, card: Character, replacing: Option[InstanceId],
+private[optcg] def placeCharacter(state: GameState, owner: PlayerId, card: Character, replacing: Option[InstanceId],
                    rested: Boolean = false): Outcome =
   val (instanceId, withId) = mintInstanceId(state)
   val placed = updatePlayer(withId, owner) { p =>
@@ -49,7 +49,7 @@ def placeCharacter(state: GameState, owner: PlayerId, card: Character, replacing
   Outcome(placed).emit(GameEvent.CharacterPlayed(owner, instanceId))
 
 // Every play `playCharacter` accepts, with or without making room on the board
-def playActions(state: GameState): List[Action] =
+private[optcg] def playActions(state: GameState): List[Action] =
   val p = state.players(state.turn)
   for
     id <- p.hand.map(_.id).distinct
@@ -57,13 +57,13 @@ def playActions(state: GameState): List[Action] =
     if playCharacter(state, id, r).isRight
   yield Action.PlayCharacter(id, r)
 
-def donTargets(p: Player): List[CardRef] = ownCards(p)
+private[optcg] def donTargets(p: Player): List[CardRef] = ownCards(p)
 
-def donActions(active: Player): List[Action] =
+private[optcg] def donActions(active: Player): List[Action] =
   if active.activeDon <= 0 then Nil
   else donTargets(active).map(Action.AttachDon(_))
 
-def attachDon(state: GameState, target: CardRef): Either[GameError, Outcome] =
+private[optcg] def attachDon(state: GameState, target: CardRef): Either[GameError, Outcome] =
   val active = state.players(state.turn)
   for
     _ <- Either.cond(active.activeDon > 0, (), GameError.NotEnoughDon(1, active.activeDon))

@@ -17,7 +17,7 @@ import optcg.model.*
 
 // Move up to `n` life cards of `player`, then run `rest`. An empty life area moves nothing more:
 // the 0-life win was already decided when damage was determined (7-1-4-1-1-1).
-def takeLife(state: GameState, player: PlayerId, n: Int, banish: Boolean, rest: Continuation): Outcome =
+private[optcg] def takeLife(state: GameState, player: PlayerId, n: Int, banish: Boolean, rest: Continuation): Outcome =
   state.players(player).life match
     case top :: others if n > 0 =>
       if !banish then ask(state, player, Question.LifeCard(top.card, n - 1), rest)
@@ -28,7 +28,7 @@ def takeLife(state: GameState, player: PlayerId, n: Int, banish: Boolean, rest: 
     case _ => resolveList(state, rest)
 
 // Yes: reveal the top life card, put it in no area, resolve its [Trigger], trash it, continue
-def activateLifeTrigger(state: GameState, player: PlayerId, q: Question.LifeCard, effect: Effect, rest: Continuation): Outcome =
+private[optcg] def activateLifeTrigger(state: GameState, player: PlayerId, q: Question.LifeCard, effect: Effect, rest: Continuation): Outcome =
   val revealed = updatePlayer(state, player)(p => p.copy(life = p.life.drop(1), resolving = Some(q.card)))
   // the effect's source: a fresh instance id, like an Event's (nothing in play is "this card")
   val (id, withId) = mintInstanceId(revealed)
@@ -37,7 +37,7 @@ def activateLifeTrigger(state: GameState, player: PlayerId, q: Question.LifeCard
     .flatMap(resolveList(_, Continuation(player, CardRef.Char(id), steps)))
 
 // No: the card goes to the hand without being revealed, and the damage continues
-def declineLifeTrigger(state: GameState, player: PlayerId, q: Question.LifeCard, rest: Continuation): Outcome =
+private[optcg] def declineLifeTrigger(state: GameState, player: PlayerId, q: Question.LifeCard, rest: Continuation): Outcome =
   val taken = updatePlayer(state, player)(p => p.copy(life = p.life.drop(1), hand = p.hand :+ q.card))
   Outcome(taken).emit(GameEvent.LeaderDamaged(player, 1, banished = false))
     .flatMap(takeLife(_, player, q.remaining, banish = false, rest))
@@ -46,7 +46,7 @@ def declineLifeTrigger(state: GameState, player: PlayerId, q: Question.LifeCard,
 // under the ones placed at the bottom. Once all are placed, the Life area becomes: the top ones (the
 // last placed on top), the cards that weren't looked at, the bottom ones (the last placed at the bottom).
 // Each keeps its side.
-def arrangeLife(state: GameState, decider: PlayerId, q: Question.ArrangeLife, index: Int, onTop: Boolean,
+private[optcg] def arrangeLife(state: GameState, decider: PlayerId, q: Question.ArrangeLife, index: Int, onTop: Boolean,
                 rest: Continuation): Outcome =
   val card = q.remaining(index)
   val next = q.copy(remaining = q.remaining.patch(index, Nil, 1),
@@ -58,7 +58,7 @@ def arrangeLife(state: GameState, decider: PlayerId, q: Question.ArrangeLife, in
     Outcome(arranged).emit(GameEvent.LifeArranged(q.owner, next.top.size, next.bottom.size)).flatMap(resolveList(_, rest))
 
 // After the [Trigger]: its card goes to the trash, unless its effect already moved it (10-1-5-3)
-def trashTriggerCard(state: GameState, player: PlayerId): Outcome =
+private[optcg] def trashTriggerCard(state: GameState, player: PlayerId): Outcome =
   state.players(player).resolving match
     case None       => Outcome(state)
     case Some(card) =>
@@ -69,7 +69,7 @@ def trashTriggerCard(state: GameState, player: PlayerId): Outcome =
 // trashed afterwards. A Character goes through playCards, so a full board asks which Character
 // to trash first (3-7-6-1) and its [On Play] fires; a Stage replaces the one in the Stage area.
 // The [On Play] waits until all damage is done (8-6-2), like any auto effect caused meanwhile.
-def playTriggerCard(state: GameState, player: PlayerId, source: CardRef): Outcome =
+private[optcg] def playTriggerCard(state: GameState, player: PlayerId, source: CardRef): Outcome =
   state.players(player).resolving match
     case Some(c: Character) => playCards(state, player, Zone.NoArea, List(c), rested = false, Continuation(player, source, Nil))
     case Some(s: Stage)     => placeStage(updatePlayer(state, player)(_.copy(resolving = None)), player, s)
@@ -79,7 +79,7 @@ def playTriggerCard(state: GameState, player: PlayerId, source: CardRef): Outcom
 // Event's ability with that timing resolves from no area, without paying the Event's cost. Its own
 // "You may [cost]:" still asks (withCost). It isn't card activation, which means using an Event from
 // the hand (8-5-2), so no EventActivated. Each activates only its own timing (10-2-4-1-2).
-def activateTriggerEvent(state: GameState, player: PlayerId, source: CardRef, timing: Timing): Outcome =
+private[optcg] def activateTriggerEvent(state: GameState, player: PlayerId, source: CardRef, timing: Timing): Outcome =
   state.players(player).resolving match
     case Some(e: Event) =>
       eventAbility(e, timing).fold(Outcome(state))(a =>

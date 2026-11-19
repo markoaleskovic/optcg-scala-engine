@@ -87,3 +87,15 @@ class DeckListTest extends munit.FunSuite:
     val cards = Sets.catalog.fold(e => fail(s"catalog errors: $e"), identity)
     val deck = DeckList.load(text, cards).fold(e => fail(s"sample deck: $e"), _.deck)
     assertEquals((deck.leader :: deck.cards).map(_.id).distinct.toSet, ExampleSet.set.cards.map(_.id).toSet)
+
+  test("every kind of problem has a readable message"):
+    assertEquals(describeDeckProblem(DeckListError.NoLeader), "no Leader in the list")
+    assertEquals(describeDeckProblem(DeckListError.SeveralLeaders(List("A-1", "B-1"))), "more than one Leader: A-1, B-1")
+    assertEquals(describeDeckProblem(DeckListError.LeaderCount(2, 3)), "line 2: the Leader is listed 3 times; it must be 1")
+    assertEquals(describeDeckProblem(DeckError.WrongSize(49)), "the deck has 49 cards; it must have 50 (5-1-2)")
+    assertEquals(describeDeckProblem(DeckError.WrongColor("G-1", Set(Color.Green, Color.Red))), "G-1 is red/green, not the Leader's color (5-1-2-2)")
+    assertEquals(describeDeckProblem(DeckError.TooManyCopies("R-01", 5, 4)), "5 copies of R-01; at most 4 (5-1-2-3)")
+    assertEquals(describeDeckProblem(DeckError.TooManyCopies("R-02", 3, 2)), "3 copies of R-02; its text allows at most 2 (5-1-2-4)")
+    assertEquals(describeDeckProblem(DeckError.NotAllowed("R-03", "LDR")), "R-03 can't be in a deck with the Leader LDR (its text, 5-1-2-4)")
+    assertEquals(describeCatalogProblem(CatalogError.DuplicateCardNumber("A-1", List("A", "B"))), "A-1 is in the catalog twice (sets A, B)")
+    assertEquals(describeCatalogProblem(CatalogError.BadCardNumber("a_1", "A")), "a_1 (set A) doesn't look like a card number")

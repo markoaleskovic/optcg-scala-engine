@@ -13,7 +13,7 @@ import optcg.model.*
 // - what replaces it is the replacement owner's effect (8-1-3-4-7); sending the card to the hand
 //   is a removal of its own, which other replacements may replace in turn (8-1-3-4-6)
 
-def happen(state: GameState, h: Happening, used: List[ReplacementKey]): Outcome =
+private[optcg] def happen(state: GameState, h: Happening, used: List[ReplacementKey]): Outcome =
   val card = affected(h)
   val prohibited = h match // a "can't" isn't a replacement: it simply doesn't happen (1-3-3)
     case Happening.KO(c, true, _)  => cant(state, c.owner, c.ref, Restriction.BeKOdInBattle)
@@ -33,12 +33,12 @@ def happen(state: GameState, h: Happening, used: List[ReplacementKey]): Outcome 
         val decline = Option.when(group.forall(_.r.optional))(ChoiceOption(None, Effect.Happen(h, used ++ group)))
         ask(state, group.head.owner, Question.ChooseOption(applying ++ decline), Continuation(group.head.owner, group.head.source, Nil))
 
-def affected(h: Happening): Chosen = h match
+private[optcg] def affected(h: Happening): Chosen = h match
   case Happening.KO(c, _, _)  => c
   case Happening.Return(c, _) => c
 
 // It happens, as it would have without replacements
-def happenNow(state: GameState, h: Happening): Outcome = h match
+private[optcg] def happenNow(state: GameState, h: Happening): Outcome = h match
   case Happening.KO(c, _, _) => c.ref match
     case CardRef.Char(id) => koCharacter(state, c.owner, id) // [On K.O.] fires for the card's owner
     case CardRef.Leader | CardRef.Stage(_) => Outcome(state) // only Characters are K.O.'d (10-2-1-2)
@@ -46,12 +46,12 @@ def happenNow(state: GameState, h: Happening): Outcome = h match
 
 // The replacement effects that could replace `h` now: valid (their card in play, conditions met, as
 // permanent effects), covering this card and cause, not used yet, and possible to carry out
-def replacementsFor(state: GameState, h: Happening, used: List[ReplacementKey]): List[ReplacementKey] =
+private[optcg] def replacementsFor(state: GameState, h: Happening, used: List[ReplacementKey]): List[ReplacementKey] =
   val look = current(state)
   look.applied.collect { case Applied(owner, source, PermanentEffect.Replace(r), None) => ReplacementKey(owner, source, r) }
     .distinct.filterNot(used.contains).filter(k => covers(state, look, k, h) && possible(state, k))
 
-def covers(state: GameState, look: Lookup, k: ReplacementKey, h: Happening): Boolean =
+private[optcg] def covers(state: GameState, look: Lookup, k: ReplacementKey, h: Happening): Boolean =
   def targets(t: Target, c: Chosen) = fixedTargets(state, k.owner, k.source, t, look).contains(c)
   (k.r.when, h) match
     case (Situation.KOd(t, cause), Happening.KO(c, inBattle, by)) =>
@@ -68,13 +68,13 @@ def covers(state: GameState, look: Lookup, k: ReplacementKey, h: Happening): Boo
 // players can check decides whether it's offered; if just the hand can't pay, the question still comes
 // and that answer isn't legal (canSayYes), so being asked doesn't give the hand away (C10). A mandatory
 // one asks nothing, so it's checked in full.
-def possible(state: GameState, k: ReplacementKey): Boolean = k.r.instead match
+private[optcg] def possible(state: GameState, k: ReplacementKey): Boolean = k.r.instead match
   case Instead.Pay(costs) =>
     if k.r.optional then canPayByCounts(state, k.owner, Some(k.source), costs) else canPay(state, k.owner, Some(k.source), costs)
   case Instead.SendTo(_)  => true
 
 // What happens instead, as the replacement owner's effect (8-1-3-4-7)
-def applied(k: ReplacementKey, h: Happening, used: List[ReplacementKey]): Effect =
+private[optcg] def applied(k: ReplacementKey, h: Happening, used: List[ReplacementKey]): Effect =
   val card = affected(h)
   val instead = k.r.instead match
     case Instead.Pay(costs) => Effect.WithCost(costs, Effect.All(Nil)) // it doesn't happen
@@ -85,7 +85,7 @@ def applied(k: ReplacementKey, h: Happening, used: List[ReplacementKey]): Effect
 
 // A card in play goes to `to` instead of where it would have gone. Still K.O.'d if it was a K.O. (10-2-1),
 // but [On K.O.] only activates if it lands in an open area (8-4-5): the trash yes, the hand or deck no.
-def sendFromField(state: GameState, card: Chosen, to: Destination, kod: Boolean): Outcome =
+private[optcg] def sendFromField(state: GameState, card: Chosen, to: Destination, kod: Boolean): Outcome =
   findInPlay(state.players(card.owner), card.ref) match
     case None => Outcome(state)
     case Some(c) =>

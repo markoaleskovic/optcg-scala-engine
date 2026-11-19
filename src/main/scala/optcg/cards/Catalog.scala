@@ -33,3 +33,8 @@ object Catalog:
     malformed ++ duplicates match
       case Nil    => Right(Catalog(sets, all.map((c, _) => c.id -> c).toMap))
       case errors => Left(errors)
+
+// A catalog problem, readably
+def describeCatalogProblem(e: CatalogError): String = e match
+  case CatalogError.DuplicateCardNumber(number, sets) => s"$number is in the catalog twice (sets ${sets.mkString(", ")})"
+  case CatalogError.BadCardNumber(number, set)        => s"$number (set $set) doesn't look like a card number"

@@ -1,8 +1,7 @@
 package optcg.driver
 
 import optcg.model.*
-import optcg.engine.DeckError
-import optcg.cards.{Catalog, CatalogError, DeckListError, Sets}
+import optcg.cards.{Catalog, Sets}
 import java.nio.file.{Files, Path}
 
 // The driver's command line and deck files (4g): `scala-cli run . -- [seed] [deck] [deck]`
@@ -45,15 +44,3 @@ class DeckFilesTest extends munit.FunSuite:
       s"$broken: line 3: \"four x R-02\" isn't countxCARDNUMBER (like 4xOP12-108)",
       s"$broken: line 4: OP99-999 isn't in the card catalog",
       "no/such/file.txt: can't read the file no/such/file.txt")))
-
-  test("every kind of problem has a readable message"):
-    assertEquals(describeDeckProblem(DeckListError.NoLeader), "no Leader in the list")
-    assertEquals(describeDeckProblem(DeckListError.SeveralLeaders(List("A-1", "B-1"))), "more than one Leader: A-1, B-1")
-    assertEquals(describeDeckProblem(DeckListError.LeaderCount(2, 3)), "line 2: the Leader is listed 3 times; it must be 1")
-    assertEquals(describeDeckProblem(DeckError.WrongSize(49)), "the deck has 49 cards; it must have 50 (5-1-2)")
-    assertEquals(describeDeckProblem(DeckError.WrongColor("G-1", Set(Color.Green, Color.Red))), "G-1 is red/green, not the Leader's color (5-1-2-2)")
-    assertEquals(describeDeckProblem(DeckError.TooManyCopies("R-01", 5, 4)), "5 copies of R-01; at most 4 (5-1-2-3)")
-    assertEquals(describeDeckProblem(DeckError.TooManyCopies("R-02", 3, 2)), "3 copies of R-02; its text allows at most 2 (5-1-2-4)")
-    assertEquals(describeDeckProblem(DeckError.NotAllowed("R-03", "LDR")), "R-03 can't be in a deck with the Leader LDR (its text, 5-1-2-4)")
-    assertEquals(describeCatalogProblem(CatalogError.DuplicateCardNumber("A-1", List("A", "B"))), "A-1 is in the catalog twice (sets A, B)")
-    assertEquals(describeCatalogProblem(CatalogError.BadCardNumber("a_1", "A")), "a_1 (set A) doesn't look like a card number")

@@ -9,17 +9,17 @@ import optcg.model.*
 // A Stage has no power (2-6-2), is never given DON!! (6-5-5-1), and can't attack or be attacked.
 
 // One PlayStage per Stage in hand that playStage accepts. Replacing the Stage there needs no choice.
-def stageActions(state: GameState): List[Action] =
+private[optcg] def stageActions(state: GameState): List[Action] =
   state.players(state.turn).hand.map(_.id).distinct.filter(playStage(state, _).isRight).map(Action.PlayStage(_))
 
-def playStage(state: GameState, cardId: String): Either[GameError, Outcome] =
+private[optcg] def playStage(state: GameState, cardId: String): Either[GameError, Outcome] =
   payFromHand(state, state.turn, cardId, GameError.NotAStage(cardId)) { case s: Stage => s }
     .map((stage, paid) => placeStage(paid, state.turn, stage))
 
 // Primitive: puts a Stage in the owner's Stage area, trashing the one already there. A fresh
 // instance id makes it a new card (3-1-6), so its [Once Per Turn] uses start over (10-2-13-4).
 // Emits StagePlayed, which [On Play] (10-2-6-1) listens for.
-def placeStage(state: GameState, owner: PlayerId, card: Stage, rested: Boolean = false): Outcome =
+private[optcg] def placeStage(state: GameState, owner: PlayerId, card: Stage, rested: Boolean = false): Outcome =
   val (id, withId) = mintInstanceId(state)
   val old = withId.players(owner).stage
   val placed = updatePlayer(withId, owner)(p =>

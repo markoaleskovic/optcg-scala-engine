@@ -11,7 +11,7 @@ import optcg.model.*
 // - Cards go to their destination in the order chosen (3-1-7); to the bottom of the deck each
 //   goes under the previous one, so the last chosen ends at the very bottom.
 
-def zoneCards(state: GameState, owner: PlayerId, zone: Zone): List[Card] = zone match
+private[optcg] def zoneCards(state: GameState, owner: PlayerId, zone: Zone): List[Card] = zone match
   case Zone.Hand   => state.players(owner).hand
   case Zone.Trash  => state.players(owner).trash
   case Zone.NoArea => state.players(owner).resolving.toList
@@ -20,18 +20,18 @@ def zoneCards(state: GameState, owner: PlayerId, zone: Zone): List[Card] = zone 
 
 // A secret zone (3-1-5): its owner chooses from it, and may choose nothing even if a card matches
 // (8-4-4-2). The trash is open (3-5); the [Trigger] card in no area has been revealed (10-1-5-1).
-def isSecret(zone: Zone): Boolean = zone match
+private[optcg] def isSecret(zone: Zone): Boolean = zone match
   case Zone.Hand | Zone.Life | Zone.DeckTop => true
   case Zone.Trash | Zone.NoArea             => false
 
-def startMove(state: GameState, controller: PlayerId, m: Effect.Move, rest: Continuation): Outcome =
+private[optcg] def startMove(state: GameState, controller: PlayerId, m: Effect.Move, rest: Continuation): Outcome =
   val owner = if m.whose == Side.Opponents then opponent(controller) else controller
   if m.from == Zone.Life || m.from == Zone.DeckTop then moveFromTop(state, controller, owner, m, rest)
   else chooseAndMove(state, controller, owner, m, rest)
 
 // From the top of the Life area or the deck there's nothing to choose: the top cards go, one at a time
 // (3-10-2, 3-2-3); "up to" asks before each one. Playing them isn't one of these moves.
-def moveFromTop(state: GameState, controller: PlayerId, owner: PlayerId, m: Effect.Move, rest: Continuation): Outcome =
+private[optcg] def moveFromTop(state: GameState, controller: PlayerId, owner: PlayerId, m: Effect.Move, rest: Continuation): Outcome =
   val available = zoneCards(state, owner, m.from).size
   m.to match
     case Destination.Field(_) => resolveList(state, rest)
@@ -47,7 +47,7 @@ def moveFromTop(state: GameState, controller: PlayerId, owner: PlayerId, m: Effe
         val placed = updatePlayer(taken, owner)(placeMoved(_, to, moved))
         Outcome(placed).emit(GameEvent.CardsMoved(owner, moved, m.from, to)).map(checkDefeat).flatMap(resolveList(_, rest))
 
-def chooseAndMove(state: GameState, controller: PlayerId, owner: PlayerId, m: Effect.Move, rest: Continuation): Outcome =
+private[optcg] def chooseAndMove(state: GameState, controller: PlayerId, owner: PlayerId, m: Effect.Move, rest: Continuation): Outcome =
   val cards = zoneCards(state, owner, m.from)
   // only Character cards can be played to the field this way (a Stage from a [Trigger] uses PlayThis)
   val playable: Card => Boolean = m.to match
@@ -78,18 +78,18 @@ def chooseAndMove(state: GameState, controller: PlayerId, owner: PlayerId, m: Ef
 // No real choice: every candidate must be taken, or all candidates are the same card (so which
 // copy doesn't matter) and exactly that many must be taken. Same idea as canAutoPick. Only for
 // open areas: in a secret one, making the choice by itself would give the cards away.
-def forcedPick(cards: List[Card], candidates: List[Int], min: Int, max: Int): Boolean =
+private[optcg] def forcedPick(cards: List[Card], candidates: List[Int], min: Int, max: Int): Boolean =
   min == candidates.size || (min == max && candidates.map(cards).distinct.size == 1)
 
 // Move the chosen cards (indexes into `cards`, the zone as it was when the choice started)
-def finishMove(state: GameState, owner: PlayerId, from: Zone, to: Destination, cards: List[Card],
+private[optcg] def finishMove(state: GameState, owner: PlayerId, from: Zone, to: Destination, cards: List[Card],
                chosen: List[Int], rest: Continuation): Outcome =
   to match
     case Destination.Field(rested) =>
       playCards(state, owner, from, chosen.map(cards).collect { case c: Character => c }, rested, rest)
     case _ => moveAll(state, owner, from, to, cards, chosen, rest)
 
-def moveAll(state: GameState, owner: PlayerId, from: Zone, to: Destination, cards: List[Card],
+private[optcg] def moveAll(state: GameState, owner: PlayerId, from: Zone, to: Destination, cards: List[Card],
             chosen: List[Int], rest: Continuation): Outcome =
   val moved = chosen.map(cards)
   val left = cards.indices.toList.filterNot(chosen.contains).map(cards)
@@ -107,7 +107,7 @@ def moveAll(state: GameState, owner: PlayerId, from: Zone, to: Destination, card
 // Put cards that left their zone where a move sends them: the hand, the trash (on top, 3-5-2), the
 // bottom of the deck in the order given, or the top of the Life area one at a time (so the last one
 // ends on top). The Field isn't here: cards are played one by one by playCards.
-def placeMoved(p: Player, to: Destination, moved: List[Card]): Player = to match
+private[optcg] def placeMoved(p: Player, to: Destination, moved: List[Card]): Player = to match
   case Destination.Hand           => p.copy(hand = p.hand ++ moved)
   case Destination.Trash          => p.copy(trash = p.trash ++ moved)
   case Destination.DeckBottom     => p.copy(deck = p.deck ++ moved)
@@ -118,7 +118,7 @@ def placeMoved(p: Player, to: Destination, moved: List[Card]): Player = to match
 // Each goes through placeCharacter, so [On Play] fires (10-2-6-1). On a full board the player
 // first chooses which Character to trash (3-7-6-1); meanwhile the card stays in its zone, so every
 // card is always in exactly one zone. That trash is rule processing, not a K.O. (3-7-6-1-1).
-def playCards(state: GameState, owner: PlayerId, from: Zone, cards: List[Character], rested: Boolean,
+private[optcg] def playCards(state: GameState, owner: PlayerId, from: Zone, cards: List[Character], rested: Boolean,
               rest: Continuation): Outcome =
   if isOver(state) then Outcome(state)
   else cards match
@@ -129,7 +129,7 @@ def playCards(state: GameState, owner: PlayerId, from: Zone, cards: List[Charact
       else ask(state, owner, Question.ChooseTrashToPlay(card, from, rested, board.map(c => CardRef.Char(c.instanceId)), more), rest)
 
 // Take `card` out of its zone and play it, trashing `replacing` first if the board was full
-def playOne(state: GameState, owner: PlayerId, from: Zone, card: Character, rested: Boolean,
+private[optcg] def playOne(state: GameState, owner: PlayerId, from: Zone, card: Character, rested: Boolean,
             replacing: Option[InstanceId]): Outcome =
   val taken = updatePlayer(state, owner) { p =>
     from match

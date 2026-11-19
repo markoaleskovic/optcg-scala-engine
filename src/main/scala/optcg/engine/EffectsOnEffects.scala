@@ -16,7 +16,7 @@ import optcg.model.*
 // - "valid only if ..." (8-2-1-2) is an ability's or permanent effect's own conditions
 
 // What other effects do to the effects of `owner`'s card `ref` in play, right now
-def effectChanges(look: Lookup, owner: PlayerId, ref: CardRef): EffectChanges =
+private[optcg] def effectChanges(look: Lookup, owner: PlayerId, ref: CardRef): EffectChanges =
   val perms = look.on(owner, ref)
   EffectChanges(
     negated = changesOn(look.state, owner, ref).collect { case Change.Negate(n) => n } ++
@@ -25,9 +25,9 @@ def effectChanges(look: Lookup, owner: PlayerId, ref: CardRef): EffectChanges =
     addedConditions = perms.collect { case PermanentEffect.ExtraCondition(_, t, cs) => (t, cs) },
     replacedCosts   = perms.collect { case PermanentEffect.CostInstead(_, t, cs) => (t, cs) })
 
-def allNegated(changes: EffectChanges): Boolean = changes.negated.contains(Negation.All)
+private[optcg] def allNegated(changes: EffectChanges): Boolean = changes.negated.contains(Negation.All)
 
-def negates(changes: EffectChanges, timing: Timing): Boolean =
+private[optcg] def negates(changes: EffectChanges, timing: Timing): Boolean =
   changes.negated.exists {
     case Negation.All         => true
     case Negation.OfTiming(t) => t == timing
@@ -36,13 +36,13 @@ def negates(changes: EffectChanges, timing: Timing): Boolean =
 // One ability as other effects leave it. `ability` has the added conditions after its own (8-3-2-2);
 // `costs` are the ways to pay it: the printed cost first, then each one replacing it (8-3-1-7), every
 // one with the added costs after it, in the order of the effects adding them (8-3-1-2).
-case class AbilityNow(ability: Ability, costs: List[List[Cost]])
+private[optcg] case class AbilityNow(ability: Ability, costs: List[List[Cost]])
 
-object AbilityNow:
+private[optcg] object AbilityNow:
   def printed(a: Ability): AbilityNow = AbilityNow(a, List(a.cost)) // a card no effect reaches: an Event, a [Trigger]
 
 // None: it's invalid (8-2-1-1)
-def abilityNow(changes: EffectChanges, a: Ability): Option[AbilityNow] =
+private[optcg] def abilityNow(changes: EffectChanges, a: Ability): Option[AbilityNow] =
   Option.unless(negates(changes, a.timing)) {
     def forIt[A](xs: List[(Timing, List[A])]): List[List[A]] = xs.filter(_._1 == a.timing).map(_._2)
     val added    = forIt(changes.addedCosts).flatten
@@ -52,11 +52,11 @@ def abilityNow(changes: EffectChanges, a: Ability): Option[AbilityNow] =
   }
 
 // The same for an ability on a card in play
-def abilityOn(state: GameState, owner: PlayerId, ref: CardRef, a: Ability): Option[AbilityNow] =
+private[optcg] def abilityOn(state: GameState, owner: PlayerId, ref: CardRef, a: Ability): Option[AbilityNow] =
   abilityNow(effectChanges(current(state), owner, ref), a)
 
 // Pay one of `choices` (all payable), then `effect`: with one, no question; with several, the
 // controller chooses which to pay (8-3-1-7)
-def payWith(choices: List[List[Cost]], effect: Effect): Effect = choices match
+private[optcg] def payWith(choices: List[List[Cost]], effect: Effect): Effect = choices match
   case List(costs) => Effect.WithCost(costs, effect)
   case several     => Effect.ChooseOne(Side.Yours, several.map(c => ChoiceOption(None, Effect.WithCost(c, effect))))

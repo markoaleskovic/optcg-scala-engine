@@ -6,7 +6,7 @@ import optcg.model.*
 // scala.util.Random doesn't promise a stable algorithm across Scala/JDK versions;
 // this one is fixed forever, so a seed + action log replays identically on any version.
 // Every function is pure: it takes a seed and returns (value, nextSeed).
-object Rng:
+private[optcg] object Rng:
   private val Gamma = 0x9E3779B97F4A7C15L
 
   private def mix(z0: Long): Long =
@@ -44,6 +44,6 @@ object Rng:
 // The one door for randomness during a game: reads state.seed and writes the advanced
 // seed back, so no caller can forget to (that would silently break determinism).
 //   val (deck, s2) = withRng(state)(Rng.shuffle(cards, _))
-def withRng[A](state: GameState)(draw: Long => (A, Long)): (A, GameState) =
+private[optcg] def withRng[A](state: GameState)(draw: Long => (A, Long)): (A, GameState) =
   val (a, next) = draw(state.seed)
   (a, state.copy(seed = next))

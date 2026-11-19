@@ -4,7 +4,7 @@ import optcg.model.*
 
 // The turn structure (6-1). Refresh -> Draw -> DON!! -> Main runs in one call and stops in Main,
 // waiting for the player. Each phase reports what it did as events.
-def enterPhase(phase: Phase, state: GameState): Outcome = phase match
+private[optcg] def enterPhase(phase: Phase, state: GameState): Outcome = phase match
   case Phase.Refresh =>
     // 6-2-1: effects that last "until the start of your next turn" end first; then "at the start of
     // your turn" effects activate (6-2-2) from TurnStarted, and finishRefresh carries on
@@ -35,7 +35,7 @@ def enterPhase(phase: Phase, state: GameState): Outcome = phase match
 // The rest of the Refresh Phase, after "at the start of your turn" effects: given DON!! go back to the
 // cost area and every card in play is set active (6-2-3, 6-2-4); then the Draw Phase
 // A card that "won't become active" (Restriction.BecomeActive) stays rested (1-3-3).
-def finishRefresh(state: GameState): Outcome =
+private[optcg] def finishRefresh(state: GameState): Outcome =
   val owner = state.turn
   val refreshed = allInPlay(state.players(owner)).foldLeft(state) { case (s, (ref, _)) =>
     val stays = cant(s, owner, ref, Restriction.BecomeActive)
@@ -45,11 +45,11 @@ def finishRefresh(state: GameState): Outcome =
 
 // The rest of the End Phase, after its auto effects resolved:
 // effects that last "during this turn" end (6-6-1-2, 6-6-1-3), then the turn passes (6-6-1-4)
-def finishTurn(state: GameState): Outcome =
+private[optcg] def finishTurn(state: GameState): Outcome =
   // [Once Per Turn] uses are per turn (10-2-13-1), so they're cleared here too
   val ended = expire(state, { case Expiry.EndOfTurn(t) => t <= state.turnCount; case _ => false })
   val nextPlayerState = ended.copy(turn = opponent(state.turn), usedOnce = Set.empty)
   enterPhase(Phase.Refresh, nextPlayerState)
 
 // Turn 1 is always the first player's first turn: no draw (6-3-1), and 1 DON!! (6-4-1)
-def isFirstTurn(state: GameState): Boolean = state.turnCount == 1
+private[optcg] def isFirstTurn(state: GameState): Boolean = state.turnCount == 1

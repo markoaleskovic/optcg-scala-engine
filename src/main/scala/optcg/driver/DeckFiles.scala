@@ -1,8 +1,8 @@
 package optcg.driver
 
 import optcg.model.*
-import optcg.engine.{DeckError, MaxCopies, ValidDeck}
-import optcg.cards.{Catalog, CatalogError, DeckList, DeckListError}
+import optcg.engine.ValidDeck
+import optcg.cards.{Catalog, DeckList, describeDeckProblem}
 import java.nio.file.{Files, Path}
 import scala.util.Try
 
@@ -28,24 +28,6 @@ def parseArgs(args: Seq[String]): Either[String, GameArgs] =
 def readDeck(path: String, catalog: Catalog): Either[List[String], ValidDeck] =
   Try(Files.readString(Path.of(path))).toEither.left.map(_ => List(s"can't read the file $path"))
     .flatMap(text => DeckList.load(text, catalog).left.map(_.map(describeDeckProblem)))
-
-def describeDeckProblem(e: DeckListError | DeckError): String = e match
-  case DeckListError.BadLine(n, text)         => s"line $n: \"$text\" isn't countxCARDNUMBER (like 4xOP12-108)"
-  case DeckListError.UnknownCard(n, number)   => s"line $n: $number isn't in the card catalog"
-  case DeckListError.NoLeader                 => "no Leader in the list"
-  case DeckListError.SeveralLeaders(numbers)  => s"more than one Leader: ${numbers.mkString(", ")}"
-  case DeckListError.LeaderCount(n, count)    => s"line $n: the Leader is listed $count times; it must be 1"
-  case DeckError.WrongSize(n)                 => s"the deck has $n cards; it must have 50 (5-1-2)"
-  case DeckError.WrongColor(id, colors)       =>
-    s"$id is ${colors.toList.sortBy(_.ordinal).map(_.toString.toLowerCase).mkString("/")}, not the Leader's color (5-1-2-2)"
-  case DeckError.TooManyCopies(id, n, max)    =>
-    if max == MaxCopies then s"$n copies of $id; at most $max (5-1-2-3)"
-    else s"$n copies of $id; its text allows at most $max (5-1-2-4)"
-  case DeckError.NotAllowed(id, leader)       => s"$id can't be in a deck with the Leader $leader (its text, 5-1-2-4)"
-
-def describeCatalogProblem(e: CatalogError): String = e match
-  case CatalogError.DuplicateCardNumber(number, sets) => s"$number is in the catalog twice (sets ${sets.mkString(", ")})"
-  case CatalogError.BadCardNumber(number, set)        => s"$number (set $set) doesn't look like a card number"
 
 // Both players' decks, or every problem with each file, each line prefixed with its file
 def readDecks(args: GameArgs, catalog: Catalog): Either[List[String], (ValidDeck, ValidDeck)] =
