@@ -169,6 +169,7 @@ def describeEvent(after: PlayerView, e: GameEvent): String =
     case GameEvent.TurnStarted(p, n)              => s"Turn $n starts: $p"
     case GameEvent.DonAdded(p, n, rested)         => s"$p adds $n DON!!${if rested then ", rested" else ""}"
     case GameEvent.EventActivated(p, e)           => s"$p activates the Event ${e.name}"
+    case GameEvent.CounterUsed(p, c, t, n)        => s"$p counters with ${c.name}: +$n power to ${name(p, t)}"
     case GameEvent.TriggerRevealed(p, c)          => s"$p reveals ${c.name} from their life and activates its [Trigger]"
     case GameEvent.TriggerCardTrashed(p, c)       => s"$p's ${c.name} goes to the trash after its [Trigger]"
     case GameEvent.DeckShuffled(p)                => s"$p shuffles their deck"

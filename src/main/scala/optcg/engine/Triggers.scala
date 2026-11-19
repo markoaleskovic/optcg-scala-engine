@@ -98,7 +98,8 @@ private[optcg] def collectTriggers(state: GameState, events: List[GameEvent]): L
          GameEvent.LeaderDamaged(_, _, _) | GameEvent.CardRested(_, _) | GameEvent.ReturnedToHand(_, _) |
          GameEvent.LookedAtTop(_, _) | GameEvent.RevealedToHand(_, _) | GameEvent.TrashedFromDeck(_, _) |
          GameEvent.PlacedOnDeck(_, _, _) | GameEvent.CardsMoved(_, _, _, _) | GameEvent.DonRested(_, _) |
-         GameEvent.DonReturned(_, _) | GameEvent.EventActivated(_, _) | GameEvent.TriggerRevealed(_, _) |
+         GameEvent.DonReturned(_, _) | GameEvent.EventActivated(_, _) | GameEvent.CounterUsed(_, _, _, _) |
+         GameEvent.TriggerRevealed(_, _) |
          GameEvent.DeckShuffled(_) | GameEvent.Conceded(_) | GameEvent.CardSetActive(_, _) |
          GameEvent.DonGiven(_, _, _) | GameEvent.DonSetActive(_, _) | GameEvent.LookedAtLife(_, _, _) |
          GameEvent.LifeArranged(_, _, _) | GameEvent.MovedFromField(_, _, _, _) | // 8-4-5: no [On K.O.] outside the trash

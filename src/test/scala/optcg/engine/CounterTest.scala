@@ -19,6 +19,10 @@ class CounterTest extends EngineSuite:
     assertEquals(powerOf(s, P2, CardRef.Leader), Some(7000))
     assertEquals(actingPlayer(s), P2)
 
+  test("a counter is reported: who, which card, on what and how much (C17)"):
+    assertEquals(events(underAttack(List(counter2k)), Action.Counter("K2", CardRef.Leader)),
+                 List(GameEvent.CounterUsed(P2, counter2k, CardRef.Leader, 2000)))
+
   test("a big enough counter stops the hit"):
     val s = run(underAttack(List(counter2k)), Action.Counter("K2", CardRef.Leader), Action.NoCounter)
     assertEquals(p2(s).life.size, 5)

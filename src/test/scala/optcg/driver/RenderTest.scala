@@ -210,3 +210,6 @@ class RenderTest extends EngineSuite:
     val g = optcg.api.Game.start(valid(mixedDeck), valid(mixedDeck), 42L)
     assertEquals(screenFor(g), g.view(g.acting))
     assertEquals(describe(seen(s), Action.Counter("K2", CardRef.Leader)), "Counter with Counter 2000 on Leader Test Leader")
+    val after = run(s, Action.Counter("K2", CardRef.Leader))
+    assertEquals(describeEvent(seen(after), GameEvent.CounterUsed(PlayerId.P2, counter2k, CardRef.Leader, 2000)),
+                 "P2 counters with Counter 2000: +2000 power to Leader Test Leader")

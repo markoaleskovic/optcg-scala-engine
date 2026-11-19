@@ -99,6 +99,7 @@ class ValueTest extends EngineSuite:
     val s0 = run(midGame(p2 = p2), Action.Attack(CardRef.Leader, CardRef.Leader))
     assert(choices(s0).contains(Action.Counter("VAN", CardRef.Leader)))
     assertEquals(powerOf(run(s0, Action.Counter("VAN", CardRef.Leader)), P2, CardRef.Leader), Some(7000))
+    assertEquals(events(s0, Action.Counter("VAN", CardRef.Leader)), List(GameEvent.CounterUsed(P2, vanilla, CardRef.Leader, 2000)))
 
   // --- The Life value (2-9-4) ---
 

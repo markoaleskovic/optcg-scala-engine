@@ -730,7 +730,7 @@ val rules: List[Rule] = List(
   Rule("7-1-3 to 7-1-3-1-1",
        "Counter Step: trash Characters with a counter value for power this battle",
        "`Counter(cardId, target)`, any number of times",
-       Done, "`counterActions`, `playCounter`",
+       Done, "`counterActions`, `playCounter` (`GameEvent.CounterUsed`)",
        Vanilla),
   Rule("7-1-3-1-2",
        "pay for and trash a [Counter] Event",

@@ -1,3 +1,4 @@
+{"type":"CounterUsed","player":"P2","card":"K2","target":"leader","amount":2000}
 {"type":"BattleEnded","player":"P1","attacker":"leader","target":"leader"}
 {"type":"LeaderDamaged","player":"P2","lifeCards":1,"banished":false}
 {"type":"BattleEnded","player":"P1","attacker":"leader","target":"leader"}

@@ -111,7 +111,8 @@ private[optcg] def playCounter(state: GameState, battle: Battle, cardId: String,
     _ <- Either.cond(ownCards(defender).contains(target), (), GameError.IllegalTarget(target))
   yield
     val paid = updateOpponent(state)(p => p.copy(hand = removeFirst(p.hand, card), trash = p.trash :+ card))
-    Outcome(addModifier(paid, Modifier(opponent(state.turn), target, Change.Power(counter), Expiry.EndOfBattle)))
+    Outcome(addModifier(paid, Modifier(opponent(state.turn), target, Change.Power(counter), Expiry.EndOfBattle)),
+            List(GameEvent.CounterUsed(opponent(state.turn), card, target, counter)))
 
 // 7-1-5-1: the battle ends. BattleEnded makes its "at the end of the battle" effects activate
 // (7-1-5-2) while "during this battle" effects still apply; then endBattle.

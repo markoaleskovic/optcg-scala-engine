@@ -37,6 +37,9 @@ enum GameEvent:
   // an Event was used: it's in the trash and its cost is paid; its effect comes next (2-7-3).
   // "Card activation", which "when you activate an Event" refers to (8-5-2, 8-5-4)
   case EventActivated(player: PlayerId, card: Event)
+  // a Character from the hand used as a counter in the Counter Step (7-1-3-1-1): it's in the trash, and
+  // `target` gains `amount` power for this battle (its counter as changed by effects, 2-10-3, 2-10-4)
+  case CounterUsed(player: PlayerId, card: Character, target: CardRef, amount: Int)
   // a Stage was played to the Stage area ([On Play], 10-2-6-1); `replaced` is the Stage it trashed (3-8-5-1)
   case StagePlayed(owner: PlayerId, instanceId: InstanceId, replaced: Option[Stage])
   // damage: a life card revealed for its [Trigger] instead of going to the hand (10-1-5-1); it
