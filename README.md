@@ -16,7 +16,7 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | jsoniter-scala 2.42.2 for the API's JSON (its runtime part has no dependencies; the macros are only needed to compile); munit 1.0.0 for tests |
-| Size | about 5000 lines of engine, API, driver and catalog code, about 6800 lines of tests (695 tests), plus about 850 lines for the rule list behind the README's rule tables (`optcg.docs`) |
+| Size | about 5000 lines of engine, API, driver and catalog code, about 6800 lines of tests (696 tests), plus about 850 lines for the rule list behind the README's rule tables (`optcg.docs`) |
 | Status | **Phases 0–7 done.** The vanilla game (Phases 0–3); keywords, abilities, choices, costs, every card category, the card catalog and deck lists (Phase 4, 4a–4g); per-player views that show each player only what the rules let them see (Phase 5); and every rule of the Comprehensive Rules v1.2.1 with the card-effect families real cards need (Phase 6): every row of the [rule list](#all-rules) is ✅ or ➖; and the API that bots and other clients play through: a Scala facade, JSON, and a JSON-lines protocol over stdin/stdout (Phase 7, see [The API](#the-api)). What comes next isn't decided (see [Beyond Phase 7](#beyond-phase-7)). |
 
 ```mermaid
@@ -637,7 +637,7 @@ Inside `resolveTriggers`:
 2. The queue is taken one trigger at a time, from the front group. If that group holds two or more different triggers, its controller first chooses which resolves next (`Question.OrderTriggers`, answered with `ResolveFirst`); the rest of the group stays at the front. A trigger activates only if its source is still in play and all its conditions hold. It then resolves, with defeat checked after each part.
 3. New events from resolving add new triggers at the back of the queue.
 
-- **Rule functions return an `Outcome(state, events)`** when they emit events: `placeCharacter` (`CharacterPlayed`), `attackWith` (`AttackDeclared`), `block` (`Blocked`), `koCharacter` (`CharacterKOd`), `damageLeader` (`LeaderDamaged`), `drawCards` (`CardsDrawn`, also for the Draw phase), the phases (`TurnStarted`, `DonAdded`, `EndPhase`), and `activateEvent` (`EventActivated`). Handlers that emit nothing yet are lifted with `.noEvents`. `Outcome` is the Writer pattern: `map` changes the state and keeps the events, `flatMap` chains a step and joins the event lists in order. That's enough for `for`-comprehensions.
+- **Rule functions return an `Outcome(state, events)`** when they emit events: `placeCharacter` (`CharacterPlayed`), `attackWith` (`AttackDeclared`), `block` (`Blocked`), `koCharacter` (`CharacterKOd`), `damageLeader` (`LeaderDamaged`), `drawCards` (`CardsDrawn`, also for the Draw phase), the phases (`TurnStarted`, `DonAdded`, `EndPhase`), `playCounter` (`CounterUsed`), and `activateEvent` (`EventActivated`). Handlers that emit nothing yet are lifted with `.noEvents`. `Outcome` is the Writer pattern: `map` changes the state and keeps the events, `flatMap` chains a step and joins the event lists in order. That's enough for `for`-comprehensions.
 - **Events are returned, never stored.** `stepWithEvents` gives them to the caller (GUI, network, AI), and `step` drops them. They're **complete** for card counts: a property test checks that after setup every change to deck size, life and DON!! matches the events. Setup itself (hands, mulligans, life) isn't reported yet. They carry no hidden information: `CardsDrawn` says how many cards, not which.
 - **Run until a decision.** Some rules must happen *after* auto effects resolve. So the engine has points it moves past by itself, and `proceed` handles them:
   - `BattleStep.Attack`: after [When Attacking] (7-1-1-3), `endAttackStep` picks the Block or Counter step
@@ -1179,6 +1179,10 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### `CounterUsed` event (C17) (`af4d268`)
+**What:** using a Character as a counter now emits `GameEvent.CounterUsed(player, card, target, amount)`: the card is open (it goes to the trash) and `amount` is its counter as changed by effects (2-10-3, 2-10-4). The driver's log shows it, the events golden file has it, and the 7-1-3 to 7-1-3-1-1 rule row names it. 696 tests.
+**How:** `playCounter` returns the event with the modifier; `Triggers` lists it among the events nothing listens for yet. Two planted bugs (no event, the printed counter instead of the changed one) were caught by `CounterTest`, `ValueTest` and the golden file.
+
 ### Phase 7 step 5: README
 **What:** the Phase 7 wrap-up. The status line, the phase diagram and the plan show Phase 7 done; [The API](#the-api) section (the facade, the JSON shape, the protocol); the architecture diagram and file map show `optcg.api`; the test table lists the four new suites; C9 and C11 are fixed, C17 (no event for a counter) is new; [Beyond Phase 7](#beyond-phase-7) replaces Beyond Phase 6; a Phase 7 summary.
 
@@ -1640,7 +1644,7 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `DoubleAttackTest` | 6 | 2 life cards to hand in order, 1 life doesn't win, 0 life wins, no extra effect on characters, no damage if the defender wins, Leader with Double Attack |
 | `BanishTest` | 4 | life card to trash, with Double Attack trashes 2, 0 life still wins, no change against characters |
 | `BlockerTest` | 14 | when the Block step happens (rested, `CantBlock`, Unblockable, the attacked card), redirecting the attack, Blocker wins or loses, counters on the Blocker, Double Attack/Banish vs a Blocker, one block per battle, step and blocker rejections |
-| `CounterTest` | 13 | counter boosts on any own card, saving the leader, repeated counters, boost ends with the battle, rejection cases |
+| `CounterTest` | 14 | counter boosts on any own card, saving the leader, repeated counters, boost ends with the battle, rejection cases, the `CounterUsed` event |
 | `DeckTest` | 16 | legal deck, size, copies by card number (reported once), colors incl. multicolor cards and leaders, all errors in a stable order, Leader-in-deck and hand-made `ValidDeck` don't compile; deck-construction text (5-1-2-4): any number of a card, a card's lower limit, a Leader excluding cards (every condition must hold), error order |
 | `EndOfTurnTest` | 9 | [End of Your Turn] and [End of Your Opponent's Turn], their order (6-6-1-1-2), once per End Phase, this-turn effects end afterwards (also checked directly), DON!! conditions, deck-out before the turn passes |
 | `ModifierTest` | 8 | counters as battle-length modifiers, expiry at end of battle and end of turn (both players), owner-only, adding up with DON!!, negative power, dropped when the card leaves |
@@ -1785,7 +1789,7 @@ The rule list (see [All rules](#all-rules)) covers what the *rules* define; sinc
 | C14 | ~~**Legality written twice.**~~ **Fixed in cleanup step 4:** one `payFromHand`, action lists built from the same checks `step` uses, one `wrongMoment`. `DeterminismTest` still checks both directions. | — |
 | C15 | ~~**`Engine.scala` is about 500 lines.**~~ **Fixed in cleanup step 7:** split by topic (`Battle`, `Play`, `Power`, and later `Values`, `Replacements`, `EffectsOnEffects`, `Loops`). | — |
 | C16 | **The loop history is heavy.** `GameState.loops` keeps two whole positions (states with renamed ids) for every decision of the turn. | Fine for play. In long AI runs it costs memory and copying: it could keep only what the loop rule compares (the decider's view of each position, or a hash checked against the full position on a match), or only positions that can come back. Measure first. |
-| C17 | **Using a Character as a counter emits no event.** The card goes from hand to trash and a power modifier is added, but `playCounter` returns no event (found while writing the API's golden events). | A client sees it in the next view (the trash, the modifiers), but an event-driven GUI or log can't show "P2 counters with …". A `CounterUsed` event would fix it. |
+| C17 | ~~**Using a Character as a counter emits no event.** The card goes from hand to trash and a power modifier is added, but `playCounter` returned no event (found while writing the API's golden events).~~ **Fixed:** `GameEvent.CounterUsed(player, card, target, amount)`, with the counter as changed by effects; the driver logs it ("P2 counters with …"). | Nothing listens for it yet; a "when you use a counter" timing would. |
 
 ### Cleanup plan
 
@@ -2473,7 +2477,7 @@ Step 1 comes first because it's the contract that everything after it uses. Step
 The engine follows every rule, and clients play it through [the API](#the-api): the `Game` facade in Scala, or JSON lines over stdin/stdout from any language. Nothing below is committed to; it's a list of ideas.
 
 - **A network server:** HTTP or WebSocket, one more shell around `Protocol.handle`. Each connection would get only its own player's view, and accounts, matchmaking and clocks would live there, not in the engine.
-- **A GUI:** needs card text for the catalog (the driver's `CardText` renders it today) and a `CounterUsed` event (C17).
+- **A GUI:** needs card text for the catalog (the driver's `CardText` renders it today).
 - **Bots:** a random bot already plays through the protocol in `ProtocolTest`; a greedy or search-based one would use `cacheValues` and perhaps a lighter loop history (C16).
 - **Replay files across versions:** today a session's input lines replay it on the engine version that recorded it.
 
@@ -2661,7 +2665,7 @@ The deck rules (5-1-2-x) are also explained in [Deck validation](#deck-validatio
 | 7-1-2, 7-1-2-1 | Block Step: one [Blocker] per battle | blocking moves straight on to the Counter Step | ✅ `block`, `blockers` |
 | 7-1-2-2 | activating [Blocker] fires [On Block] | `Blocked` event | ✅ `collectTriggers` |
 | 7-1-2-3 | attacker or target moved in the Block Step: go to the End of the Battle | checked once the [On Block] effects have resolved; no Counter Step then | ✅ `BattleStep.EndOfBlock`, `endBlockStep` (to `BattleStep.EndOfBattle`), `bothStillThere` (R8, fixed) |
-| 7-1-3 to 7-1-3-1-1 | Counter Step: trash Characters with a counter value for power this battle | `Counter(cardId, target)`, any number of times | ✅ `counterActions`, `playCounter` |
+| 7-1-3 to 7-1-3-1-1 | Counter Step: trash Characters with a counter value for power this battle | `Counter(cardId, target)`, any number of times | ✅ `counterActions`, `playCounter` (`GameEvent.CounterUsed`) |
 | 7-1-3-1-2 | pay for and trash a [Counter] Event | `ActivateEvent` in the Counter Step, paid with the defender's active DON!! | ✅ `activateEvent`, `counterActions` (4f step 2) |
 | 7-1-3-1-3 | attacker or target moved by the end of the Counter Step: no Damage Step | — | ✅ `resolveBattle` finds no power and moves to `BattleStep.EndOfBattle` without damage |
 | 7-1-4 to 7-1-4-1-1 | Damage Step: the attacker wins on equal or higher power; a Leader takes 1 damage | — | ✅ `resolveBattle`, `damageLeader` |
