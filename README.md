@@ -10,18 +10,18 @@ The engine is a **pure state transition function**:
 def step(state: GameState, action: Action): Either[GameError, GameState]
 ```
 
-Nothing happens until a player submits an action. The engine has no game loop, no I/O and no hidden randomness. Any loop (the text driver, the tests, a future bot or UI) lives *outside* it. The same seed and the same actions always produce the same final state.
+Nothing happens until a player submits an action. The engine has no game loop, no I/O and no hidden randomness. Any loop (the text driver, the tests, a bot or a UI) lives *outside* it, and clients reach it through the API (`optcg.api`). The same seed and the same actions always produce the same final state.
 
 | | |
 |---|---|
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
-| Dependencies | none at runtime; munit 1.0.0 for tests |
-| Size | about 4700 lines of engine, driver and catalog code, about 6400 lines of tests (669 tests), plus about 850 lines for the rule list behind the README's rule tables (`optcg.docs`) |
-| Status | **Phases 0–6 done.** The vanilla game (Phases 0–3); keywords, abilities, choices, costs, every card category, the card catalog and deck lists (Phase 4, 4a–4g); per-player views that show each player only what the rules let them see (Phase 5); and every rule of the Comprehensive Rules v1.2.1 with the card-effect families real cards need (Phase 6): every row of the [rule list](#all-rules) is ✅ or ➖. Next: Phase 7, the API that serves bots and other clients: a Scala facade, JSON, and a JSON-lines protocol over stdin/stdout (see [Phase 7 plan](#phase-7-plan-the-api)). |
+| Dependencies | jsoniter-scala 2.42.2 for the API's JSON (its runtime part has no dependencies; the macros are only needed to compile); munit 1.0.0 for tests |
+| Size | about 5000 lines of engine, API, driver and catalog code, about 6800 lines of tests (695 tests), plus about 850 lines for the rule list behind the README's rule tables (`optcg.docs`) |
+| Status | **Phases 0–7 done.** The vanilla game (Phases 0–3); keywords, abilities, choices, costs, every card category, the card catalog and deck lists (Phase 4, 4a–4g); per-player views that show each player only what the rules let them see (Phase 5); and every rule of the Comprehensive Rules v1.2.1 with the card-effect families real cards need (Phase 6): every row of the [rule list](#all-rules) is ✅ or ➖; and the API that bots and other clients play through: a Scala facade, JSON, and a JSON-lines protocol over stdin/stdout (Phase 7, see [The API](#the-api)). What comes next isn't decided (see [Beyond Phase 7](#beyond-phase-7)). |
 
 ```mermaid
 flowchart LR
-  P0["Phase 0<br/>Model + setup ✅"] --> P1["Phase 1<br/>Vanilla skeleton ✅"] --> P2["Phase 2<br/>Combat + counters ✅"] --> P3["Phase 3<br/>Tests + driver ✅"] --> P4["Phase 4<br/>Effects, cards, decks ✅<br/>4a–4g"] --> P5["Phase 5<br/>Per-player views ✅"] --> P6["Phase 6<br/>Every rule ✅"] --> P7["Phase 7<br/>API (planned)"]
+  P0["Phase 0<br/>Model + setup ✅"] --> P1["Phase 1<br/>Vanilla skeleton ✅"] --> P2["Phase 2<br/>Combat + counters ✅"] --> P3["Phase 3<br/>Tests + driver ✅"] --> P4["Phase 4<br/>Effects, cards, decks ✅<br/>4a–4g"] --> P5["Phase 5<br/>Per-player views ✅"] --> P6["Phase 6<br/>Every rule ✅"] --> P7["Phase 7<br/>API ✅"]
 ```
 
 ---
@@ -43,7 +43,7 @@ flowchart LR
 13. [Phase 6 plan: every rule](#phase-6-plan-every-rule)
 14. [Phase 7 plan: the API](#phase-7-plan-the-api)
 15. [Critical constraints and risks](#critical-constraints-and-risks)
-16. [Beyond Phase 6](#beyond-phase-6)
+16. [Beyond Phase 7](#beyond-phase-7)
 17. [All rules](#all-rules)
 
 ---
@@ -56,9 +56,11 @@ scala-cli run . -- 7 decks/mine.txt                    # seed 7, both players us
 scala-cli run . -- 7 decks/mine.txt decks/theirs.txt   # P1's deck, then P2's
 scala-cli test .          # run the test suite
 scala-cli run . --main-class optcg.docs.regenTables   # rewrite the README's rule tables from Rules.scala
+scala-cli run . --main-class optcg.api.stdio          # the API: JSON lines on stdin and stdout (see The API)
+scala-cli run . --main-class optcg.api.stdio < game.jsonl   # replay a session from its input lines
 ```
 
-For many games in a row (bots, training), start them with `Setup.newGame(deck1, deck2, seed, cacheValues = true)`: about seven times faster, with the same results (see [Speed](#speed)).
+For many games in a row (bots, training), start them with `cacheValues` on (`Game.start(deck1, deck2, seed, cacheValues = true)`, or `"cacheValues":true` in the protocol's `Start`): about seven times faster, with the same results (see [Speed](#speed)).
 
 The driver prints the board and a numbered list of every legal action. Type a number to choose an action, or `q` (or Ctrl-D) to quit. The game opens with setup: the coin-flip winner picks going first or second, then each player keeps or mulligans their hand. During setup the prompt is the deciding player's. During a battle, the prompt and the hand shown switch to the defender. Cards show their text under them (e.g. `[On Play] Draw 1 card.`), and after each action the driver prints a short log of what happened, built from the engine's events (`· P1 plays Navigator [c7]`, `· P1 draws 1 card`). When an effect needs a decision, a `DECISION for P…` line explains it and the numbered options are the answers: yes/no, which card to choose (from either side, with its owner), or which of your simultaneous effects resolves first. The prompt switches to whoever must decide. At the end, the driver prints the seed and the full action history, which together reproduce the game exactly.
 
@@ -129,6 +131,13 @@ Numbers like `7-1-2-1` in code comments, tests and this README are rule numbers 
 ```mermaid
 flowchart TB
   user(["Player at the terminal"])
+  client(["Bot or other client<br/>(any language)"])
+
+  subgraph api["optcg.api: the door to the engine"]
+    stdio["Stdio.scala<br/>@main stdio, serve<br/>(stdin / stdout)"]
+    protocol["Protocol.scala, Json.scala<br/>Request, Reply, handle;<br/>codecs (pure)"]
+    game["Game.scala<br/>Game.start, submit, view<br/>(pure facade)"]
+  end
 
   subgraph shell["optcg.driver: imperative shell"]
     main["Main.scala<br/>@main play, gameLoop, screenFor,<br/>pass screen, readChoice<br/>(stdin / stdout)"]
@@ -144,22 +153,26 @@ flowchart TB
   cards["optcg.cards<br/>Catalog, sets, DeckList<br/>(card data, compile-checked)"]
   files[("decks/*.txt<br/>simulator deck lists")]
 
-  tests["src/test: munit suites<br/>(optcg.engine, optcg.driver)"]
+  tests["src/test: munit suites<br/>(optcg.engine, optcg.api, optcg.driver)"]
 
   user <-->|"numbers in, board out"| main
+  client <-->|"JSON lines"| stdio
+  stdio --> protocol
+  protocol --> game
+  protocol --> cards
+  game -->|"stepWithEvents, viewFor,<br/>legalActionsFor"| engine
   main --> render
   main --> decks
   decks --> files
   decks --> cards
   cards --> model
-  main -->|"stepWithEvents(state, action)"| engine
-  main -->|"viewFor: what one player may see"| engine
+  main -->|"submit, view"| game
   render --> engine
   engine --> model
   tests --> engine
 ```
 
-Dependencies point one way only: `driver → engine → model`. The model knows nothing about rules, and the engine knows nothing about terminals.
+Dependencies point one way only: `driver → api → engine → model`. The model knows nothing about rules, and the engine knows nothing about terminals or JSON. Outside `optcg`, only `optcg.api`, the model and the view types are visible: every engine function is `private[optcg]` (C9, checked by `BoundaryTest`).
 
 ### File map
 
@@ -203,9 +216,14 @@ Dependencies point one way only: `driver → engine → model`. The model knows 
 | | `Rng.scala` | `Rng` (SplitMix64: `nextLong`, `nextBoolean`, `nextInt`, Fisher–Yates `shuffle`), `withRng` |
 | | `Action.scala` | `Action` enum: `EndTurn`, `PlayCharacter(cardId, replacing)`, `PlayStage(cardId)`, `Attack`, `AttachDon`, `Activate(ref, index)`, `ActivateEvent(cardId)`, `Counter(cardId, target)`, `Block(instanceId)`, `NoBlock`, `NoCounter`, `Yes`, `No`, `Select(owner, ref)`, `DoneSelecting`, `ResolveFirst(index)`, `Pick(index)`, `PlaceNext(index)`, `ReturnDon(from)`, `GoFirst`, `GoSecond`, `Mulligan`, `KeepHand` |
 | | `GameError.scala` | `GameError` enum; `NotLegal` is `step` refusing what `legalActions` doesn't list |
-| `optcg.driver` | `Main.scala`, `DeckFiles.scala`, `Render.scala`, `CardText.scala` | text driver with an event log and card text built from ability data, everything rendered from a `PlayerView` (`screenFor`: the acting player's), with a pass screen between players in hot seat; `DeckFiles`: the command line (`[seed] [deck] [deck]`), reading deck files through the catalog, and a readable message for every deck, deck-list and catalog problem |
-| `optcg.cards` | `Catalog.scala`, `ExampleSet.scala`, `Sets.scala`, `DeckList.scala` | the card catalog (4g): `CardSet`, `Catalog` (built only through `Catalog.from`, which reports malformed and duplicate card numbers; `find` by card number), the example set (the sample deck's original cards), and `Sets.all`, the sets the catalog is built from; `DeckList`: `parse` (simulator text through the catalog), `load` (then `ValidDeck`), `write` |
+| `optcg.api` | `Game.scala` | the facade every client goes through: `Game` (only from `Game.start`; `submit(player, action, seq)`, `view`, `acting`, `result`), `Accepted`, `Rejected` (`Stale`, `NotLegal`, `Broken`) |
+| | `Json.scala` | the JSON codecs (jsoniter-scala): `PlainEnum` (an enum with only plain cases as a string), `CardRefCodec`, the `Action` and `Request` readers, `Definitions` (cards in full), `GameJson` (views, events, errors and replies, with cards as their number) |
+| | `Protocol.scala` | the stdio protocol: `Request`, `Reply`, `Session`, `Protocol.handle` (pure: a session and a line in, the next session and a reply line out) |
+| | `Stdio.scala` | `@main stdio` and `serve`: the read, handle, print loop |
+| `optcg.driver` | `Main.scala`, `DeckFiles.scala`, `Render.scala`, `CardText.scala` | text driver with an event log and card text built from ability data, everything rendered from a `PlayerView` (`screenFor`: the acting player's), playing through `Game` like any client, with a pass screen between players in hot seat; `DeckFiles`: the command line (`[seed] [deck] [deck]`) and reading deck files through the catalog |
+| `optcg.cards` | `Catalog.scala`, `ExampleSet.scala`, `Sets.scala`, `DeckList.scala` | the card catalog (4g): `CardSet`, `Catalog` (built only through `Catalog.from`, which reports malformed and duplicate card numbers; `find` by card number), the example set (the sample deck's original cards), and `Sets.all`, the sets the catalog is built from; `DeckList`: `parse` (simulator text through the catalog), `load` (then `ValidDeck`), `write`; a readable message for every deck, deck-list and catalog problem (`describeDeckProblem`, `describeCatalogProblem`) |
 | `decks/` | `sample-red.txt` | deck lists in the simulator's format |
+| `src/test/golden/` | `actions.json`, `views.json`, `events.json` | the exact JSON clients rely on (`JsonTest`); rewritten with `UPDATE_GOLDEN=1` |
 | `optcg.docs` | `Rules.scala`, `RuleBook.scala`, `RegenTables.scala` | the rule list behind every rule table in this README (`Rule` rows with a `Status` and `Phase` enum: what each rule says, what it means for the engine, whether and how it's implemented) `ruleBook` (every rule number of the Comprehensive Rules, so `RulesTest` can check each is covered exactly once) and `regenTables`, which rewrites those tables from it. Not part of the engine; `project.scala` pins the driver as the main class so `scala-cli run .` still plays |
 
 ---
@@ -456,7 +474,7 @@ classDiagram
   }
   class PendingView {
     <<enum>>
-    Open(pending)
+    Open(decider, controller, source, question)
     Secret(decider, what)
   }
   class SecretQuestion {
@@ -473,7 +491,7 @@ classDiagram
   PlayerView *-- "2" SideView
   SideView --> Cards
   PlayerView o-- "0..1" PendingView
-  PendingView --> Pending
+  PendingView --> Question
   PendingView --> SecretQuestion
 ```
 
@@ -703,22 +721,40 @@ val (reshuffled, seeded) = withRng(state)(shuffle(p.hand ++ p.deck, _))
 
 ### Per-player views
 
-`GameState` holds everything, hands and deck order included. What a player may see is `viewFor(state, player): PlayerView` (C10). An API in front of the engine sends views to GUIs, AIs and other clients, and steps the real state with the actions they send back:
+`GameState` holds everything, hands and deck order included. What a player may see is `viewFor(state, player): PlayerView` (C10). The API ([below](#the-api)) sends views to GUIs, AIs and other clients, and steps the real state with the actions they send back:
 
 ```scala
-val v = viewFor(state, P2)   // all a bot or client ever gets
-val a = bot(v)               // picks from v.legal
-step(state, a)               // the API keeps the real state and steps it
+val v = game.view(P2)               // all a bot or client ever gets
+val a = bot(v)                      // picks from v.legal
+game.submit(P2, a, game.seq)        // the API keeps the real state and steps it
 ```
 
 - **Zones:** open areas (Leader, Characters, Stage, trash, DON!!) are in full, for both players. A hand is `Cards.Shown` to its owner and `Cards.Hidden(count)` to the opponent; decks and life are `Hidden` for both (3-1-4, 3-1-5, 3-2-2, 3-4-2, 3-4-3, 3-10-2). The seed isn't in a view: it would predict every later shuffle. `SideView.power` is each card's power as the engine calculates it.
 - **`legal`:** the viewer's legal actions, empty when it isn't their move. `acting` says whose move it is.
-- **Questions:** `PendingView.Open(pending)` for the player answering it, and for the other one when it holds nothing secret (target choices, "you may", trigger order, DON!! −X, the trash). `Secret(decider, what)` otherwise: a search, placing cards, choosing from a hand, a life card, a full-board play from the hand. `SecretQuestion` has only counts, not even a minimum or maximum, since those depend on how many hidden cards match. One exhaustive match (`secretPart`) decides this, so a new `Question` doesn't compile until someone decides whether it hides anything.
+- **Questions:** `PendingView.Open(decider, controller, source, question)` for the player answering it (the question and the card its effect comes from, not the rest of the effect: that's the engine's work), and for the other one when it holds nothing secret (target choices, "you may", trigger order, DON!! −X, the trash). `Secret(decider, what)` otherwise: a search, placing cards, choosing from a hand, a life card, a full-board play from the hand. `SecretQuestion` has only counts, not even a minimum or maximum, since those depend on how many hidden cards match. One exhaustive match (`secretPart`) decides this, so a new `Question` doesn't compile until someone decides whether it hides anything.
 - **No skips on secret cards:** whether a question is asked at all is visible to both, so the engine never decides it from cards the other player can't see. Every life card asks; a search, placing cards and choosing from a hand are asked whenever the area has cards, even with nothing to choose ("Done" only) and never decided for the player; a "you may [cost]" is only skipped when public counts rule it out, otherwise asked with `Yes` offered only if the hand can pay.
 - **New fields must be decided on:** `viewFor` takes `GameState` and `Player` apart field by field, so a field added to either doesn't compile until it's decided whether players may see it.
 - **What guards it:** `ViewScrambleTest` scrambles, in every state of 50 random games and for both players, everything that player can't see (the opponent's hand, deck and life, their own deck and life, the seed, the secret cards in the opponent's questions), and the view, `legal` included, must stay the same.
 - **A view is what you can see now,** not what you remember: a card revealed into the opponent's hand earlier is only counted afterwards. Remembering it is the client's job, from the events (which carry nothing secret).
 - **Leaks that stay:** that a decision is pending, and who makes it, is visible to both (as at a table). A choice among cards in play with only one answer is still made automatically: those cards are open.
+
+### The API
+
+Clients play through `optcg.api` (Phase 7, [plan and decisions](#phase-7-plan-the-api)). Three layers, each a thin shell around the next:
+
+- **`Game`**, the facade. `Game.start(deck1, deck2, seed)` is the only way to get one; `submit(player, action, seq)` the only way to change one. An action counts only if it's in that player's `legal` now, and only with the `seq` (actions accepted so far) the client last saw: anything else is `Rejected.Stale(current)` or `Rejected.NotLegal`, with no reason that could depend on the other player's hidden cards. Both players get the same events; each gets their own view.
+- **JSON** (`Json.scala`, jsoniter-scala), derived from the model's own types. A case with fields is an object with a `"type"`; an enum with only plain cases is a string (`"P1"`); a `CardRef` is `"leader"`, `"char:c3"` or `"stage:c7"`; a card is its card number, and only the `Cards` reply has cards in full; every field is written. Reading is strict: an `Action` or request with an unknown field is refused (a case without fields ignores what follows its `"type"`).
+- **The stdio protocol** (`Protocol.scala`, `Stdio.scala`): `scala-cli run . --main-class optcg.api.stdio`. One JSON object per line in, one reply line out for each. One client speaks for both players, so every `Act` names its player and every `Update` has both views; a new `Start` replaces the game.
+
+| In | Out |
+|---|---|
+| `{"type":"Cards"}` | `{"type":"Cards","cards":[…]}`: every card of the catalog, in full |
+| `{"type":"Start","seed":7,"p1":"…","p2":"…"}` (deck lists as text; optional `"cacheValues":true`) | `Update` with `seq` 0, or `Invalid` with every problem in both deck lists |
+| `{"type":"Act","player":"P1","seq":4,"action":{…}}` | `Update`, or `{"type":"Refused","reason":{"type":"Stale","seq":5}}` / `{"type":"NotLegal"}` |
+| `{"type":"Show"}` | the current `Update` again, without events |
+| anything else, or `Act` / `Show` before a `Start` | `{"type":"Invalid","problems":[…]}` |
+
+`Update` is `{"type":"Update","seq":5,"events":[…],"views":{"P1":{…},"P2":{…}}}`. A bug in the engine is answered with `{"type":"Error","message":…}`, and the session goes on from before that line. A client takes an action from the acting player's `legal` and sends it back unchanged (see the [Python loop](#phase-7-plan-the-api)). The engine is deterministic and `Start` carries the seed and both deck lists, so a session's input lines are its replay (C11).
 
 ### The driver loop
 
@@ -1143,6 +1179,36 @@ The deck rules are in [Deck validation](#deck-validation).
 - `SampleDeckTest` now requires all eight kinds of decision. In its 15 games: 91 activations, 8 searches, 28 bottom orders, 11 hand choices, 11 DON!! returns and 3 plays from the trash.
 - The driver needed no change: card text, prompts and the event log already covered the new abilities.
 
+### Phase 7 step 5: README
+**What:** the Phase 7 wrap-up. The status line, the phase diagram and the plan show Phase 7 done; [The API](#the-api) section (the facade, the JSON shape, the protocol); the architecture diagram and file map show `optcg.api`; the test table lists the four new suites; C9 and C11 are fixed, C17 (no event for a counter) is new; [Beyond Phase 7](#beyond-phase-7) replaces Beyond Phase 6; a Phase 7 summary.
+
+### Phase 7 in summary
+Clients now play through one door, `optcg.api`, and never see a `GameState`. `Game` is the facade: it takes an action only from the player whose legal action it is, and only with the current `seq`, so a stale index can't pick another card. Every engine function is `private[optcg]` (C9), guarded by `BoundaryTest`. The JSON (jsoniter-scala, the project's first runtime dependency) is derived from the model's own types, with cards as their number (the largest view went from 21 KB to 5 KB) and every field written; golden files pin the format. The stdio protocol lets any language play: a pure `Protocol.handle` and a five-line loop around it. Checked end to end: a Python script played 3 games over stdio, and piping its 510 input lines into a new process gave the same 510 replies byte for byte (C11). Phase 7 added 26 tests (669 → 695).
+
+### Phase 7 step 4: the stdio protocol (`6eaa014`)
+**What:** `Request` (`Cards`, `Start`, `Act`, `Show`), `Reply` (`Cards`, `Update`, `Refused`, `Invalid`, `Error`), `Session`, `Protocol.handle`, and the `optcg.api.stdio` main. 695 tests.
+**How:**
+- `handle(session, line)` is pure and does everything: parse, answer, write. `serve` feeds it lines and prints the replies; an exception from `handle` is answered with `Error` and the session from before that line goes on.
+- `Start` reads both deck lists through the catalog and reports every problem of both (`p1: …`, `p2: …`); `describeDeckProblem` and `describeCatalogProblem` moved to `optcg.cards` for that.
+- jsoniter's messages carry a hex dump of the input; the reader is told to leave it out.
+- Found while testing: a case without fields (`Show`, `EndTurn`) ignores what follows its `"type"`, while one with fields refuses an unknown field. Documented, since nothing can go wrong with it.
+
+### Phase 7 step 3: JSON (`6eaa014`)
+**What:** jsoniter-scala 2.42.2 in `project.scala` (the macros only at compile time) and `Json.scala`. 686 tests.
+**How:**
+- One `JsonCodecMaker.make` per root type; the hand-written parts are small: `PlainEnum` (17 enums with only plain cases, as strings), `CardRefCodec` (a string, also as a map key), cards by number (`GameJson`, read back through a lookup), `TargetedEffect` (a union type jsoniter can't derive) through the `Effect` codec, and `Definitions` for the cards in full.
+- Recursive types are allowed only for what the engine writes; `Action` and `Request` don't nest, so a client can't send input that overflows the stack.
+- `JsonTest` checks every view, action and event of 20 random games reads back equal, and that no object of the form `{"type":"X"}` comes from an enum with only plain cases (a forgotten `PlainEnum`): it found 13 names, all from enums that also have cases with fields, now listed by enum. A changed golden file fails the test (checked).
+- Found while writing the golden events: a Character used as a counter emits no event (C17).
+
+### Phase 7 step 2: the boundary (C9) (`6eaa014`)
+**What:** every top-level function in `optcg.engine` (226) and its internal types (`Outcome`, `LoopChoices`, `Facts`, `Applied`, `Lookup`, `AbilityNow`, `ActionKind`, `Rng`, `Setup`, `loopWatch`) are `private[optcg]`; `PendingView.Open(decider, controller, source, question)` no longer carries the `Continuation`. 677 tests.
+**How:** one `sed` and ten hand edits. `BoundaryTest` reads the engine's files and fails on any public top-level definition besides the client-facing types (checked with a planted `def`).
+
+### Phase 7 step 1: the facade (`6eaa014`)
+**What:** `Game`, `Accepted`, `Rejected`; the text driver plays through `Game`. 676 tests.
+**How:** `Game` has a private constructor and a `private[optcg]` state. `submit` checks the `seq`, then that the action is in `legalActionsFor(state, player)`, then steps; `Broken` would mean `legalActions` and `step` disagree. `RenderTest` builds its own views from hand-made states, which can't become a `Game`.
+
 ### Review after Phase 6 (`df5c01e`, `08cfcc2`)
 **What:** the whole engine, model, driver and tests read for bugs and improvements. Four bugs fixed, three improvements made, 17 tests added (652 → 669).
 **Bugs:**
@@ -1159,7 +1225,7 @@ The deck rules are in [Deck validation](#deck-validation).
 **Left for later:** the loop history's size (C16), `-Werror` for missing match cases, and splitting engine-only effects from card text.
 
 ### Phase 6 step 12: README
-**What:** the Phase 6 wrap-up. The status line, the phase diagram and the plan show Phase 6 done; the file map lists the new files (`Values`, `Replacements`, `EffectsOnEffects`, `Loops`, `model/Ids`, `RuleBook`) and drops names that no longer exist; the data model diagrams show the new fields and cases; the `step` diagram shows conceding, replacement effects and the loop rule; a section on the [effects added in Phase 6](#effects-added-in-phase-6); code issues C1, C5, C13, C14 and C15 marked fixed; [Beyond Phase 6](#beyond-phase-6) names the API as next; a Phase 6 summary.
+**What:** the Phase 6 wrap-up. The status line, the phase diagram and the plan show Phase 6 done; the file map lists the new files (`Values`, `Replacements`, `EffectsOnEffects`, `Loops`, `model/Ids`, `RuleBook`) and drops names that no longer exist; the data model diagrams show the new fields and cases; the `step` diagram shows conceding, replacement effects and the loop rule; a section on the [effects added in Phase 6](#effects-added-in-phase-6); code issues C1, C5, C13, C14 and C15 marked fixed; [Beyond Phase 7](#beyond-phase-7) names the API as next; a Phase 6 summary.
 
 ### Phase 6 in summary
 The engine now follows every rule of the Comprehensive Rules v1.2.1: all 217 rows of the rule list are ✅ (210) or ➖ (7), from 33 ❌ and 4 ⚠️ when the phase started. Eleven steps added, in dependency order: conceding and the small rules; identity from card text; keywords, "can't" and durations from effects; new timings and delayed effects; active, rested and DON!! effects; changed values and the permanent effect order; effect damage and Life effects; choices and both players acting; replacement effects; effects on effects; infinite loops. Each mechanism has one place every rule goes through (listed under [Effects added in Phase 6](#effects-added-in-phase-6)): `Values.scala` for every changeable value, `happen` for every K.O. and return, `abilityNow` for every activation, `positionOf` and `loopAllowed` for loops. Hidden information stayed protected throughout: `ViewScrambleTest` caught one leak during the phase (the first loop check compared full states, hidden cards included), fixed by comparing positions as the deciding player sees them. Every step added original example cards to the test decks, so the random games use each new effect. Phase 6 added 137 tests (515 → 652). Of 134 planted bugs, every one was caught: 13 only after a test written because the bug got through at first, and two loop bugs by making the suite hang rather than fail, so that test now runs with a time limit.
@@ -1606,11 +1672,15 @@ Cards can now have triggered abilities ([On Play], [When Attacking], [On Your Op
 | `DeterminismTest` | 10 | same seeds → identical games, replay reproduces state, 20 random games (including setup) all finish, `step` rejects every action `legalActions` doesn't list, events account for every deck/life/DON!! change, a board-flooding deck reaches full-board plays and keeps every rule, a deck of [Trigger]s and Double Attack reaches paused damage and keeps every rule; a Leader with "At the start of the game" effects; `step` accepts every legal action in every state, also with a deck where the attacked card can leave mid-battle; modifiers never outlive their end or their card |
 | `EventTest` | 6 | new turn (start, draw, DON!!), DON!! cap, first turn, leader damage with Double Attack, Banish, 1 and 0 life |
 | `CatalogTest` (`optcg.cards`) | 7 | finding every card by number, Leaders, a duplicate card number (with its sets), the card number format (no `_`, spaces or lowercase), every problem at once, every card's text renders, only `Catalog.from` builds one |
-| `DeckListTest` (`optcg.cards`) | 9 | a simulator deck list (pasted as exported), the Leader by kind, art variants and copies by card number (2-14-2), lenient input, line-numbered errors, Leader rules, `load` with deck checks (5-1-2), `write` round trip, the sample deck file |
+| `DeckListTest` (`optcg.cards`) | 10 | a simulator deck list (pasted as exported), the Leader by kind, art variants and copies by card number (2-14-2), lenient input, line-numbered errors, Leader rules, `load` with deck checks (5-1-2), `write` round trip, the sample deck file, a message for every problem |
 | `RulesTest` (`optcg.docs`) | 7 | every cited rule number has a row, the README's rule tables are up to date, rows are well-formed, "a to b" ranges, no raw `<Tag>` text or single `~` in the README |
 | `RenderTest` (`optcg.driver`) | 26 | "you may" text, the decision prompt and its options, card text for chosen and all-matching targets, K.O. / Rest / Return text, bracket conditions vs "If" clauses, ordering options, search and trash-from-top text, hand and trash text, play-by-effect text, cost text, [Once Per Turn] text, [Activate: Main] text and action, Event and add-DON!! text, [Counter] text and the defender's action, Stage text, action, board line and log, [Trigger] text, question and answers, [Trigger] card-effect text, battle step names, deck-construction text, [Rush: Character] keyword text, the question for a life card without [Trigger]; on views (C10): only the viewer's hand, secret questions as who is doing what, the attacker's Damage Step, the pass screen, the defender's screen in their Counter Step |
 | `SampleDeckTest` (`optcg.driver`) | 2 | the sample deck file loads as the driver loads it; 30 random games with it finish cleanly and reach all nine kinds of decision (the rarest, a full board while playing by effect, first at seed 29) |
-| `DeckFilesTest` (`optcg.driver`) | 6 | the command line (seed and up to two files), which deck goes to which player, the sample file, two files, every problem listed with its file, every message |
+| `DeckFilesTest` (`optcg.driver`) | 5 | the command line (seed and up to two files), which deck goes to which player, the sample file, two files, every problem listed with its file |
+| `GameTest` (`optcg.api`) | 7 | random games through `Game` end in the same states and events as through the engine; `seq` counts accepted actions; a stale `seq` is refused; the other player's action is `NotLegal` whether or not it's legal for the acting player; either player concedes; a finished game takes nothing; the view is the engine's |
+| `BoundaryTest` (`optcg.api`) | 1 | C9: the public top-level definitions in `optcg.engine` are exactly the client-facing types |
+| `JsonTest` (`optcg.api`) | 9 | every view of both players, action and event of 20 random games reads back equal (and no enum with only plain cases is written as an object); a game with real cards through the catalog; the shape (strings, card numbers, every field); every `Action` case listed; golden files for actions, views and events; bad input is an error, not a crash |
+| `ProtocolTest` (`optcg.api`) | 9 | `Cards`; `Start` (written by hand, as another language would); bad deck lists, every problem per player; nothing before `Start`; lines that aren't requests; stale and illegal `Act`s, then a good one, and `Show`; a random bot plays 20 games in one session through replies only; the same input lines give the same replies; `serve` answers a bug with `Error` and goes on |
 | `CardTextTest` (`optcg.driver`) | 6 | card text for abilities, combined effects, permanent effects, leaders, the type line and attributes |
 | `ViewTest` | 22 | per-player views (C10): own hand shown and the opponent's counted (3-4-2, 3-4-3), decks and Life counted for both (3-2-2, 3-10-2, 3-1-4), open areas the same for both (3-1-5), `legal` for the acting player only (Main Phase, battle, setup), no seed, the opponent's hidden cards don't change your view, open game facts; questions: open to the decider, only counts for the other player (search, placing, hand, trash cost, life card, a full-board play) and open to both (targets, "you may", the trash); the other player's view is the same with or without matching hidden cards (search, placing, hand, a cost the hand can or can't pay); power in the view, the same for both |
 | `ViewScrambleTest` | 3 | the main guard for views (C10): in every state of 50 random games, for both players, what that player can't see is scrambled (the opponent's hand, deck and Life, their own deck and Life, the seed, the secret cards inside the opponent's questions) and the view, `legal` included, must stay the same; the random games reach the secret questions; a built full-board play from the hand |
@@ -1707,14 +1777,15 @@ The rule list (see [All rules](#all-rules)) covers what the *rules* define; sinc
 | C6 | ~~Silent fallbacks: `powerOf` returns 0 for an unknown instance id, and `showRef` prints the raw id.~~ **Fixed:** `powerOf` returns `Option[Int]`, `resolveBattle` follows 7-1-3-1-3, and the driver shows `<missing …>`. | Internal helpers like `removeFirst` and `koCharacter` still do nothing for an unknown card. That's safe today because every caller checks the card first. Effects in Phase 4 must check their targets the same way. |
 | C7 | ~~**Statuses never expire.** `Status` has 4 cases, only `CantAttack` is read, and nothing ever removes a status.~~ **Fixed in Phase 6 step 3:** `Status` is gone; effects with a duration are `Modifier`s (power, keywords, "can't") with a fixed `Expiry`, removed at the End of the Battle, in the End Phase or in the Refresh Phase (`expire`). | Durations like "until the start of your next turn" work. |
 | C8 | ~~`legalActions` and `step` validate separately, and only *legal ⇒ accepted* is tested.~~ **Fixed:** `DeterminismTest` also checks *illegal ⇒ rejected* over about 291,000 generated actions. | They still validate separately, but any drift now fails a test. New `Action` cases must be added to `candidateActions`. |
-| C9 | **No public API boundary.** Every helper is a public top-level `def` in `optcg.engine`. | The driver could start depending on internals. Consider `private[engine]` for helpers. |
+| C9 | ~~**No public API boundary.** Every helper is a public top-level `def` in `optcg.engine`.~~ **Fixed in Phase 7:** every engine function and internal type is `private[optcg]`; a client outside `optcg` gets `optcg.api`, the model and the view types. `BoundaryTest` fails on a new public definition. | The driver, docs and tests are inside `optcg`, so they still could use internals; the driver plays through `Game` anyway. |
 | C10 | ~~**Perfect information.** `GameState` holds everything, including hands and deck order, and the driver shows both boards plus the acting player's hand.~~ **Fixed in Phase 5:** each player gets a `PlayerView` (`viewFor`) with only what the rules let them see, the engine never skips a question because of secret cards, and the driver shows only views. | A bot, a network client or a UI gets a view, never the state. See [Per-player views](#per-player-views). |
-| C11 | **Replay log is `toString` output.** | It's readable but not parseable. A real replay file needs a serializer. |
+| C11 | ~~**Replay log is `toString` output.**~~ **Fixed in Phase 7:** a protocol session's input lines are its replay (`Start` carries the seed and both deck lists), as JSON. The text driver still prints its history with `toString`. | A replay is only valid for the engine version that recorded it. |
 | C12 | An empty `project/` directory is left over in the root. | Harmless (git ignores empty directories). It can be deleted. |
 | C13 | ~~**Repeated "pick a few" logic.**~~ **Fixed in cleanup step 3:** `Selection[A]` holds the rule once, for targets and card positions alike. | — |
 | C14 | ~~**Legality written twice.**~~ **Fixed in cleanup step 4:** one `payFromHand`, action lists built from the same checks `step` uses, one `wrongMoment`. `DeterminismTest` still checks both directions. | — |
 | C15 | ~~**`Engine.scala` is about 500 lines.**~~ **Fixed in cleanup step 7:** split by topic (`Battle`, `Play`, `Power`, and later `Values`, `Replacements`, `EffectsOnEffects`, `Loops`). | — |
 | C16 | **The loop history is heavy.** `GameState.loops` keeps two whole positions (states with renamed ids) for every decision of the turn. | Fine for play. In long AI runs it costs memory and copying: it could keep only what the loop rule compares (the decider's view of each position, or a hash checked against the full position on a match), or only positions that can come back. Measure first. |
+| C17 | **Using a Character as a counter emits no event.** The card goes from hand to trash and a power modifier is added, but `playCounter` returns no event (found while writing the API's golden events). | A client sees it in the next view (the trash, the modifiers), but an event-driven GUI or log can't show "P2 counters with …". A `CounterUsed` event would fix it. |
 
 ### Cleanup plan
 
@@ -1876,7 +1947,7 @@ stateDiagram-v2
 | **Cleanup** ✅ | **No new behaviour:** the seven steps of the [cleanup plan](#cleanup-plan) (C13–C15 included) | see the plan | none | the existing property tests and planted bugs |
 | **4g** ✅ | **Card catalog and deck lists** | see [4g in detail](#4g-in-detail) | none | see the plan |
 
-4a–4g and the [cleanup](#cleanup-plan) are done, plus card identity (types and attributes): **Phase 4 is complete.** [Phase 5](#phase-5-plan-per-player-views), per-player views, followed and is done too. Later candidates: the ❌ rows in [All rules](#all-rules), the [card effects not supported yet](#card-effects-not-supported-yet), and the ideas in [Beyond Phase 6](#beyond-phase-6).
+4a–4g and the [cleanup](#cleanup-plan) are done, plus card identity (types and attributes): **Phase 4 is complete.** [Phase 5](#phase-5-plan-per-player-views), per-player views, followed and is done too. Later candidates: the ❌ rows in [All rules](#all-rules), the [card effects not supported yet](#card-effects-not-supported-yet), and the ideas in [Beyond Phase 7](#beyond-phase-7).
 
 ### 4c in detail
 
@@ -2124,7 +2195,7 @@ enum PendingView:
 | 5 | **Driver:** `Render` takes a `PlayerView`; the driver shows the acting player's view, and a "pass to P2" screen when the deciding player changes | `RenderTest` on views; a secret question reads like "P2 is looking at the top 5 cards of their deck" | ✅ `53785a1` |
 | 6 | **README and rule list:** C10 fixed; 3-1-5, 3-1-8, 11-3-1 ⚠️ → ✅; new rows 3-1-4, 3-2-2, 3-4-2/3-4-3, 3-10-2; a views section; a Phase 5 summary | `RulesTest` | ✅ |
 
-**Phase 5 is complete.** What comes next isn't decided. The candidates: the ❌ rows in [All rules](#all-rules), the [card effects not supported yet](#card-effects-not-supported-yet), and the ideas in [Beyond Phase 6](#beyond-phase-6) (replay files, a bot, which can now be given a view, other front ends).
+**Phase 5 is complete.** What comes next isn't decided. The candidates: the ❌ rows in [All rules](#all-rules), the [card effects not supported yet](#card-effects-not-supported-yet), and the ideas in [Beyond Phase 7](#beyond-phase-7) (replay files, a bot, which can now be given a view, other front ends).
 
 **Rules in Phase 5:**
 
@@ -2236,7 +2307,7 @@ flowchart TB
 - **`seq` guards against stale actions.** Each `Game` counts the actions accepted so far. `submit` takes the `seq` the client last saw and refuses any other with `Stale(current)`. `Pick(2)` and `PlaceNext(1)` are indexes, so without this check, a retry or a double click after the state moved on would quietly choose a different card.
 - **Both players get the same events, and each gets their own view.** Events hold nothing secret (Phase 5), so after an accepted action both players get the same events plus their own new view.
 - **Every engine function becomes `private[optcg]` (C9).** The types that views, actions and events are made of stay public, because they're data: `Action`, `GameError`, `PlayerView`, `SideView`, `Cards`, `PendingView`, `SecretQuestion`, `ValidDeck`, `DeckError`, `DeckSize` and `MaxCopies`, plus everything in `optcg.model`. Everything else at the top level of `optcg.engine` gets `private[optcg]`: 226 functions, plus `Outcome`, `LoopChoices`, `Facts`, `Applied`, `Lookup`, `AbilityNow`, `ActionKind`, `Rng`, `Setup` and `loopWatch`. The driver, the docs and the tests are all inside `optcg`, so they keep their access. A client outside `optcg` sees only `optcg.api`, the model and the view types.
-- **The view's question loses the engine's to-do list.** `PendingView.Open(pending)` carries the `Continuation`: the effects still to run after the answer, which is the engine's internal work. It becomes `Open(decider, source, question)`: who answers, the card the effect comes from (`Render` uses it to name "this card"), and the question.
+- **The view's question loses the engine's to-do list.** `PendingView.Open(pending)` carries the `Continuation`: the effects still to run after the answer, which is the engine's internal work. It becomes `Open(decider, controller, source, question)`: who answers, whose effect it is and the card it comes from (`Render` uses them to name "this card"; `source` is a card of the controller's, who isn't always the decider), and the question.
 - **JSON library: jsoniter-scala.** At runtime it's `jsoniter-scala-core`, 348 KB with no dependencies; `jsoniter-scala-macros` is needed only at compile time. One `JsonCodecMaker.make` derives the codec for a whole tree of types, so the wire format comes straight from the model, with no copy of the types to keep in sync (a single source of truth). upickle was tried first. It needs a hand-written `given` for every nested type, and there are dozens.
 - **Cards go on the wire as their card number.** Card definitions never change during a game. The full definitions, ability trees included, are sent once, in the catalog. Everywhere else a card appears (hand, board, trash, events, questions) it's its number, `"OP01-001"`. Reading one back looks the number up in the catalog.
 - **The shape of the JSON:**
@@ -2316,22 +2387,22 @@ enum Rejected:
 // The protocol
 enum Request:
   case Cards
-  case Start(seed: Long, p1: String, p2: String)
+  case Start(seed: Long, p1: String, p2: String, cacheValues: Boolean = false)
   case Act(player: PlayerId, seq: Int, action: Action)
   case Show
 
 enum Reply:
-  case Cards(cards: List[Card])
+  case Cards(cards: Definitions) // the cards in full: a wrapper, since everywhere else a card is its number
   case Update(seq: Int, events: List[GameEvent], views: Map[PlayerId, PlayerView])
   case Refused(reason: Rejected)
   case Invalid(problems: List[String])
   case Error(message: String) // written only by the shell, after a bug
 
-case class Session(catalog: Catalog, game: Option[Game])
+final case class Session private (catalog: Catalog, json: GameJson, game: Option[Game]) // Session(catalog) starts one
 def handle(s: Session, line: String): (Session, String)
 ```
 
-The JSON codecs live in `optcg.api.Json`, in two scopes. Cards are written by number for views, events and replies, and in full for the `Cards` reply. The deck-problem texts (`describeDeckProblem`) move from the driver's `DeckFiles` to `optcg.cards`, so the API and the driver share them.
+The JSON codecs live in `optcg.api.Json`, in two scopes. Cards are written by number for views, events and replies, and in full for the `Cards` reply. The deck and catalog problem texts (`describeDeckProblem`, `describeCatalogProblem`) move from the driver's `DeckFiles` to `optcg.cards`, so the API and the driver share them.
 
 **Files:**
 
@@ -2343,14 +2414,16 @@ The JSON codecs live in `optcg.api.Json`, in two scopes. Cards are written by nu
 | `api/Protocol.scala` | `Request`, `Reply`, `Session`, `handle` |
 | `api/Stdio.scala` | `@main def stdio`: the read, handle, print loop |
 | `engine/*.scala` | `private[optcg]` on every function and internal type |
-| `engine/View.scala` | `PendingView.Open(decider, source, question)` |
-| `driver/Main.scala` | plays through `Game` |
+| `engine/View.scala` | `PendingView.Open(decider, controller, source, question)` |
+| `driver/Main.scala`, `driver/Render.scala` | plays through `Game`; renders the new `PendingView.Open` |
+| `cards/DeckList.scala`, `cards/Catalog.scala` | `describeDeckProblem`, `describeCatalogProblem`, moved from `driver/DeckFiles.scala` |
+| `src/test/golden/*.json` | the golden files |
 
 The C9 change is mechanical. One command does the functions, and a few hand edits do the ten internal types and values listed above:
 
 ```bash
 sed -i -E 's/^(inline )?def /private[optcg] \1def /; s/^extension /private[optcg] extension /' src/main/scala/optcg/engine/*.scala
-# lint: prints only the public types listed in Decisions
+# lint: prints only the public types listed in Decisions (BoundaryTest checks the same)
 grep -nE "^(def|inline def|extension|val|object|enum|case class|final case class|class|trait|type|given) " src/main/scala/optcg/engine/*.scala
 ```
 
@@ -2358,13 +2431,15 @@ grep -nE "^(def|inline def|extension|val|object|enum|case class|final case class
 
 | # | Step | Tests | Status |
 |---|---|---|---|
-| 1 | **Facade:** `Game`, `Accepted`, `Rejected`; the driver plays through `Game` | random games played through `Game` end in the same states as through `stepWithEvents`; a stale `seq` is refused and changes nothing; the other player's action is `NotLegal`, the same answer whether or not it would be legal for them; either player may concede at any time; a finished game accepts nothing | ⏳ |
-| 2 | **Boundary (C9):** `private[optcg]` everywhere in `optcg.engine` except the public types; `PendingView.Open(decider, source, question)` | the lint prints only the public types; `ViewTest` and `RenderTest` updated; all tests pass | ⏳ |
-| 3 | **JSON:** jsoniter-scala in `project.scala`; `Json.scala` | over 20 random games, every view of both players, every action and every event reads back equal; golden files (`src/test/resources/json/`) for a view, every `Action` case and a few events, so a renamed field fails a test; bad input (not JSON, an unknown `type`, an unknown card number, nesting in an action) gives an error, not a crash | ⏳ |
-| 4 | **Protocol:** `Protocol.scala` and `Stdio.scala` | a scripted session: cards, start, actions to the end of the game; a bad deck list reports every problem; a stale or illegal action is refused, and the next good one works; the same input lines give the same output lines (the replay); a random bot plays 20 games to the end through `handle` alone | ⏳ |
-| 5 | **README:** file map, C9 and C11 fixed, an API section (the protocol, example messages, the Python loop), a Phase 7 summary | `RulesTest`, README lint | ⏳ |
+| 1 | **Facade:** `Game`, `Accepted`, `Rejected`; the driver plays through `Game` | random games played through `Game` end in the same states as through `stepWithEvents`; a stale `seq` is refused and changes nothing; the other player's action is `NotLegal`, the same answer whether or not it would be legal for them; either player may concede at any time; a finished game accepts nothing | ✅ `6eaa014` |
+| 2 | **Boundary (C9):** `private[optcg]` everywhere in `optcg.engine` except the public types; `PendingView.Open(decider, controller, source, question)` | `BoundaryTest`: the public definitions are exactly the listed types; `ViewTest` and `RenderTest` updated; all tests pass | ✅ `6eaa014` |
+| 3 | **JSON:** jsoniter-scala in `project.scala`; `Json.scala` | over 20 random games, every view of both players, every action and every event reads back equal; golden files (`src/test/resources/json/`) for a view, every `Action` case and a few events, so a renamed field fails a test; bad input (not JSON, an unknown `type`, an unknown card number, nesting in an action) gives an error, not a crash | ✅ `6eaa014` |
+| 4 | **Protocol:** `Protocol.scala` and `Stdio.scala` | a scripted session: cards, start, actions to the end of the game; a bad deck list reports every problem; a stale or illegal action is refused, and the next good one works; the same input lines give the same output lines (the replay); a random bot plays 20 games to the end through `handle` alone | ✅ `6eaa014` |
+| 5 | **README:** file map, C9 and C11 fixed, an API section (the protocol, example messages, the Python loop), a Phase 7 summary | `RulesTest`, README lint | ✅ |
 
 Step 1 comes first because it's the contract that everything after it uses. Step 2 then locks the engine's internals away behind it. Steps 3 and 4 add the outside layers.
+
+**Phase 7 is complete.** Clients play through [the API](#the-api). What comes next isn't decided: see [Beyond Phase 7](#beyond-phase-7).
 
 **Out of scope for Phase 7:** a network server, accounts and matchmaking, clocks and timeouts, card text for GUIs (the catalog is structured data for now), and replay files that work across engine versions.
 
@@ -2393,18 +2468,14 @@ Step 1 comes first because it's the contract that everything after it uses. Step
 
 ---
 
-## Beyond Phase 6
+## Beyond Phase 7
 
-The engine follows every rule and runs behind any front end through three functions: `stepWithEvents(state, action)`, `viewFor(state, player)` and `legalActionsFor(state, player)`.
+The engine follows every rule, and clients play it through [the API](#the-api): the `Game` facade in Scala, or JSON lines over stdin/stdout from any language. Nothing below is committed to; it's a list of ideas.
 
-- **Next: the API.** A boundary around those three that hands GUIs, AIs and other clients the data they need: views, legal actions and events, never the `GameState`. Planned in [Phase 7](#phase-7-plan-the-api), which also settles C9 (every helper is public) and C11 (replays need a real format).
-
-The rest isn't committed to; it's a list of ideas.
-
-- **Replay files:** seed + serialized action list, loaded back by the driver. Phase 7 gives a first form: the protocol's input lines replay a session.
-- **A simple bot:** random or greedy over `legalActions`, with its own seeded RNG, like `DeterminismTest` already uses.
-- **Per-player views** (C10): done in [Phase 5](#phase-5-plan-per-player-views). A bot, network play or a UI is given `viewFor(state, player)`.
-- **Other front ends:** a web UI or network server, built as new imperative shells around the same `step` function.
+- **A network server:** HTTP or WebSocket, one more shell around `Protocol.handle`. Each connection would get only its own player's view, and accounts, matchmaking and clocks would live there, not in the engine.
+- **A GUI:** needs card text for the catalog (the driver's `CardText` renders it today) and a `CounterUsed` event (C17).
+- **Bots:** a random bot already plays through the protocol in `ProtocolTest`; a greedy or search-based one would use `cacheValues` and perhaps a lighter loop history (C16).
+- **Replay files across versions:** today a session's input lines replay it on the engine version that recorded it.
 
 ---
 
