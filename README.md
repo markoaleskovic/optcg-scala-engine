@@ -17,11 +17,11 @@ Nothing happens until a player submits an action. The engine has no game loop, n
 | Language / build | Scala 3.9.0, scala-cli (pinned in `project.scala`) |
 | Dependencies | none at runtime; munit 1.0.0 for tests |
 | Size | about 4700 lines of engine, driver and catalog code, about 6400 lines of tests (669 tests), plus about 850 lines for the rule list behind the README's rule tables (`optcg.docs`) |
-| Status | **Phases 0–6 done.** The vanilla game (Phases 0–3); keywords, abilities, choices, costs, every card category, the card catalog and deck lists (Phase 4, 4a–4g); per-player views that show each player only what the rules let them see (Phase 5); and every rule of the Comprehensive Rules v1.2.1 with the card-effect families real cards need (Phase 6): every row of the [rule list](#all-rules) is ✅ or ➖. Next: the API that serves GUIs, AIs and other clients (see [Beyond Phase 6](#beyond-phase-6)). |
+| Status | **Phases 0–6 done.** The vanilla game (Phases 0–3); keywords, abilities, choices, costs, every card category, the card catalog and deck lists (Phase 4, 4a–4g); per-player views that show each player only what the rules let them see (Phase 5); and every rule of the Comprehensive Rules v1.2.1 with the card-effect families real cards need (Phase 6): every row of the [rule list](#all-rules) is ✅ or ➖. Next: Phase 7, the API that serves bots and other clients: a Scala facade, JSON, and a JSON-lines protocol over stdin/stdout (see [Phase 7 plan](#phase-7-plan-the-api)). |
 
 ```mermaid
 flowchart LR
-  P0["Phase 0<br/>Model + setup ✅"] --> P1["Phase 1<br/>Vanilla skeleton ✅"] --> P2["Phase 2<br/>Combat + counters ✅"] --> P3["Phase 3<br/>Tests + driver ✅"] --> P4["Phase 4<br/>Effects, cards, decks ✅<br/>4a–4g"] --> P5["Phase 5<br/>Per-player views ✅"] --> P6["Phase 6<br/>Every rule ✅"] --> API["API<br/>next"]
+  P0["Phase 0<br/>Model + setup ✅"] --> P1["Phase 1<br/>Vanilla skeleton ✅"] --> P2["Phase 2<br/>Combat + counters ✅"] --> P3["Phase 3<br/>Tests + driver ✅"] --> P4["Phase 4<br/>Effects, cards, decks ✅<br/>4a–4g"] --> P5["Phase 5<br/>Per-player views ✅"] --> P6["Phase 6<br/>Every rule ✅"] --> P7["Phase 7<br/>API (planned)"]
 ```
 
 ---
@@ -41,9 +41,10 @@ flowchart LR
 11. [Phase 4 plan: effects](#phase-4-plan-effects)
 12. [Phase 5 plan: per-player views](#phase-5-plan-per-player-views)
 13. [Phase 6 plan: every rule](#phase-6-plan-every-rule)
-14. [Critical constraints and risks](#critical-constraints-and-risks)
-15. [Beyond Phase 6](#beyond-phase-6)
-16. [All rules](#all-rules)
+14. [Phase 7 plan: the API](#phase-7-plan-the-api)
+15. [Critical constraints and risks](#critical-constraints-and-risks)
+16. [Beyond Phase 6](#beyond-phase-6)
+17. [All rules](#all-rules)
 
 ---
 
@@ -2215,7 +2216,157 @@ enum PendingView:
 
 The order follows the dependencies: durations (3) come before the timings that end them (4), statuses before the effects that set them, and replacement effects (9) and effects on effects (10) last, since they act on everything before them.
 
-**Phase 6 is complete.** Every rule of the Comprehensive Rules v1.2.1 is ✅ or ➖ in the [rule list](#all-rules), and every card-effect family found so far is done (see the [Phase 6 summary](#phase-6-in-summary)). Next comes the API ([Beyond Phase 6](#beyond-phase-6)).
+**Phase 6 is complete.** Every rule of the Comprehensive Rules v1.2.1 is ✅ or ➖ in the [rule list](#all-rules), and every card-effect family found so far is done (see the [Phase 6 summary](#phase-6-in-summary)). Next comes the API ([Phase 7 plan](#phase-7-plan-the-api)).
+
+## Phase 7 plan: the API
+
+**Goal:** clients in any language play through one narrow door. They get views and events, they send actions, and they never see a `GameState`. Three parts: a Scala facade (`optcg.api.Game`), a JSON format for everything that crosses the door, and a protocol of JSON lines over stdin/stdout, which a bot in Python or any other language can drive with no network code. An HTTP or WebSocket server comes later, as one more shell around the same facade.
+
+```mermaid
+flowchart TB
+  C["client: Python bot, test, later a GUI"] -- "one JSON line in, one out" --> S["optcg.api.stdio<br/>(shell: read, handle, print)"]
+  S --> H["Protocol.handle<br/>(pure: session + line → session + line)"]
+  H --> G["Game.submit, Game.view<br/>(pure facade)"]
+  G --> E["stepWithEvents, viewFor, legalActionsFor<br/>(engine)"]
+```
+
+**Decisions:**
+- **`Game` is the only way in.** Its constructor is private and its `state` is `private[optcg]`, so `Game.start(deck1, deck2, seed)` is the only way to get one, and `submit` the only way to change one. This is the same pattern as `ValidDeck` and `Catalog`. Code outside `optcg` can't read, build or step a state.
+- **`submit` takes the player.** An action counts only if it's in `legalActionsFor(state, player)`. Anything else is refused as `NotLegal`, with no reason given. An engine error about another player's action could depend on that player's hidden cards (for example "no such card in hand", sent to the opponent). The sender has `legal` in its own view, so it never needs the reason.
+- **`seq` guards against stale actions.** Each `Game` counts the actions accepted so far. `submit` takes the `seq` the client last saw and refuses any other with `Stale(current)`. `Pick(2)` and `PlaceNext(1)` are indexes, so without this check, a retry or a double click after the state moved on would quietly choose a different card.
+- **Both players get the same events, and each gets their own view.** Events hold nothing secret (Phase 5), so after an accepted action both players get the same events plus their own new view.
+- **Every engine function becomes `private[optcg]` (C9).** The types that views, actions and events are made of stay public, because they're data: `Action`, `GameError`, `PlayerView`, `SideView`, `Cards`, `PendingView`, `SecretQuestion`, `ValidDeck`, `DeckError`, `DeckSize` and `MaxCopies`, plus everything in `optcg.model`. Everything else at the top level of `optcg.engine` gets `private[optcg]`: 226 functions, plus `Outcome`, `LoopChoices`, `Facts`, `Applied`, `Lookup`, `AbilityNow`, `ActionKind`, `Rng`, `Setup` and `loopWatch`. The driver, the docs and the tests are all inside `optcg`, so they keep their access. A client outside `optcg` sees only `optcg.api`, the model and the view types.
+- **The view's question loses the engine's to-do list.** `PendingView.Open(pending)` carries the `Continuation`: the effects still to run after the answer, which is the engine's internal work. It becomes `Open(decider, source, question)`: who answers, the card the effect comes from (`Render` uses it to name "this card"), and the question.
+- **JSON library: jsoniter-scala.** At runtime it's `jsoniter-scala-core`, 348 KB with no dependencies; `jsoniter-scala-macros` is needed only at compile time. One `JsonCodecMaker.make` derives the codec for a whole tree of types, so the wire format comes straight from the model, with no copy of the types to keep in sync (a single source of truth). upickle was tried first. It needs a hand-written `given` for every nested type, and there are dozens.
+- **Cards go on the wire as their card number.** Card definitions never change during a game. The full definitions, ability trees included, are sent once, in the catalog. Everywhere else a card appears (hand, board, trash, events, questions) it's its number, `"OP01-001"`. Reading one back looks the number up in the catalog.
+- **The shape of the JSON:**
+  - A case of an enum with fields is an object with a `"type"`: `{"type":"Attack","attacker":"leader","target":"char:c3"}`.
+  - An enum whose cases have no fields is a string, such as `"P1"`. That's `PlayerId`, `Phase`, `Color`, `Keyword`, `Placement`, `KOCause`, `Side` and `Category`. jsoniter would write them as `{"type":"P1"}`, so one small helper gives each enum a `given`.
+  - A `CardRef` is a string: `"leader"`, `"char:c3"` or `"stage:c7"`. JSON object keys must be strings (`power: Map[CardRef, Int]`), so a `CardRef` key needs that form anyway, and using it for values too gives clients one form to handle. `PlayerId` keys are `"P1"` and `"P2"`.
+  - Every field is always written: `None` as `null`, and defaults and empty lists too. A client in another language can't know the Scala defaults. When an `Action` is read, a missing field that has a default is fine (`PlayCharacter` without `replacing`).
+  - Recursive types (effects inside effects) are allowed in what the engine writes, but not in what it reads. An `Action` never nests, so a client can't send deeply nested input that blows the stack.
+  - `TargetedEffect` is a union type, which jsoniter can't derive, so it goes through the `Effect` codec.
+- **One process, one controller, both players.** stdio has a single client, so that client speaks for both players. Every `Act` names its player, and every `Update` holds both views. A bot that plays one side ignores the other view. Self-play (one program playing both sides) is the main use. A network server would later send each connection only its own view.
+- **Many games per process.** A new `Start` replaces the current game, so a training loop pays the JVM startup once, not once per game.
+- **The input is the replay (C11).** The engine is deterministic, and `Start` carries the seed and both deck lists, so a session's input lines replay it exactly: `scala-cli run . --main-class optcg.api.stdio < game.jsonl`. A replay is only valid for the engine version that recorded it.
+- **The protocol logic is pure.** `Protocol.handle(session, line)` returns the new session and the reply line. The `@main` around it is a loop: read a line, call `handle`, print the reply, flush. Tests feed lines to `handle` with no process involved. Nothing else may print to stdout (the engine never does). An exception from `handle` is a bug: the loop answers `Error` with its message, keeps the previous session and goes on, so one bad step doesn't end a long training run.
+
+**Checked before planning** (on a scratch copy, `src/` untouched):
+- jsoniter-scala 2.42.2 derives codecs for `Action`, `GameEvent`, `GameError` and `PlayerView` with Scala 3.9.0 and scala-cli. Over 5 random games (928 steps), every view of both players, every action and every event was written and read back equal. An incremental compile of the codecs takes about 4 s.
+- Sending cards by number shrank the largest view from 21 KB to 5 KB.
+- After the `private[optcg]` change below, the project compiles and all 669 tests pass.
+
+**The protocol:** one JSON object per line, and exactly one answer line for each input line.
+
+| In | Out |
+|---|---|
+| `{"type":"Cards"}` | `Cards`: every card in the catalog, in full |
+| `{"type":"Start","seed":7,"p1":"…deck list…","p2":"…deck list…"}` | `Update` with `seq` 0, or `Invalid` with every problem in both deck lists |
+| `{"type":"Act","player":"P1","seq":4,"action":{…}}` | `Update`, or `Refused` |
+| `{"type":"Show"}` | the last `Update` again, without events, for a client that lost track |
+| a line that isn't one of these, or `Act`/`Show` before any `Start` | `Invalid` |
+
+```json
+{"type":"Update","seq":5,"events":[…],"views":{"P1":{…},"P2":{…}}}
+{"type":"Refused","reason":{"type":"Stale","seq":5}}
+{"type":"Refused","reason":{"type":"NotLegal"}}
+{"type":"Invalid","problems":["p1: line 3: \"4xOP\" isn't countxCARDNUMBER (like 4xOP12-108)"]}
+```
+
+The deck lists use the same format as the deck files (`4xOP12-108`, one per line). A client takes an action from the acting player's `legal` and sends it back unchanged, with the `seq`:
+
+```python
+import json, random, subprocess
+engine = subprocess.Popen(["scala-cli", "run", ".", "--main-class", "optcg.api.stdio"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+def send(msg):
+    engine.stdin.write(json.dumps(msg) + "\n"); engine.stdin.flush()
+    return json.loads(engine.stdout.readline())
+
+deck = open("decks/sample-red.txt").read()
+u = send({"type": "Start", "seed": 7, "p1": deck, "p2": deck})
+while u["views"]["P1"]["result"] is None:
+    who = u["views"]["P1"]["acting"]
+    moves = [a for a in u["views"][who]["legal"] if a["type"] != "Concede"]
+    u = send({"type": "Act", "player": who, "seq": u["seq"], "action": random.choice(moves)})
+```
+
+**The types** (sketch):
+
+```scala
+package optcg.api
+
+// The only way to hold a game outside optcg. `seq`: actions accepted so far.
+final case class Game private (private[optcg] val state: GameState, seq: Int):
+  def view(p: PlayerId): PlayerView = viewFor(state, p)
+  def result: Option[GameResult] = state.result
+  def submit(p: PlayerId, action: Action, seq: Int): Either[Rejected, Accepted]
+
+object Game:
+  def start(deck1: ValidDeck, deck2: ValidDeck, seed: Long): Game
+
+case class Accepted(game: Game, events: List[GameEvent])
+
+enum Rejected:
+  case Stale(seq: Int)        // the client's seq is out of date; this is the current one
+  case NotLegal               // not one of the player's legal actions
+  case Broken(e: GameError)   // listed as legal, but step refused it: an engine bug
+
+// The protocol
+enum Request:
+  case Cards
+  case Start(seed: Long, p1: String, p2: String)
+  case Act(player: PlayerId, seq: Int, action: Action)
+  case Show
+
+enum Reply:
+  case Cards(cards: List[Card])
+  case Update(seq: Int, events: List[GameEvent], views: Map[PlayerId, PlayerView])
+  case Refused(reason: Rejected)
+  case Invalid(problems: List[String])
+  case Error(message: String) // written only by the shell, after a bug
+
+case class Session(catalog: Catalog, game: Option[Game])
+def handle(s: Session, line: String): (Session, String)
+```
+
+The JSON codecs live in `optcg.api.Json`, in two scopes. Cards are written by number for views, events and replies, and in full for the `Cards` reply. The deck-problem texts (`describeDeckProblem`) move from the driver's `DeckFiles` to `optcg.cards`, so the API and the driver share them.
+
+**Files:**
+
+| File | What |
+|---|---|
+| `project.scala` | `jsoniter-scala-core` as a dependency, `jsoniter-scala-macros` as `compileOnly` |
+| `api/Game.scala` | `Game`, `Accepted`, `Rejected` |
+| `api/Json.scala` | the codecs: cards by number, plain enums as strings, `CardRef` as a string, every field written |
+| `api/Protocol.scala` | `Request`, `Reply`, `Session`, `handle` |
+| `api/Stdio.scala` | `@main def stdio`: the read, handle, print loop |
+| `engine/*.scala` | `private[optcg]` on every function and internal type |
+| `engine/View.scala` | `PendingView.Open(decider, source, question)` |
+| `driver/Main.scala` | plays through `Game` |
+
+The C9 change is mechanical. One command does the functions, and a few hand edits do the ten internal types and values listed above:
+
+```bash
+sed -i -E 's/^(inline )?def /private[optcg] \1def /; s/^extension /private[optcg] extension /' src/main/scala/optcg/engine/*.scala
+# lint: prints only the public types listed in Decisions
+grep -nE "^(def|inline def|extension|val|object|enum|case class|final case class|class|trait|type|given) " src/main/scala/optcg/engine/*.scala
+```
+
+**Sub-steps:**
+
+| # | Step | Tests | Status |
+|---|---|---|---|
+| 1 | **Facade:** `Game`, `Accepted`, `Rejected`; the driver plays through `Game` | random games played through `Game` end in the same states as through `stepWithEvents`; a stale `seq` is refused and changes nothing; the other player's action is `NotLegal`, the same answer whether or not it would be legal for them; either player may concede at any time; a finished game accepts nothing | ⏳ |
+| 2 | **Boundary (C9):** `private[optcg]` everywhere in `optcg.engine` except the public types; `PendingView.Open(decider, source, question)` | the lint prints only the public types; `ViewTest` and `RenderTest` updated; all tests pass | ⏳ |
+| 3 | **JSON:** jsoniter-scala in `project.scala`; `Json.scala` | over 20 random games, every view of both players, every action and every event reads back equal; golden files (`src/test/resources/json/`) for a view, every `Action` case and a few events, so a renamed field fails a test; bad input (not JSON, an unknown `type`, an unknown card number, nesting in an action) gives an error, not a crash | ⏳ |
+| 4 | **Protocol:** `Protocol.scala` and `Stdio.scala` | a scripted session: cards, start, actions to the end of the game; a bad deck list reports every problem; a stale or illegal action is refused, and the next good one works; the same input lines give the same output lines (the replay); a random bot plays 20 games to the end through `handle` alone | ⏳ |
+| 5 | **README:** file map, C9 and C11 fixed, an API section (the protocol, example messages, the Python loop), a Phase 7 summary | `RulesTest`, README lint | ⏳ |
+
+Step 1 comes first because it's the contract that everything after it uses. Step 2 then locks the engine's internals away behind it. Steps 3 and 4 add the outside layers.
+
+**Out of scope for Phase 7:** a network server, accounts and matchmaking, clocks and timeouts, card text for GUIs (the catalog is structured data for now), and replay files that work across engine versions.
 
 ## Critical constraints and risks
 
@@ -2246,11 +2397,11 @@ The order follows the dependencies: durations (3) come before the timings that e
 
 The engine follows every rule and runs behind any front end through three functions: `stepWithEvents(state, action)`, `viewFor(state, player)` and `legalActionsFor(state, player)`.
 
-- **Next: the API.** A boundary around those three that hands GUIs, AIs and other clients the data they need: views, legal actions and events, never the `GameState`. Building it is the moment to settle C9 (every helper is public) and C11 (replays need a real format).
+- **Next: the API.** A boundary around those three that hands GUIs, AIs and other clients the data they need: views, legal actions and events, never the `GameState`. Planned in [Phase 7](#phase-7-plan-the-api), which also settles C9 (every helper is public) and C11 (replays need a real format).
 
 The rest isn't committed to; it's a list of ideas.
 
-- **Replay files:** seed + serialized action list, loaded back by the driver.
+- **Replay files:** seed + serialized action list, loaded back by the driver. Phase 7 gives a first form: the protocol's input lines replay a session.
 - **A simple bot:** random or greedy over `legalActions`, with its own seeded RNG, like `DeterminismTest` already uses.
 - **Per-player views** (C10): done in [Phase 5](#phase-5-plan-per-player-views). A bot, network play or a UI is given `viewFor(state, player)`.
 - **Other front ends:** a web UI or network server, built as new imperative shells around the same `step` function.
