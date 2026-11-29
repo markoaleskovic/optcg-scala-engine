@@ -17,7 +17,7 @@ class FilterTest extends EngineSuite:
                   p2 = player(board = List(inPlay("p2n", card = navy))))
 
   def refs(controller: PlayerId, f: CardFilter): List[(PlayerId, String)] =
-    matching(s, controller, f).map(c => (c.owner, c.ref match
+    matching(s, controller, CardRef.Leader, f).map(c => (c.owner, c.ref match
       case CardRef.Leader   => "leader"
       case CardRef.Char(id) => id.text
       case CardRef.Stage(id) => s"stage $id"))
@@ -42,7 +42,7 @@ class FilterTest extends EngineSuite:
   test("power: current power, with modifiers"):
     assertEquals(refs(P1, chars(Side.Yours, PowerAtMost(4000))), List(P1 -> "p1n"))
     val weakened = s.copy(modifiers = List(Modifier(P1, CardRef.Char("p1p"), Change.Power(-3000), Expiry.EndOfTurn(3))))
-    assertEquals(matching(weakened, P1, chars(Side.Yours, PowerAtMost(4000))).size, 2)
+    assertEquals(matching(weakened, P1, CardRef.Leader, chars(Side.Yours, PowerAtMost(4000))).size, 2)
 
   test("rested / active"):
     assertEquals(refs(P1, chars(Side.Yours, Rested)), List(P1 -> "p1n"))

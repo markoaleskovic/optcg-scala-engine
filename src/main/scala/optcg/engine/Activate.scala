@@ -23,7 +23,7 @@ private[optcg] def activatable(state: GameState, ref: CardRef, index: Int): Eith
 
 private[optcg] def usableNow(state: GameState, owner: PlayerId, ref: CardRef, index: Int, now: AbilityNow): Boolean =
   val don = donGivenTo(state, owner, ref)
-  now.ability.conditions.forall(conditionMet(state, owner, don, _, current(state))) &&
+  now.ability.conditions.forall(conditionMet(state, owner, ref, don, _, current(state))) &&
     !(now.ability.oncePerTurn && state.usedOnce.contains(OnceKey(owner, ref, index))) &&
     now.costs.exists(canPay(state, owner, Some(ref), _))
 

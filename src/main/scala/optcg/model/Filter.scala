@@ -22,6 +22,8 @@ enum Predicate:
   case PowerAtMost(n: Int)      // current power, with DON!! and effects (2-6-3)
   case BaseCostAtMost(n: Int)   // "base cost": printed, or as an effect sets it (4-9-2)
   case BasePowerAtMost(n: Int)  // "base power" (4-9-2)
+  case HasKeyword(k: Keyword)   // "[Blocker] Characters": the keywords it has now; outside play, the printed ones
+  case Other                    // "your other Characters": not the card the effect comes from; another copy of it is fine
   case Rested, Active
   case HasType(t: CardType)     // {Type} (2-4-3)
   case TypeContains(part: String) // a type including "part" (2-4-3-1)

@@ -338,10 +338,7 @@ def render(v: PlayerView): String =
     case Some(Pregame.Mulligan(p))    => s"\n=== Setup: $p, keep or mulligan? ==="
     case None                         => s"\n=== Turn ${v.turnCount}, ${v.turn}'s turn ==="
   val battle = v.battle.map(renderBattle(v, _)).toList ++ v.pending.map(renderPending(v, _)).toList
-  val restrictions = v.restrictions.map { r =>
-    r.what match
-      case PlayerCant.PlayCards(where) => s"${r.player} can't play ${showDeckCards(where, plural = true)} ${expiryWords(r.until)}"
-  }
+  val restrictions = v.restrictions.map(r => s"${r.player} can't ${playerCantWords(r.what)} ${expiryWords(r.until)}")
   val me = v.players(v.viewer)
   // a cost or counter changed by an effect is shown after the card: "(now cost 2, counter 2000)"
   def changed(c: Card, i: Int): String =

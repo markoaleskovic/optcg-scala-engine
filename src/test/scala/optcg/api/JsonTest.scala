@@ -43,7 +43,7 @@ class JsonTest extends EngineSuite:
     "Draw",                                                           // GameResult
     "This", "YourLeader",                                             // Target, PermanentEffect
     "YourTurn", "OpponentsTurn",                                      // Condition
-    "Multicolor", "NoBaseEffect",                                     // Predicate
+    "Multicolor", "NoBaseEffect", "Other",                            // Predicate
     "Trash", "All", "ShuffleDeck",                                    // Effect, Negation
     "Hand", "DeckBottom",                                             // Destination
     "EndOfBattle",                                                    // Expiry

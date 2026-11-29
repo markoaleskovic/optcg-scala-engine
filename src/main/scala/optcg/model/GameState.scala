@@ -73,6 +73,9 @@ enum PlayerCant:
   // "can't play <cards matching all of these>": paying the cost and playing or activating them from
   // the hand (4-7-2); cards put into play by an effect without paying aren't affected
   case PlayCards(where: List[Predicate])
+  // "can't activate [Blocker] (on Characters matching all of these)" (10-1-4): which Characters match
+  // is read in the Block Step, not when the effect resolved
+  case ActivateBlocker(where: List[Predicate])
 
 // Where a battle is (7-1). Block and Counter wait for the defender. Attack, EndOfBlock and EndOfBattle
 // only exist while the engine resolves auto effects within a step: they're never seen between steps.

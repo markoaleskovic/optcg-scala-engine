@@ -69,7 +69,7 @@ class StageTest extends EngineSuite:
     })
     assertEquals(rejected(s, Action.AttachDon(ref)), GameError.IllegalTarget(ref))
     assertEquals(rejected(s, Action.Attack(ref, CardRef.Leader)), GameError.IllegalAttacker(ref))
-    assertEquals(matching(s, P1, CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character))).map(_.ref), List(CardRef.Leader))
+    assertEquals(matching(s, P1, CardRef.Leader, CardFilter(Side.Yours, Set(Kind.Leader, Kind.Character))).map(_.ref), List(CardRef.Leader))
     // the opponent can't attack it, and in their battle it isn't a counter target
     val theirTurn = run(s, Action.EndTurn)
     assert(!choices(theirTurn).exists { case Action.Attack(_, CardRef.Stage(_)) => true; case _ => false })

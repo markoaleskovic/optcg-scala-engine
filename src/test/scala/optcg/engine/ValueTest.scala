@@ -22,7 +22,7 @@ class ValueTest extends EngineSuite:
   test("a cost change on a card in play: filters read the new cost"):
     val s = played(Effect.CostMod(theirs, -2, ThisTurn), p2 = player(board = List(inPlay("p2a"))))
     assertEquals(current(s).cost(P2, p2a), Some(0))
-    assertEquals(matching(s, P1, CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(0)))), List(Chosen(P2, p2a)))
+    assertEquals(matching(s, P1, CardRef.Leader, CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.CostAtMost(0)))), List(Chosen(P2, p2a)))
 
   test("a cost is at least 0, but a negative sum still counts in the calculation (1-3-6-2, 1-3-6-2-1)"):
     val s = midGame(p2 = player(board = List(inPlay("p2a"))))
@@ -48,8 +48,8 @@ class ValueTest extends EngineSuite:
     val s = midGame(p2 = player(board = List(inPlay("p2a"))))
     val set = withMods(s, Change.SetBasePower(6000), Change.SetBasePower(7000), Change.Power(1000))
     assertEquals((current(set).basePower(P2, p2a), powerOf(set, P2, p2a)), (Some(7000), Some(8000)))
-    assert(holds(vanilla, current(set).facts(Chosen(P2, p2a)).get, Predicate.BasePowerAtMost(7000)))
-    assert(!holds(vanilla, current(set).facts(Chosen(P2, p2a)).get, Predicate.BasePowerAtMost(6000)))
+    assert(holds(vanilla, current(set).facts(Chosen(P2, p2a), isSource = false).get, Predicate.BasePowerAtMost(7000)))
+    assert(!holds(vanilla, current(set).facts(Chosen(P2, p2a), isSource = false).get, Predicate.BasePowerAtMost(6000)))
 
   test("\"base cost\": printed unless set; cost changes apply on top of it (4-9-2-2)"):
     val s = withMods(midGame(p2 = player(board = List(inPlay("p2a")))), Change.SetBaseCost(4), Change.SetBaseCost(3), Change.Cost(-1))
@@ -83,6 +83,19 @@ class ValueTest extends EngineSuite:
     assertEquals(powerOf(run(s, Action.PlayCharacter("VAN")), P1, CardRef.Char("p1c")), Some(3000))
 
   // --- Counters (2-10-3, 2-10-4) ---
+
+  test("a permanent count whose filter has conditions, counting the card the effect is on"):
+    // "+1000 power for each of your {Navy} Characters", on a Navy Character: this used to overflow the stack
+    def counter(p: Predicate) = Character("CNT", "Counter", Set(Color.Red), cost = 1, power = 1000, types = List(CardType.Navy),
+      permanents = List(Permanent(PermanentEffect.PowerPerCount(Target.This, Count.InPlay(
+        CardFilter(Side.Yours, Set(Kind.Character), List(p))), 1000, 1))))
+    def power(p: Predicate, copies: Int) =
+      powerOf(midGame(p1 = player(board = List.tabulate(copies)(i => inPlay(s"n$i", card = counter(p))))), P1, CardRef.Char("n0"))
+    assertEquals(power(Predicate.HasType(CardType.Navy), 1), Some(2000))
+    assertEquals(power(Predicate.HasType(CardType.Navy), 3), Some(4000))
+    // by power: an effect never reads its own result, so a lone one counts itself at its printed 1000
+    assertEquals(power(Predicate.PowerAtMost(1000), 1), Some(2000))
+    assertEquals(power(Predicate.PowerAtMost(1000), 2).isDefined, true) // each changes the other's count: it still ends
 
   test("counters can change: a bonus, an extra counter (the highest applies), none without a counter"):
     def withLeaderPerms(perms: PermanentEffect*) = player().withLeader(leader.copy(permanents = perms.toList.map(Permanent(_))))

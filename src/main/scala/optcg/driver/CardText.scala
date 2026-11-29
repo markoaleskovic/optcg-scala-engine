@@ -38,6 +38,8 @@ def showLeaderCheck(where: List[Predicate]): String =
     case Predicate.CostAtMost(n)   => s"has a cost of $n or less"
     case Predicate.BaseCostAtMost(n)  => s"has a base cost of $n or less"
     case Predicate.BasePowerAtMost(n) => s"has a base power of $n or less"
+    case Predicate.HasKeyword(k)   => s"has${showKeywords(Set(k))}"
+    case Predicate.Other           => "is another card"
     case Predicate.Rested          => "is rested"
     case Predicate.Active          => "is active"
     case Predicate.OfCategory(c)   => s"is a ${c.toString} card"
@@ -49,15 +51,17 @@ def showLeaderCheck(where: List[Predicate]): String =
 
 // Words for a group of cards around a noun: "{Navy} type <noun> with a cost of 3 or less". Shared by
 // filters on cards in play (showFilter) and by cards in a deck, hand or trash (showDeckCards); the
-// predicates keep their order, adjectives before the noun and the rest after it.
+// predicates keep their order ("other" first), adjectives before the noun and the rest after it.
 def describeCards(where: List[Predicate], noun: String, plural: Boolean): String =
   val (their, isnt) = if plural then ("their", "that aren't") else ("its", "that isn't")
+  val other  = where.collect { case Predicate.Other => "other" } // always first: "other {Navy} type Characters"
   val before = where.collect {
     case Predicate.HasType(t)      => s"{${t.label}} type"
     case Predicate.Named(n)        => s"[$n]"
     case Predicate.HasColor(c)     => c.toString.toLowerCase
     case Predicate.Multicolor      => "multicolor"
     case Predicate.HasAttribute(a) => s"<${a.label}>"
+    case Predicate.HasKeyword(k)   => showKeywords(Set(k)).trim
     case Predicate.Rested          => "rested"
     case Predicate.Active          => "active"
   }
@@ -66,6 +70,7 @@ def describeCards(where: List[Predicate], noun: String, plural: Boolean): String
     case Predicate.Not(Predicate.CardNumber(id)) => s"other than $id"
     case Predicate.NoBaseEffect            => "with no base effect"
     case Predicate.CardNumber(id)          => s"with the card number $id"
+    case Predicate.Not(Predicate.PowerAtMost(n)) => s"with ${n + 1} power or more"
     case Predicate.Not(p)                  => s"$isnt ${showDeckCards(List(p), plural)}"
     case Predicate.CostAtMost(n)           => s"with a cost of $n or less"
     case Predicate.PowerAtMost(n)          => s"with $n power or less"
@@ -74,7 +79,7 @@ def describeCards(where: List[Predicate], noun: String, plural: Boolean): String
     case Predicate.TypeContains(p)         => s"with a type including \"$p\""
     case Predicate.NameContains(p)         => s"with \"$p\" in $their name"
   }
-  (before ++ List(noun) ++ after).mkString(" ")
+  (other ++ before ++ List(noun) ++ after).mkString(" ")
 
 // Cards outside play, named by their category: "{Navy} type Character card other than [Nami]"
 def showDeckCards(where: List[Predicate], plural: Boolean): String =
@@ -178,9 +183,13 @@ def showPlayerCant(whose: Side, what: PlayerCant): String =
     case Side.Yours     => "you"
     case Side.Opponents => "your opponent"
     case Side.Either    => "no player"
-  what match
-    case PlayerCant.PlayCards(where) =>
-      s"$who ${if whose == Side.Either then "can" else "can't"} play ${showDeckCards(where, plural = true)}"
+  s"$who ${if whose == Side.Either then "can" else "can't"} ${playerCantWords(what)}"
+
+// What the player can't do: "play Character cards with a cost of 5 or more"
+def playerCantWords(what: PlayerCant): String = what match
+  case PlayerCant.PlayCards(where)       => s"play ${showDeckCards(where, plural = true)}"
+  case PlayerCant.ActivateBlocker(Nil)   => "activate [Blocker]"
+  case PlayerCant.ActivateBlocker(where) => s"activate [Blocker] on ${describeCards(where, "Characters", plural = true)}"
 
 // "for every 2 cards in your hand", "for every 3 of your Characters"
 def showCount(count: Count, every: Int): String =

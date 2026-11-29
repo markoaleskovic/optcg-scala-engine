@@ -11,10 +11,12 @@ import optcg.model.*
 //   permanent effects (handCostOf, 2-7-6).
 
 // The values one predicate reads, for one card where it is. `rested` only exists in play (4-4-1).
-private[optcg] case class Facts(power: Option[Int], basePower: Option[Int], cost: Option[Int], baseCost: Option[Int], rested: Option[Boolean])
+// `isSource`: it's the card the effect comes from; a card outside play never is.
+private[optcg] case class Facts(power: Option[Int], basePower: Option[Int], cost: Option[Int], baseCost: Option[Int],
+                                 keywords: Set[Keyword], rested: Option[Boolean], isSource: Boolean)
 
 private[optcg] object Facts:
-  def printed(card: Card): Facts = Facts(printedPower(card), printedPower(card), costOf(card), costOf(card), None)
+  def printed(card: Card): Facts = Facts(printedPower(card), printedPower(card), costOf(card), costOf(card), card.keywords, None, isSource = false)
 
 // The one predicate check, for any card anywhere, given its values there
 private[optcg] def holds(card: Card, facts: Facts, pred: Predicate): Boolean = pred match
@@ -22,6 +24,8 @@ private[optcg] def holds(card: Card, facts: Facts, pred: Predicate): Boolean = p
   case Predicate.PowerAtMost(n)     => facts.power.exists(_ <= n) // current power (2-6-3)
   case Predicate.BaseCostAtMost(n)  => facts.baseCost.exists(_ <= n) // "base" (4-9-2)
   case Predicate.BasePowerAtMost(n) => facts.basePower.exists(_ <= n)
+  case Predicate.HasKeyword(k)      => facts.keywords.contains(k)
+  case Predicate.Other              => !facts.isSource
   case Predicate.Rested             => facts.rested.contains(true)
   case Predicate.Active             => facts.rested.contains(false)
   case Predicate.HasType(t)         => hasType(card, t)
@@ -65,11 +69,7 @@ private[optcg] case class Lookup(state: GameState, applied: List[Applied]):
       base <- basePower(owner, ref) // a Stage has none (2-6-2)
     yield
       val donBonus = if owner == state.turn then c.attachedDon * 1000 else 0 // 6-5-5-2: during your turn
-      val fromPermanents = applied.collect {
-        case Applied(_, _, PermanentEffect.Power(_, n), Some(Chosen(`owner`, `ref`))) => n
-        case Applied(controller, _, PermanentEffect.PowerPerCount(_, count, each, every), Some(Chosen(`owner`, `ref`))) =>
-          perCount(this, controller, count, each, every)
-      }.sum
+      val fromPermanents = on(owner, ref).collect { case PermanentEffect.Power(_, n) => n }.sum
       base + donBonus + modifierTotal(state, owner, ref) + fromPermanents
   def baseCost(owner: PlayerId, ref: CardRef): Option[Int] =
     for c <- findInPlay(state.players(owner), ref); printed <- costOf(c.card) yield
@@ -83,9 +83,20 @@ private[optcg] case class Lookup(state: GameState, applied: List[Applied]):
                     on(owner, ref).collect { case PermanentEffect.Cost(_, n) => n }
       (base + changes.sum) max 0
     }
-  def facts(c: Chosen): Option[Facts] =
-    cardAt(state, c).map(card => Facts(power(c.owner, c.ref), basePower(c.owner, c.ref), cost(c.owner, c.ref),
-                                       baseCost(c.owner, c.ref), Some(isRested(state, c))))
+  // printed, gained from an effect for a while, or from a permanent effect. With its effects negated
+  // (8-2-1-1) its printed keywords are gone, and so are those it gained before the negation; those it
+  // gains after stay (8-2-4), and so do those another card's permanent effect gives it.
+  def keywords(owner: PlayerId, ref: CardRef): Option[Set[Keyword]] =
+    cardAt(state, Chosen(owner, ref)).map { card =>
+      val changes = changesOn(state, owner, ref)
+      val printed = if allNegated(effectChanges(this, owner, ref)) then Set.empty else card.keywords
+      val gained  = changes.drop(changes.lastIndexOf(Change.Negate(Negation.All)) + 1).collect { case Change.Gains(k) => k }
+      printed ++ gained ++ on(owner, ref).collect { case PermanentEffect.Gains(_, k) => k }
+    }
+  def facts(c: Chosen, isSource: Boolean): Option[Facts] =
+    for card <- cardAt(state, c); ks <- keywords(c.owner, c.ref) yield
+      Facts(power(c.owner, c.ref), basePower(c.owner, c.ref), cost(c.owner, c.ref), baseCost(c.owner, c.ref),
+            ks, Some(isRested(state, c)), isSource)
 
 // Every permanent effect that applies now (8-1-3-3-5): the turn player's, then the other player's,
 // each reading the values the other effects produced; then again, until nothing changes. A permanent
@@ -105,10 +116,12 @@ private[optcg] def permanentsApplied(state: GameState): List[Applied] =
   // an invalid permanent effect doesn't apply (8-2-1-1)
   def applyOne(look: Lookup, p: PlayerId, source: CardRef, perm: Permanent): List[Applied] =
     if allNegated(effectChanges(look, p, source)) then Nil
-    else if !perm.conditions.forall(conditionMet(state, p, donGivenTo(state, p, source), _, look)) then Nil
-    else permanentTarget(perm.effect) match
-      case Some(t) => fixedTargets(state, p, source, t, look).map(c => Applied(p, source, perm.effect, Some(c)))
-      case None    => List(Applied(p, source, perm.effect, None))
+    else if !perm.conditions.forall(conditionMet(state, p, source, donGivenTo(state, p, source), _, look)) then Nil
+    else
+      val effect = counted(look, p, source, perm.effect)
+      permanentTarget(effect) match
+        case Some(t) => fixedTargets(state, p, source, t, look).map(c => Applied(p, source, effect, Some(c)))
+        case None    => List(Applied(p, source, effect, None))
   // one round: each effect sees this round's results for the effects before it, last round's for the
   // ones after it, and never its own
   def round(last: Vector[List[Applied]]): Vector[List[Applied]] =
@@ -141,6 +154,14 @@ private[optcg] def current(state: GameState): Lookup =
 
 private val lastLookup = new java.util.concurrent.atomic.AtomicReference[Lookup]()
 
+// "+1000 for every 2 cards in your hand" as the amount it gives now: counted here, once per round, like
+// the effect's targets and conditions. Counting while power is read would never end when the filter
+// counts a card the effect is on (the count reads that card's values, and its power needs the count).
+private[optcg] def counted(look: Lookup, controller: PlayerId, source: CardRef, e: PermanentEffect): PermanentEffect = e match
+  case PermanentEffect.PowerPerCount(t, count, each, every) =>
+    PermanentEffect.Power(t, perCount(look, controller, source, count, each, every))
+  case other => other
+
 // The card in play a permanent effect applies to, or None for one that applies to no card in play
 private[optcg] def permanentTarget(e: PermanentEffect): Option[Target] = e match // a match, so a new kind is flagged here
   case PermanentEffect.Power(t, _)               => Some(t)
@@ -158,10 +179,10 @@ private[optcg] def permanentTarget(e: PermanentEffect): Option[Target] = e match
        PermanentEffect.LifeValue(_) | PermanentEffect.Replace(_) => None // a replacement names its cards in its situation
 
 // "for every `every` counted, `each`": e.g. +1000 for every 2 cards in your hand
-private[optcg] def perCount(look: Lookup, controller: PlayerId, count: Count, each: Int, every: Int): Int =
-  each * (countOf(look, controller, count) / (every max 1))
+private[optcg] def perCount(look: Lookup, controller: PlayerId, source: CardRef, count: Count, each: Int, every: Int): Int =
+  each * (countOf(look, controller, source, count) / (every max 1))
 
-private[optcg] def countOf(look: Lookup, controller: PlayerId, count: Count): Int =
+private[optcg] def countOf(look: Lookup, controller: PlayerId, source: CardRef, count: Count): Int =
   val state = look.state
   def players(whose: Side) = sidesFor(controller, whose).map(state.players)
   count match
@@ -169,7 +190,7 @@ private[optcg] def countOf(look: Lookup, controller: PlayerId, count: Count): In
     case Count.LifeCards(whose)  => players(whose).map(_.life.size).sum
     case Count.TrashCards(whose) => players(whose).map(_.trash.size).sum
     case Count.DonCards(whose)   => players(whose).map(_.don).sum
-    case Count.InPlay(filter)    => matchingWith(state, controller, filter, look).size
+    case Count.InPlay(filter)    => matchingWith(state, controller, source, filter, look).size
 
 // --- Cards in the hand, and the Life value ---
 

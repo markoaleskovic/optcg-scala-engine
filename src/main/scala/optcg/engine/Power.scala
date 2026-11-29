@@ -13,19 +13,10 @@ private[optcg] def powerOf(state: GameState, owner: PlayerId, ref: CardRef): Opt
 private[optcg] def permanentsOn(state: GameState, owner: PlayerId, ref: CardRef): List[PermanentEffect] =
   current(state).on(owner, ref)
 
-// A card's keywords right now: printed, gained from an effect for a while, or from a permanent effect.
-// None if `ref` doesn't point at one of `owner`'s cards in play, like powerOf. Every keyword check
-// goes through here. With its effects negated (8-2-1-1) its printed keywords are gone, and so are those
-// it gained before the negation; those it gains after stay (8-2-4), and so do those another card's
-// permanent effect gives it.
+// A card's keywords right now (Lookup.keywords, Values.scala). None if `ref` doesn't point at one of
+// `owner`'s cards in play, like powerOf. Every keyword check goes through there.
 private[optcg] def keywordsOf(state: GameState, owner: PlayerId, ref: CardRef): Option[Set[Keyword]] =
-  cardAt(state, Chosen(owner, ref)).map { card =>
-    val look    = current(state)
-    val changes = changesOn(state, owner, ref)
-    val printed = if allNegated(effectChanges(look, owner, ref)) then Set.empty else card.keywords
-    val gained  = changes.drop(changes.lastIndexOf(Change.Negate(Negation.All)) + 1).collect { case Change.Gains(k) => k }
-    printed ++ gained ++ look.on(owner, ref).collect { case PermanentEffect.Gains(_, k) => k }
-  }
+  current(state).keywords(owner, ref)
 
 private[optcg] def hasKeyword(state: GameState, owner: PlayerId, ref: CardRef, k: Keyword): Boolean =
   keywordsOf(state, owner, ref).exists(_.contains(k))

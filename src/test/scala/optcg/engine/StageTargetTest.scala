@@ -18,8 +18,8 @@ class StageTargetTest extends EngineSuite:
 
   test("a Stage filter matches the Stage in play, and only it"):
     val s = played(Effect.Draw(0))
-    assertEquals(matching(s, P1, stageFilter(Side.Opponents)), List(Chosen(P2, CardRef.Stage("p2s"))))
-    assertEquals(matching(s, P1, stageFilter(Side.Yours)), Nil)
+    assertEquals(matching(s, P1, CardRef.Leader, stageFilter(Side.Opponents)), List(Chosen(P2, CardRef.Stage("p2s"))))
+    assertEquals(matching(s, P1, CardRef.Leader, stageFilter(Side.Yours)), Nil)
 
   test("rest the opponent's Stage"):
     val s = played(Effect.Rest(Target.Choose(stageFilter(Side.Opponents), 1, upTo = false)))

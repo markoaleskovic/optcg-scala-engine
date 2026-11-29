@@ -36,9 +36,17 @@ private[optcg] def blockers(state: GameState, battle: Battle): List[InstanceId] 
   else state.players(defender).board.collect {
     case c if !c.rested && CardRef.Char(c.instanceId) != battle.target &&
               hasKeyword(state, defender, CardRef.Char(c.instanceId), Keyword.Blocker) &&
-              !cant(state, defender, CardRef.Char(c.instanceId), Restriction.Block) =>
+              !cantActivateBlocker(state, defender, c) =>
       c.instanceId
   }
+
+// Is [Blocker] forbidden on this card right now (1-3-3), by a "can't" on the card or on its player?
+private[optcg] def cantActivateBlocker(state: GameState, owner: PlayerId, c: CardInPlay): Boolean =
+  val ref = CardRef.Char(c.instanceId)
+  cant(state, owner, ref, Restriction.Block) ||
+    state.restrictions.exists(r => r.player == owner && (r.what match
+      case PlayerCant.ActivateBlocker(where) => allHold(current(state), Chosen(owner, ref), c.card, where, isSource = false)
+      case PlayerCant.PlayCards(_)           => false))
 
 private[optcg] def blockActions(state: GameState, battle: Battle): List[Action] =
   blockers(state, battle).map(Action.Block(_)) :+ Action.NoBlock

@@ -92,7 +92,7 @@ class EffectsOnEffectsTest extends EngineSuite:
   test("a negated card isn't \"no base effect\" (8-2-2)"):
     val s = midGame(p2 = player(board = List(inPlay("p2a", card = busy))))
       .copy(modifiers = List(Modifier(P2, p2a, Change.Negate(Negation.All), Expiry.EndOfTurn(3))))
-    assertEquals(matching(s, P1, CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.NoBaseEffect))), Nil)
+    assertEquals(matching(s, P1, CardRef.Leader, CardFilter(Side.Opponents, Set(Kind.Character), List(Predicate.NoBaseEffect))), Nil)
 
   test("negated before it activates: a queued auto effect doesn't activate"):
     // P1's [When Attacking] negates P2's Characters; P2's [On Your Opponent's Attack] was queued with it

@@ -84,7 +84,7 @@ private[optcg] def collectTriggers(state: GameState, events: List[GameEvent]): L
       // only abilities that pass are activated, and they resolve from the trash
       card.card.abilities.zipWithIndex
         .filter((a, _) => a.timing == Timing.OnKO && abilityNow(changes, a).exists(_.ability.conditions.forall(
-                            conditionMet(state, owner, Some(card.attachedDon), _, current(state)))))
+                            conditionMet(state, owner, CardRef.Char(card.instanceId), Some(card.attachedDon), _, current(state)))))
         .map((a, i) => Trigger(owner, TriggerSource.KOd(card, changes), a, i))
     case GameEvent.EndPhase(player) =>
       // 6-6-1-1-2: all of the turn player's [End of Your Turn], then the other player's
@@ -183,7 +183,7 @@ private[optcg] def activate(state: GameState, t: Trigger): Outcome = t.source ma
     val don = donGivenTo(state, t.controller, ref)
     val now = if abilitiesOf(state, t.controller, ref).isDefined then abilityOn(state, t.controller, ref, t.ability) else None
     now match
-      case Some(a) if a.ability.conditions.forall(conditionMet(state, t.controller, don, _, current(state))) =>
+      case Some(a) if a.ability.conditions.forall(conditionMet(state, t.controller, ref, don, _, current(state))) =>
         withCost(state, t.controller, ref, Some(ref), a, OnceKey(t.controller, ref, t.index))
       case _ => Outcome(state)
   case TriggerSource.KOd(card, changes) =>
@@ -233,18 +233,18 @@ private[optcg] def canSayYes(state: GameState, decider: PlayerId, effect: Effect
 private[optcg] def markUsed(state: GameState, once: Option[OnceKey]): GameState =
   once.fold(state)(k => state.copy(usedOnce = state.usedOnce + k))
 
-// `givenDon` is the DON!! given to the source card, None if it can't be found. `power` is how
-// filters read power: powerOf, or (inside permanent effects) power before permanent effects.
-private[optcg] def conditionMet(state: GameState, controller: PlayerId, givenDon: Option[Int], condition: Condition,
-                 look: Lookup): Boolean =
+// `source` is the card the effect comes from, `givenDon` the DON!! given to it (None if it can't be
+// found: an [On K.O.] source keeps what it had on the field). `look` is how filters read values.
+private[optcg] def conditionMet(state: GameState, controller: PlayerId, source: CardRef, givenDon: Option[Int],
+                                condition: Condition, look: Lookup): Boolean =
   condition match
     case Condition.DonAtLeast(x) => givenDon.exists(_ >= x)
     case Condition.YourTurn      => state.turn == controller
     case Condition.OpponentsTurn => state.turn != controller
     case Condition.LeaderMatches(where) =>
-      matchingWith(state, controller, CardFilter(Side.Yours, Set(Kind.Leader), where), look).nonEmpty
+      matchingWith(state, controller, source, CardFilter(Side.Yours, Set(Kind.Leader), where), look).nonEmpty
     case Condition.CountAtLeast(filter, n) =>
-      matchingWith(state, controller, filter, look).size >= n
+      matchingWith(state, controller, source, filter, look).size >= n
 
 // DON!! given to a card in play (6-5-5); None if it isn't in play
 private[optcg] def donGivenTo(state: GameState, owner: PlayerId, ref: CardRef): Option[Int] =
@@ -362,7 +362,7 @@ private[optcg] def resolve(state: GameState, controller: PlayerId, source: CardR
   case Effect.If(conditions, inner) =>
     // checked now, when the effect reaches it (8-3-3); a source in the trash has no DON!!
     val don = donGivenTo(state, controller, source)
-    if conditions.forall(conditionMet(state, controller, don, _, current(state))) then resolve(state, controller, source, inner)
+    if conditions.forall(conditionMet(state, controller, source, don, _, current(state))) then resolve(state, controller, source, inner)
     else Outcome(state) // 4-10-1: the clause after a failed "if" doesn't happen
   case Effect.May(inner) =>
     // 8-1-2: the controller decides; nothing else resolves until they answer
@@ -375,7 +375,7 @@ private[optcg] def resolve(state: GameState, controller: PlayerId, source: CardR
 private[optcg] def withTargets(state: GameState, controller: PlayerId, source: CardRef, effect: TargetedEffect): Outcome =
   targetOf(effect) match
     case Target.Choose(filter, count, upTo) =>
-      val candidates = matching(state, controller, filter)
+      val candidates = matching(state, controller, source, filter)
       val max = count min candidates.size
       val min = if upTo then 0 else max // 8-4-4-1: as many as possible, unless "up to"
       if max == 0 then Outcome(state)   // nothing to choose
@@ -399,7 +399,7 @@ private[optcg] def fixedTargets(state: GameState, controller: PlayerId, source: 
     case Target.This              => List(Chosen(controller, source))
     case Target.YourLeader        => List(Chosen(controller, CardRef.Leader))
     case Target.AllYourCharacters => state.players(controller).board.map(c => Chosen(controller, CardRef.Char(c.instanceId)))
-    case Target.AllMatching(f)    => matchingWith(state, controller, f, look)
+    case Target.AllMatching(f)    => matchingWith(state, controller, source, f, look)
     case Target.Choose(_, _, _)   => Nil
   targets.filter(cardAt(state, _).isDefined)
 
@@ -431,7 +431,7 @@ private[optcg] def applyTo(state: GameState, controller: PlayerId, source: CardR
       modify(until)((s, c) => powerOf(s, c.owner, c.ref).filter(_ > 0).map(p => Change.Power(-p)))
     // the count is taken when the effect applies, and the amount stays for its duration
     case Effect.PowerPerCount(_, count, each, every, until) =>
-      val amount = perCount(current(state), controller, count, each, every)
+      val amount = perCount(current(state), controller, source, count, each, every)
       modify(until)((_, _) => Some(Change.Power(amount)))
     // one card at a time, since a replacement effect may ask (8-1-3-4); only Characters are K.O.'d (10-2-1-2)
     case Effect.KO(_) =>

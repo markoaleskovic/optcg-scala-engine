@@ -20,7 +20,8 @@ private[optcg] def payFromHand[C <: Card](state: GameState, player: PlayerId, ca
 // Is `player` forbidden to play this card from the hand right now (4-7-2, 1-3-3)?
 private[optcg] def cantPlay(state: GameState, player: PlayerId, card: Card): Boolean =
   state.restrictions.exists(r => r.player == player && (r.what match
-    case PlayerCant.PlayCards(where) => where.forall(handCardHolds(state, player, card, _))))
+    case PlayerCant.PlayCards(where) => where.forall(handCardHolds(state, player, card, _))
+    case PlayerCant.ActivateBlocker(_) => false))
 
 // Play a Character from the hand: pay, make room on a full board (3-7-6-1), then place it
 private[optcg] def playCharacter(state: GameState, cardId: String, replacing: Option[InstanceId]): Either[GameError, Outcome] =

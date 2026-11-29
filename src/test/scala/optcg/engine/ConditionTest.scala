@@ -14,7 +14,7 @@ class ConditionTest extends EngineSuite:
     player(board = board, hand = hand).withLeader(l)
 
   def met(s: GameState, c: Condition, controller: PlayerId = P1): Boolean =
-    conditionMet(s, controller, None, c, current(s))
+    conditionMet(s, controller, CardRef.Leader, None, c, current(s))
 
   def onPlay(effect: Effect, conditions: List[Condition] = Nil): Character =
     Character("EFF", "Effect", Set(Color.Red), cost = 1, power = 2000, abilities = List(Ability(Timing.OnPlay, effect, conditions)))
