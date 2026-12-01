@@ -1,4 +1,5 @@
 # OPTCG Engine
+[Note] I do not really expect this to be actually used anywhere, this was mostly a personal project that helped me understand Scala and have more fun with it.
 
 A headless rules engine for the One Piece Card Game, written in Scala 3. It knows the rules and nothing else: no graphics, no network, no accounts. It's meant to be built on, by GUIs, bots, servers and other tools, in any language.
 
