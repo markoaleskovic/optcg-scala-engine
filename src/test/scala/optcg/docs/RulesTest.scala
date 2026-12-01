@@ -3,10 +3,9 @@ package optcg.docs
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 
-// The rule list (Rules.scala) and the README it feeds. Run from the project root (scala-cli test .).
+// The rule list (Rules.scala), the notes it feeds (NOTES.md, local only: skipped in a clone) and the README's
+// markup. Run from the project root (scala-cli test .).
 class RulesTest extends munit.FunSuite:
-
-  val readme: String = Files.readString(Path.of("README.md"))
 
   // Every rule number cited in code, tests or comments under src/: "7-1-4-1-1-3", not "2026-11-10",
   // and not the end of a card number ("OP12-061") or of "[A-Z0-9]": a citation never follows a letter.
@@ -32,8 +31,10 @@ class RulesTest extends munit.FunSuite:
     val twice = ruleBook.filter(n => rules.count(_.covers(n)) > 1)
     assert(twice.isEmpty, twice.map(n => s"$n in ${rules.filter(_.covers(n)).map(_.numbers).mkString(" and ")}").mkString("; "))
 
-  test("the README's rule tables are up to date (run: scala-cli run . --main-class optcg.docs.regenTables)"):
-    assertEquals(regenerate(readme), Right(readme))
+  test("the notes' rule tables are up to date (run: scala-cli run . --main-class optcg.docs.regenTables)"):
+    assume(Files.exists(notesPath), s"no $notesPath here")
+    val notes = Files.readString(notesPath)
+    assertEquals(regenerate(notes), Right(notes))
 
   test("rows are well-formed: rule numbers, a chapter title, no '|' that would break a table"):
     for r <- rules do
@@ -52,13 +53,16 @@ class RulesTest extends munit.FunSuite:
 
   // A preview reads <Strike> as an HTML tag that strikes out the rest of the page, and a pair of
   // single ~ as strikethrough: attribute text goes in backticks, sizes are written "about N"
-  test("the README has no raw <Tag> text or single ~ outside code"):
+  test("the README and the notes have no raw <Tag> text or single ~ outside code"):
+    val problems = List(Path.of("README.md"), notesPath).filter(Files.exists(_)).flatMap(markupProblems)
+    assert(problems.isEmpty, problems.mkString("; "))
+
+  private def markupProblems(file: Path): List[String] =
     var inCode = false
-    val problems = readme.linesIterator.zipWithIndex.flatMap { (line, i) =>
+    Files.readString(file).linesIterator.zipWithIndex.flatMap { (line, i) =>
       if line.trim.startsWith("```") then { inCode = !inCode; Nil }
       else if inCode then Nil
       else
         val bare = line.replaceAll("`[^`]*`", "")
-        ("""<[A-Za-z/][^>]*>|(?<!~)~(?!~)""".r).findAllIn(bare).map(m => s"line ${i + 1}: $m").toList
+        ("""<[A-Za-z/][^>]*>|(?<!~)~(?!~)""".r).findAllIn(bare).map(m => s"$file line ${i + 1}: $m").toList
     }.toList
-    assert(problems.isEmpty, problems.mkString("; "))

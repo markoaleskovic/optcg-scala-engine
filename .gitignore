@@ -3,3 +3,6 @@
 .metals/
 .vscode/
 .idea/
+
+# development notes, kept locally only (README.md is the public one)
+/NOTES.md

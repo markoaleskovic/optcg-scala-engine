@@ -2,24 +2,28 @@ package optcg.docs
 
 import java.nio.file.{Files, Path}
 
-// Rewrites every rule table in README.md from `rules` (Rules.scala):
+// The development notes: local only (gitignored), so a clone of the repo doesn't have them
+val notesPath: Path = Path.of("NOTES.md")
+
+// Rewrites every rule table in NOTES.md from `rules` (Rules.scala):
 // - each per-phase table (the table right after its Phase.heading line)
 // - the mark counts and the chapter tables of "All rules" (from "### Chapter 1: " to the end)
-// The rest of the README is untouched, and running it twice changes nothing.
+// The rest of the notes is untouched, and running it twice changes nothing.
 //   scala-cli run . --main-class optcg.docs.regenTables
 @main def regenTables(): Unit =
-  val path = Path.of("README.md")
-  val readme = Files.readString(path)
-  regenerate(readme) match
-    case Left(problem)   => println(s"README.md not changed: $problem")
-    case Right(updated) =>
-      Files.writeString(path, updated)
-      println(s"${rules.size} rules; README.md tables ${if updated == readme then "already up to date" else "regenerated"}")
+  if !Files.exists(notesPath) then println(s"no $notesPath here: nothing to regenerate")
+  else
+    val notes = Files.readString(notesPath)
+    regenerate(notes) match
+      case Left(problem)  => println(s"$notesPath not changed: $problem")
+      case Right(updated) =>
+        Files.writeString(notesPath, updated)
+        println(s"${rules.size} rules; $notesPath tables ${if updated == notes then "already up to date" else "regenerated"}")
 
-// The README with its rule tables rebuilt, or why it can't be (a heading the tables hang off is missing)
-def regenerate(readme: String): Either[String, String] =
+// The notes with their rule tables rebuilt, or why it can't be (a heading the tables hang off is missing)
+def regenerate(notes: String): Either[String, String] =
   val headings = Phase.values.toList.flatMap(p => p.heading.map(_ -> p))
-  val withPhaseTables = headings.foldLeft[Either[String, String]](Right(readme)) {
+  val withPhaseTables = headings.foldLeft[Either[String, String]](Right(notes)) {
     case (Right(text), (heading, phase)) => replaceTableAfter(text, heading + "\n\n", phaseTable(phase))
     case (problem, _)                    => problem
   }

@@ -5,9 +5,9 @@ import Phase.*
 
 // Every numbered rule of the Comprehensive Rules (v1.2.1), each in some row: one the engine follows,
 // plans to follow, knows it doesn't follow yet, or that has nothing to implement (RuleBook.scala lists
-// the numbers; RulesTest checks every one is covered). This list is the source of every rule table in README.md: edit it here, then
+// the numbers; RulesTest checks every one is covered). This list is the source of every rule table in NOTES.md: edit it here, then
 //   scala-cli run . --main-class optcg.docs.regenTables
-// RulesTest fails if a rule number cited in src/ has no row, or if the README's tables are stale.
+// RulesTest fails if a rule number cited in src/ has no row, or if the tables in NOTES.md (local only) are stale.
 
 enum Status(val mark: String):
   case Done       extends Status("✅")  // implemented
@@ -16,7 +16,7 @@ enum Status(val mark: String):
   case NotPlanned extends Status("❌")  // not implemented and not planned yet
   case NoCode     extends Status("➖")  // nothing for the engine to do: a heading, a definition, or something that doesn't affect play
 
-// Which per-phase README table shows a row, by the line just above that table. Deck and Gap rows
+// Which per-phase table of NOTES.md shows a row, by the line just above that table. Deck and Gap rows
 // appear only in "All rules" (the deck rules have their own table in Deck validation).
 enum Phase(val heading: Option[String]):
   case Vanilla  extends Phase(Some("### Rules in the vanilla game (Phases 0–3 and the fixes)"))
